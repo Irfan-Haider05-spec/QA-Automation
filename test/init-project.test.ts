@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadConfig } from '../src/core/config.js';
-import { analyseProject, detectBackend, workflowSource } from '../src/core/init-project.js';
+import { analyseProject, detectBackend, envQaStarter, workflowSource } from '../src/core/init-project.js';
 import { discoverRoutes } from '../src/discovery/express-routes.js';
 
 const root = path.resolve('.');
@@ -108,4 +108,42 @@ test('A CommonJS app gets its login body field from the handler; a folder withou
 test('Without --action the workflow says plainly what to replace', () => {
   const text = workflowSource({ project: 'p', routes: [], roles: [], publicRoutes: [], reviewRoutes: [], mongooseModels: 0, warnings: [] }, { configPath: 'qa.config.ts', action: 'YOUR-ORG/qa-agent@v1' });
   assert.match(text, /# CHECK: replace YOUR-ORG\/qa-agent@v1 with the repository and tag of your VeriQ copy\./);
+});
+
+test('envQaStarter pre-fills the staging URL and leaves every account password blank', async () => {
+  const setup = await analyseProject({ project: 'Shop', backendDir: jsApp(), workDir: tmp('starter') });
+  const env = envQaStarter(setup, 'https://staging.example.com');
+  assert.match(env, /^QA_BASE_URL=https:\/\/staging\.example\.com$/m, 'the URL is filled in');
+  assert.match(env, /never commit this file/, 'it warns against committing');
+  const pairs = [...env.matchAll(/^(QA_[A-Z0-9_]+_(?:ID|PASS))=(.*)$/gm)];
+  assert.ok(pairs.length >= 2 && pairs.length % 2 === 0, 'an id and a password per role');
+  assert.ok(pairs.every(([, , v]) => v === ''), 'all credentials start blank');
+});
+
+test('qa setup --yes writes the config and runs the pr suite in one step', () => {
+  const work = tmp('setup');
+  const r = qa(work, 'setup', '--yes', '--backend-dir', path.join(root, 'test/fixture-api'), '--project', 'Wiz', '-c', 'qa.config.ts');
+  assert.equal(r.status, 1, 'the fixture has planted bugs, so the gate fails (exit 1)');
+  assert.ok(fs.existsSync(path.join(work, 'qa.config.ts')), 'init wrote the config');
+  assert.ok(fs.existsSync(path.join(work, 'qa-out', 'report.html')), 'the pr run produced a report');
+  assert.ok(!fs.existsSync(path.join(work, '.env.qa')), 'no .env.qa is pre-filled when non-interactive');
+  assert.match(r.stdout, /Running the pr suite/, 'it chained into the run');
+});
+
+test('the bundled CLI builds and runs standalone (no monorepo, no tsx for init/help)', () => {
+  const build = spawnSync(process.execPath, [path.join(root, 'scripts/build-cli.mjs')], { cwd: root, encoding: 'utf8' });
+  assert.equal(build.status, 0, `build failed: ${build.stderr}`);
+  const bundle = path.join(root, 'dist/veriq.mjs');
+  assert.ok(fs.existsSync(bundle), 'dist/veriq.mjs was produced');
+
+  // help: plain node, no tsx — proves the bundle is self-contained for offline commands.
+  const help = spawnSync(process.execPath, [bundle, 'help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /qa setup\b/, 'usage comes from the bundle');
+
+  // init against the fixture backend, from a fresh folder, using only the bundle.
+  const work = tmp('bundle');
+  const init = spawnSync(process.execPath, [bundle, 'init', '--yes', '--backend-dir', path.join(root, 'test/fixture-api'), '--project', 'Bundled', '-c', 'qa.config.ts'], { cwd: work, encoding: 'utf8' });
+  assert.equal(init.status, 0, `init failed: ${init.stderr}`);
+  assert.ok(fs.existsSync(path.join(work, 'qa.config.ts')), 'the bundle wrote the config');
 });

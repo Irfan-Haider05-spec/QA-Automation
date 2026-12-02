@@ -1,41 +1,12 @@
 #!/usr/bin/env node
-/**
- * qa: plugin-first QA agent.
- *
- *   qa run --suite pr|staging|nightly|local [options]   run a suite and write reports
- *   qa discover                                          write routes.json + openapi.json
- *   qa wait-for --url <base> [--fresh]                   wait until a deploy is live
- *   qa run --only web-crawl,web-visual --update-visual    approve current dashboard screenshots
- *   qa run --suite staging --upload                      also send the run to the QA platform
- *                                                        (QA_PLATFORM_URL, QA_PLATFORM_API_KEY, optional QA_PLATFORM_ENV)
- *     --platform-accounts                                take test-account logins from the platform's vault
- *                                                        (needs an API key with "read test-account passwords")
- *     --after-deploy [--deploy-version v1.2.3]           report a deployment first and link the run to it
- *     --routes-file routes.json                          test a deployment without the source: routes from a
- *                                                        project profile instead of discovery (hosted runner)
- *     --github                                           in GitHub Actions: job summary, annotations, sticky PR
- *                                                        comment, "QA gate" commit status, step outputs
- *                                                        (GITHUB_TOKEN; QA_GITHUB_COMMENT/QA_GITHUB_STATUS=false to skip)
- *   qa plugins                                           list available plugins
- *   qa init [--backend-dir <dir> | --openapi <file>] [--project <name>] [--ci] [--action <owner/repo@ref>]
- *                                                        set VeriQ up on a project: finds the Express routes, login
- *                                                        route and roles, writes qa.config.ts, .env.qa.example and
- *                                                        (with --ci) a pull-request workflow; never overwrites
- *   qa flow-import --app <name> --name <flow> --url <base> --out <file.mjs>
- *                                                        convert Playwright Test source from stdin; never overwrite
- *   qa uptime-export --file <history.jsonl> [--from ISO] [--to ISO] [--target "GET /health"]
- *                    [--outcome up|slow|down|check-error] [--limit 1-1000] [--cursor <next>]
- *                                                        page through stored uptime observations as JSON
- *   qa record --app <name> --name <flow> --url <base> --out <file.mjs> [--channel chrome]
- *                                                        open Inspector and a local review/paste handoff
- *
- * Exit codes: 0 gate passed · 1 gate failed · 2 usage/config error · 3 target unreachable
- */
+// qa: plugin-first QA agent. Command reference lives in USAGE below (printed by `qa help`),
+// so it stays correct whether run from source (tsx) or the bundled CLI.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { spawn, execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import * as readline from "node:readline/promises";
 import { loadConfig } from "./core/config.js";
 import { makeLogger, type RunContext } from "./core/context.js";
 import { HttpClient } from "./core/http.js";
@@ -53,7 +24,7 @@ import { importRoutes } from "./discovery/import.js";
 import { loadPlugins } from "./core/plugin-sdk.js";
 import { buildOpenApi } from "./discovery/openapi.js";
 import { PLUGINS, pluginByName } from "./plugins/index.js";
-import { analyseProject, detectBackend, writeProjectFiles } from "./core/init-project.js";
+import { analyseProject, detectBackend, envQaStarter, writeProjectFiles } from "./core/init-project.js";
 import { convertRecording } from "./core/record-flow.js";
 import { startRecorderSession } from "./core/recorder-session.js";
 import type { Suite } from "./core/types.js";
@@ -97,6 +68,7 @@ const { values: opt, positionals } = parseArgs({
     project: { type: "string" },
     ci: { type: "boolean", default: false },
     action: { type: "string" },
+    yes: { type: "boolean", short: "y", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -349,6 +321,15 @@ function cmdPlugins() {
 }
 
 async function cmdInit() {
+  return doInit({ runAfter: false });
+}
+
+/** `qa setup`: the wizard — init (interactive) then the first pr run, in one command. */
+async function cmdSetup() {
+  return doInit({ runAfter: true });
+}
+
+async function doInit(o: { runAfter: boolean }) {
   const workDir = process.cwd();
   if (opt["backend-dir"] && opt.openapi) throw new Error("init takes --backend-dir or --openapi, not both");
   // Without either: use this folder when it holds an Express backend, otherwise an OpenAPI starter.
@@ -356,23 +337,99 @@ async function cmdInit() {
   if (!backendDir && !opt.openapi) { try { detectBackend(workDir); backendDir = "."; } catch { /* no Express backend here */ } }
   const project = opt.project ?? path.basename(path.resolve(backendDir ?? workDir));
   const setup = await analyseProject({ project, backendDir, openapi: opt.openapi, workDir });
-  const action = opt.action ?? "YOUR-ORG/qa-agent@v1";
-  const result = writeProjectFiles(setup, { configFile: opt.config!, workDir, ci: !!opt.ci, action });
+
+  // Interactive only at a terminal and not with --yes; keeps CI and tests non-interactive.
+  const interactive = !!process.stdin.isTTY && !opt.yes;
   if (setup.backend) {
     log.info(`Backend: ${setup.backend.dir} (routes ${setup.backend.routesIndex}, prefix "${setup.backend.apiPrefix}")`);
     log.info(`Found ${setup.routes.length} routes, roles ${setup.roles.join(", ") || "none"}, login ${setup.login?.path ?? "not found"}, ${setup.publicRoutes.length} without auth, ${setup.mongooseModels} Mongoose models`);
   } else log.info(`No backend source: the starter reads routes from ${setup.openapi}`);
   for (const w of setup.warnings) log.warn(w);
+
+  let ci = !!opt.ci;
+  let action = opt.action ?? "YOUR-ORG/qa-agent@v1";
+  let baseUrl = opt["base-url"] ?? "";
+  if (interactive) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const ask = async (q: string, def = "") => { const a = (await rl.question(def ? `${q} [${def}] ` : `${q} `)).trim(); return a || def; };
+      const yn = async (q: string, defYes: boolean) => /^y/i.test(await ask(`${q} (${defYes ? "Y/n" : "y/N"})`, defYes ? "y" : "n"));
+      baseUrl = await ask("Staging base URL (QA_BASE_URL), blank for now:", baseUrl);
+      if (!opt.ci) ci = await yn("Add a GitHub Actions workflow for pull requests?", true);
+      if (ci && !opt.action) action = await ask("Your VeriQ GitHub Action (owner/repo@ref):", "YOUR-ORG/qa-agent@v1");
+    } finally { rl.close(); }
+  }
+
+  const result = writeProjectFiles(setup, { configFile: opt.config!, workDir, ci, action });
   for (const f of result.written) log.info(`Created ${path.relative(workDir, f) || f}`);
   for (const f of result.skipped) log.warn(`Kept existing ${path.relative(workDir, f)} (not overwritten)`);
   if (result.gitignore) log.info(`Added to .gitignore: ${result.gitignore.join(", ")}`);
-  if (opt.ci && !opt.action) log.warn("Replace YOUR-ORG/qa-agent@v1 in .github/workflows/veriq.yml with your VeriQ repository and tag");
-  log.info("Next: review the lines marked CHECK, copy .env.qa.example to .env.qa and fill it in, then run: qa run --suite pr");
+
+  // In the wizard, pre-fill a gitignored .env.qa so only the passwords are left to add.
+  let envReady = false;
+  if (interactive) {
+    const envPath = path.join(workDir, ".env.qa");
+    if (fs.existsSync(envPath)) log.warn("Kept existing .env.qa (not overwritten)");
+    else { fs.writeFileSync(envPath, envQaStarter(setup, baseUrl), { flag: "wx" }); log.info("Created .env.qa (fill in the account passwords; it is gitignored)"); envReady = true; }
+  }
+
+  if (ci && !opt.action && action.startsWith("YOUR-ORG/")) log.warn("Replace YOUR-ORG/qa-agent@v1 in .github/workflows/veriq.yml with your VeriQ repository and tag");
+  log.info("Review the lines marked CHECK in " + (opt.config || "qa.config.ts") + ".");
+
+  // Offer / run the first pr run (source checks, no server needed).
+  let run = o.runAfter;
+  if (interactive && !run) run = /^y/i.test((await ask1("Run the source checks now (qa run --suite pr)? (Y/n)", "y")));
+  if (run) { opt.suite = "pr"; log.info("Running the pr suite…"); return cmdRun(); }
+
+  if (!envReady) log.info("Next: copy .env.qa.example to .env.qa, fill it in, then run: qa run --suite pr");
+  else log.info("Next: add the account passwords to .env.qa, then run: qa run --suite pr");
   return 0;
 }
 
+/** One-off TTY question outside the main prompt block. */
+async function ask1(q: string, def: string): Promise<string> {
+  if (!process.stdin.isTTY) return def;
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try { const a = (await rl.question(`${q} [${def}] `)).trim(); return a || def; } finally { rl.close(); }
+}
+
+const USAGE = `qa: plugin-first QA agent.
+
+  qa run --suite pr|staging|nightly|local [options]   run a suite and write reports
+  qa discover                                          write routes.json + openapi.json
+  qa wait-for --url <base> [--fresh]                   wait until a deploy is live
+  qa run --only web-crawl,web-visual --update-visual   approve current dashboard screenshots
+  qa run --suite staging --upload                      also send the run to the QA platform
+                                                       (QA_PLATFORM_URL, QA_PLATFORM_API_KEY, optional QA_PLATFORM_ENV)
+    --platform-accounts                                take test-account logins from the platform's vault
+                                                       (needs an API key with "read test-account passwords")
+    --after-deploy [--deploy-version v1.2.3]           report a deployment first and link the run to it
+    --routes-file routes.json                          test a deployment without the source: routes from a
+                                                       project profile instead of discovery (hosted runner)
+    --github                                           in GitHub Actions: job summary, annotations, sticky PR
+                                                       comment, "QA gate" commit status, step outputs
+                                                       (GITHUB_TOKEN; QA_GITHUB_COMMENT/QA_GITHUB_STATUS=false to skip)
+  qa plugins                                           list available plugins
+  qa setup                                             the wizard: asks a couple of questions, writes the config,
+                                                       pre-fills .env.qa, and runs the first pr checks
+  qa init [--backend-dir <dir> | --openapi <file>] [--project <name>] [--ci] [--action <owner/repo@ref>] [--yes]
+                                                       set VeriQ up on a project: finds the Express routes, login
+                                                       route and roles, writes qa.config.ts, .env.qa.example and
+                                                       (with --ci) a pull-request workflow; never overwrites.
+                                                       At a terminal it asks a few questions; --yes (or no TTY)
+                                                       takes the defaults silently
+  qa flow-import --app <name> --name <flow> --url <base> --out <file.mjs>
+                                                       convert Playwright Test source from stdin; never overwrite
+  qa uptime-export --file <history.jsonl> [--from ISO] [--to ISO] [--target "GET /health"]
+                   [--outcome up|slow|down|check-error] [--limit 1-1000] [--cursor <next>]
+                                                       page through stored uptime observations as JSON
+  qa record --app <name> --name <flow> --url <base> --out <file.mjs> [--channel chrome]
+                                                       open Inspector and a local review/paste handoff
+
+Exit codes: 0 gate passed · 1 gate failed · 2 usage/config error · 3 target unreachable`;
+
 function help() {
-  console.log(fs.readFileSync(new URL(import.meta.url), "utf8").split("*/")[0].replace(/^#!.*\n\/\*\*?/, "").replace(/^ \* ?/gm, ""));
+  console.log(USAGE);
   return 0;
 }
 
@@ -436,7 +493,7 @@ function cmdUptimeExport() {
   return 0;
 }
 
-const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, plugins: cmdPlugins, init: cmdInit, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
+const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
 const fn = opt.help ? help : commands[cmd];
 if (!fn) {
   console.error(`Unknown command "${cmd}". Try: qa help`);

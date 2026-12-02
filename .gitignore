@@ -1,4 +1,5 @@
 node_modules/
+dist/
 qa-out/
 qa-out-*/
 .env.qa

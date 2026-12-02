@@ -191,6 +191,19 @@ export function envExampleSource(setup: ProjectSetup): string {
   return lines.join("\n");
 }
 
+/** A gitignored .env.qa, pre-filled with the staging URL; only the passwords are left to add. The wizard writes this. */
+export function envQaStarter(setup: ProjectSetup, baseUrl: string): string {
+  const lines = [
+    `# VeriQ local run for ${setup.project} — never commit this file.`,
+    `QA_BASE_URL=${baseUrl}`,
+    `QA_CORS_ORIGINS=`,
+    ``,
+    `# Dedicated QA accounts (never real users): fill in each password.`,
+  ];
+  for (const a of accountsFor(setup)) lines.push(`${a.idEnv}=`, `${a.passEnv}=`);
+  return lines.join("\n") + "\n";
+}
+
 export function workflowSource(setup: ProjectSetup, opts: { configPath: string; action: string }): string {
   const placeholder = opts.action.startsWith("YOUR-ORG/");
   return [
