@@ -64,7 +64,24 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 ## Quick start: apply VeriQ to a project
 
 This repository is the product only. It holds no project's configuration in its root:
-each project gets its own `qa.config.ts`, which `qa init` writes for you.
+each project gets its own `qa.config.ts`. Three ways to get there, easiest first:
+
+1. **Connect GitHub repo** (no commands). In the dashboard, open the project's **CI setup**
+   tab, choose **Install VeriQ on GitHub** and pick the repository. VeriQ creates the API
+   key, stores it as the repository secret `QA_PLATFORM_API_KEY`, sets `QA_STAGING_URL`, and
+   opens a pull request with `.github/workflows/qa.yml` and `qa.config.ts`. Review and merge.
+   It never overwrites files the repository already has. The server operator registers the
+   GitHub App once: [`deploy/GITHUB-APP.md`](deploy/GITHUB-APP.md).
+2. **`qa setup`** (one command). Asks for the staging URL, writes the config, `.env.qa` and the
+   workflow, and runs the source checks: `node ../qa-agent/bin/veriq.mjs setup`
+   (`--yes` for no questions). `npm run build:cli` makes `dist/veriq.mjs`, one file that runs
+   without this monorepo.
+3. **`qa init`** (step by step, below).
+
+The generated `qa.config.ts` for an Express backend uses `backend: { dir: ".", auto: true }`:
+the routes index, app file, API prefix, health path, login route and the routes that are
+public by nature are read from the code on every run, so nothing goes stale when the code
+moves. Any value set in the config wins over detection.
 
 ```bash
 npm ci                                                   # in this folder (Node 20 or newer)
@@ -132,7 +149,8 @@ the test-account logins come from the platform's vault instead of CI secrets.
 The workflow needs `permissions: { contents: read, pull-requests: write, statuses: write }`.
 All inputs and outputs are in `action.yml`; a complete workflow is in
 `workflows/qa-platform.example.yml`, and the dashboard's **CI setup** tab generates it with
-your project's IDs plus a starter `qa.config.ts` (a plain object, no imports needed).
+your project's IDs plus a starter `qa.config.ts` (a plain object, no imports needed), or opens
+it as a pull request with **Connect GitHub repo**.
 For a private action repository, allow access under its Settings → Actions → General →
 Access. `npm run test:action` tests the action end to end against fake GitHub and platform APIs.
 

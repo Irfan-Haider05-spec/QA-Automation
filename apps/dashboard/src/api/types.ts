@@ -10,8 +10,14 @@ export interface RunMini { id: string; status: RunStatus; suite: string; blockin
 export interface Project {
   id: string; name: string; clientId: string | null; clientName: string | null; repoUrl: string | null; stack: string;
   createdAt: string; updatedAt: string; lastRun: RunMini | null; recentRuns: RunMini[]; openIssues: number; openCritical: number;
+  githubRepo?: string | null; githubPrUrl?: string | null;
   environments?: Array<{ id: string; name: string; apiBaseUrl: string | null; disposable: boolean; verifiedAt: string | null }>;
 }
+export interface GitHubInstallation { installationId: number; account: string; accountType: "User" | "Organization"; createdAt: string }
+export interface GitHubStatus { enabled: boolean; slug: string | null; actionRef: string | null; installations: GitHubInstallation[] }
+export interface GitHubRepo { fullName: string; private: boolean; defaultBranch: string; archived: boolean }
+export interface GitHubConnection { repo: string; installationId: number | null; pullRequestUrl: string | null; connectedAt: string }
+export interface GitHubConnectResult { repo: string; pullRequestUrl: string | null; added: string[]; skipped: string[]; alreadyConfigured: boolean }
 export interface WebApp { name: string; baseUrl: string; loginPath: string; account?: string }
 export interface Environment {
   id: string; projectId: string; name: string; apiBaseUrl: string | null; webApps: WebApp[]; disposable: boolean;

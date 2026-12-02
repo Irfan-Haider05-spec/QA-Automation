@@ -44,6 +44,8 @@ async function withLock<T>(fn: () => Promise<T>): Promise<T> {
  * separately (Cloudflare Pages, Vercel), e.g. https://api.qa.example.com, and add the
  * dashboard's origin to the API's CORS_ORIGINS.
  */
+/** Where runners reach the platform (CI's QA_PLATFORM_URL): the API's own origin, not the dashboard's when they're split */
+export const PLATFORM_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "") || location.origin;
 export const API_BASE = `${((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "")}/api/v1`;
 
 let inflight: Promise<boolean> | null = null;

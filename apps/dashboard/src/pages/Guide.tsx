@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
 import { useCurrentOrg } from "../lib/org";
 import { startTour } from "../components/Tour";
+import { PLATFORM_URL } from "../api/client";
+import { useGitHub } from "../api/queries";
 
 /** In-app integration guide: how to put VeriQ on a project, end to end. */
 export function GuidePage() {
   const { orgId, can } = useCurrentOrg();
-  const platform = location.origin;
+  const github = useGitHub(orgId).data?.enabled;
   return (
     <div className="page guide">
       <div className="page-head">
@@ -30,6 +32,20 @@ export function GuidePage() {
           </p>
         </div>
       </section>
+
+      {github && (
+        <section className="panel" aria-labelledby="fast-h" data-testid="guide-fast-path">
+          <div className="panel-head"><h2 id="fast-h">Fastest: connect a GitHub repository</h2></div>
+          <div className="panel-body">
+            <ol className="steps">
+              <li>{can("projects.create") ? <><Link to={`/o/${orgId}/projects?new=1`}>Create the project</Link>.</> : <>Ask an admin to create the project.</>} Optionally add the <b>staging</b> environment and its test accounts.</li>
+              <li>Open the project's <b>CI setup</b> tab and choose <b>Install VeriQ on GitHub</b>, then pick the repository.</li>
+              <li>VeriQ sets the secret and opens a pull request with the workflow and <code>qa.config.ts</code>. Review it and merge.</li>
+            </ol>
+            <p className="muted small">VeriQ reads the routes, login route and public routes from your code on every run, so there are no paths to fill in. The steps below are the manual route and explain what each piece does.</p>
+          </div>
+        </section>
+      )}
 
       <section className="panel">
         <div className="panel-head"><h2>1 · Prepare</h2></div>
@@ -145,7 +161,7 @@ git push -u origin veriq-setup`}</pre>
             <li>The project's <b>CI setup</b> tab generates the exact workflow and the repository secrets to add.</li>
           </ol>
           <p className="muted small">
-            With this platform, the GitHub variable <code>QA_PLATFORM_URL</code> is <code>{platform}</code>, and
+            With this platform, the GitHub variable <code>QA_PLATFORM_URL</code> is <code>{PLATFORM_URL}</code>, and
             every run shows up under Reports.
           </p>
         </div>

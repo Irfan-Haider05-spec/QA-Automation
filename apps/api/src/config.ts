@@ -94,6 +94,24 @@ const schema = z.object({
   METRICS_TOKEN: optional(z.string().min(16)),
   /** Public dashboard URL, e.g. https://qa.example.com. Used for links in PR comments and commit statuses. */
   APP_URL: optional(z.string().url()).transform((u) => (u as string | undefined)?.replace(/\/+$/, "")),
+  /** Public URL of this API as CI reaches it (written into generated workflows). Unset: taken from the request. */
+  PUBLIC_API_URL: optional(z.string().url()).transform((u) => (u as string | undefined)?.replace(/\/+$/, "")),
+  /**
+   * GitHub App for "Connect GitHub repo" (all five set = on; none = off; some = boot error).
+   * The private key is the App's .pem, base64-encoded onto one line.
+   */
+  GITHUB_APP_ID: optional(z.string().regex(/^\d{1,12}$/, "must be the numeric App ID")),
+  GITHUB_APP_SLUG: optional(z.string().regex(/^[a-z0-9][a-z0-9-]{0,99}$/i, "must be the App's URL name (github.com/apps/<slug>)")),
+  GITHUB_APP_CLIENT_ID: optional(z.string().min(1).max(100)),
+  GITHUB_APP_CLIENT_SECRET: optional(z.string().min(1).max(200)),
+  GITHUB_APP_PRIVATE_KEY_BASE64: optional(z.string().max(20000).refine((v) => /-----BEGIN (RSA )?PRIVATE KEY-----/.test(Buffer.from(v, "base64").toString("utf8")), "must be the App's .pem private key, base64-encoded (base64 -w0 key.pem)")),
+  /** Verifies webhooks from GitHub (installation removed). Unset = webhooks are refused. */
+  GITHUB_WEBHOOK_SECRET: optional(z.string().min(16).max(200)),
+  /** The VeriQ GitHub Action the setup pull request uses, e.g. your-org/qa-agent@v1 (prefills the form) */
+  GITHUB_ACTION_REF: optional(z.string().regex(/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[\w./-]+$/, "must look like owner/repo@ref")),
+  /** GitHub Enterprise Server: https://<host>/api/v3 and https://<host>. Defaults: github.com. */
+  GITHUB_API_URL: z.string().url().default("https://api.github.com").transform((u) => u.replace(/\/+$/, "")),
+  GITHUB_URL: z.string().url().default("https://github.com").transform((u) => u.replace(/\/+$/, "")),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -114,6 +132,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   if (c.NODE_ENV === "production" && c.ALLOW_PRIVATE_WEBHOOKS) {
     throw new Error("Invalid configuration:\n  ALLOW_PRIVATE_WEBHOOKS: must be false in production");
+  }
+  const github = [c.GITHUB_APP_ID, c.GITHUB_APP_SLUG, c.GITHUB_APP_CLIENT_ID, c.GITHUB_APP_CLIENT_SECRET, c.GITHUB_APP_PRIVATE_KEY_BASE64];
+  if (github.some(Boolean) && !github.every(Boolean)) {
+    throw new Error("Invalid configuration:\n  GITHUB_APP_*: set all of GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET and GITHUB_APP_PRIVATE_KEY_BASE64, or none");
+  }
+  if (c.NODE_ENV === "production" && [c.GITHUB_API_URL, c.GITHUB_URL].some((u) => !u.startsWith("https://"))) {
+    throw new Error("Invalid configuration:\n  GITHUB_API_URL / GITHUB_URL: must be https:// in production");
   }
   return c;
 }

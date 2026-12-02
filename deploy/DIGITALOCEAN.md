@@ -105,6 +105,9 @@ curl -s https://veriq.tmhdigital.com/health
 Open the address and sign up straight away: the first account owns the platform, everyone
 else joins by invite.
 
+Optional, for one-step project setup: register the GitHub App and add its `GITHUB_*` lines to
+`deploy/.env` ([`GITHUB-APP.md`](GITHUB-APP.md)), then `docker compose up -d api`.
+
 ## 8. Backups
 
 ```bash

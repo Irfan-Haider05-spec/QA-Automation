@@ -1,0 +1,114 @@
+# GitHub App for "Connect GitHub repo"
+
+With this App registered once by the operator, a developer connects a repository from the
+dashboard (project → **CI setup** → **Install VeriQ on GitHub** → pick the repo). VeriQ then
+creates the project API key, stores it as the repository secret `QA_PLATFORM_API_KEY`, sets
+the variable `QA_STAGING_URL`, and opens a pull request with `.github/workflows/qa.yml` and
+`qa.config.ts`. Nothing reaches the default branch until someone merges that pull request,
+and files the repository already has are never overwritten.
+
+Without the App, everything else works as before: the CI setup tab shows the files to copy.
+
+The examples use the split setup (dashboard `https://veriq.tmh-digital.com`, API
+`https://api.veriq.tmh-digital.com`). On a one-server install both are your `DOMAIN`.
+
+## 1. Register the App
+
+GitHub → your organization (or your account) → **Settings → Developer settings → GitHub Apps
+→ New GitHub App**.
+
+| Field | Value |
+|---|---|
+| GitHub App name | e.g. `VeriQ TMH Digital` (its URL name becomes the slug) |
+| Homepage URL | `https://veriq.tmh-digital.com` |
+| Redirect URI (older screens: Callback URL), under "Identifying and authorizing users" → **Add redirect URI** | `https://veriq.tmh-digital.com/github/callback` (the dashboard); leave "Allow wildcard matching" off |
+| Expire user authorization tokens | leave on |
+| Request user authorization (OAuth) during installation | **on** (required: this is how VeriQ proves who installed it) |
+| Enable Device Flow | off |
+| Redirect on update | **on** |
+| Setup URL | leave empty |
+| Webhook → Active | on |
+| Webhook URL | `https://api.veriq.tmh-digital.com/api/v1/github/webhook` (the API) |
+| Webhook secret | output of `openssl rand -hex 32` |
+| Where can this GitHub App be installed? | **Any account** if clients install it on their own repositories; otherwise only on this account |
+
+**Repository permissions** (nothing else):
+
+| Permission | Access | Why |
+|---|---|---|
+| Contents | Read and write | the setup branch and its two files |
+| Workflows | Read and write | GitHub requires it to add a file under `.github/workflows/` |
+| Pull requests | Read and write | open the setup pull request |
+| Secrets | Read and write | set `QA_PLATFORM_API_KEY` (encrypted with the repository's key) |
+| Variables | Read and write | set `QA_STAGING_URL` |
+| Metadata | Read-only | mandatory |
+
+Open **Repository permissions** (it starts collapsed) to set these. No account permissions and no event subscriptions are needed (GitHub always sends the
+uninstall event, which VeriQ uses to forget the installation).
+
+Create the App, then on its page:
+
+1. **General**: note the **App ID** and the **Client ID**. **Public page** shows the URL name
+   in `github.com/apps/<slug>`.
+2. **Credentials** (left menu; older screens show these on General): **Generate a new client
+   secret** and copy it at once (GitHub shows it only once).
+3. **Credentials → Generate a private key**: a `.pem` file downloads. Encode it onto one line:
+   - Linux: `base64 -w0 veriq.private-key.pem`
+   - macOS: `base64 -i veriq.private-key.pem | tr -d '\n'`
+   - Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("veriq.private-key.pem"))`
+
+Keep the `.pem`, the client secret and the webhook secret out of git and chat.
+
+## 2. Add the settings to `deploy/.env` on the server
+
+```bash
+# Connect GitHub repo: all five GITHUB_APP_* or none
+GITHUB_APP_ID=
+GITHUB_APP_SLUG=
+GITHUB_APP_CLIENT_ID=
+GITHUB_APP_CLIENT_SECRET=""
+GITHUB_APP_PRIVATE_KEY_BASE64=""
+GITHUB_WEBHOOK_SECRET=""          # the same value as in the App's webhook settings
+# The VeriQ action the setup pull request uses (prefills the form); a tag is better than a branch
+GITHUB_ACTION_REF="
+```
+
+`PUBLIC_API_URL` (what the generated workflow calls) is set by the compose file from
+`API_DOMAIN` (or `DOMAIN` on one server), so there is nothing to add for it.
+
+Then recreate the API so it reads them:
+
+```bash
+cd deploy && docker compose up -d api
+docker compose logs api --tail 20     # a partial GITHUB_APP_* set stops it with a clear error
+```
+
+The dashboard needs no change: `/github/callback` is a normal page of it.
+
+GitHub Enterprise Server: also set `GITHUB_API_URL=https://<host>/api/v3` and
+`GITHUB_URL=https://<host>` (both must be `https://`).
+
+## 3. Check it
+
+1. Log in as an owner or admin, open a project → **CI setup**. A **Connect GitHub repo**
+   panel appears (it stays hidden while the App isn't configured).
+2. Set **GitHub Action** if it isn't prefilled, and optionally the staging environment.
+3. **Install VeriQ on GitHub** → choose the account and repositories on GitHub → you return to
+   the CI setup tab. Already installed? **Link an existing installation**.
+4. Pick the repository → **Open setup pull request** → the link to the pull request appears.
+   On GitHub, the repository has the secret (and the variable when the environment has an
+   API URL), and the pull request holds the two files. Merge it to turn the checks on.
+
+**Connect again** replaces the secret with a new key and revokes the previous one;
+**Disconnect** revokes the key (the files stay in the repository). Uninstalling the App on
+GitHub removes the installation from VeriQ automatically.
+
+## Troubleshooting
+
+| What you see | Fix |
+|---|---|
+| "GitHub didn't return a sign-in code" on `/github/callback` | Turn on *Request user authorization (OAuth) during installation*, then use **Link an existing installation** |
+| "Your GitHub account can't see a VeriQ installation yet" | Install the App on the account that owns the repository |
+| Repository missing from the list | On GitHub, the App's installation settings → add the repository to its access |
+| 403 when opening the pull request | The App lacks a permission above (often **Workflows**); after changing permissions, the account owner must accept the new permissions on GitHub |
+| Webhook deliveries fail with 401 | `GITHUB_WEBHOOK_SECRET` differs from the App's webhook secret |

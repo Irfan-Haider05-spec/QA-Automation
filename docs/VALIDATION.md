@@ -1,5 +1,70 @@
 # VeriQ validation and fixes
 
+## Easier integration: one-file CLI, `qa setup`, auto layout, Connect GitHub repo — 2 December 2026
+
+**Why:** putting VeriQ on a project took a dozen manual steps (paths in the config, an API
+key, a secret, a variable, two files). Three levels now cut that down, without changing what
+the checks do:
+
+1. **One-file CLI:** `npm run build:cli` bundles the CLI into `dist/veriq.mjs` (esbuild);
+   `bin/veriq.mjs` runs the source when present and the bundle otherwise. Help text moved
+   into the code (the bundle printed its own source before).
+2. **`qa setup`:** a wizard that runs `init`, asks for the staging URL, writes `.env.qa` with
+   blank passwords and runs the pr suite; `--yes` for no questions.
+3. **Connect GitHub repo** (API `modules/github`, `lib/github.ts`, migration `017_github.sql`,
+   dashboard CI setup tab and `/github/callback`): a GitHub App the operator registers once
+   (`deploy/GITHUB-APP.md`). The developer installs it, picks a repository, and VeriQ
+   creates the API key, writes the Actions secret (libsodium sealed box, as GitHub requires),
+   sets `QA_STAGING_URL`, and opens a pull request with the workflow and `qa.config.ts`.
+   Existing files on the default branch are never overwritten; nothing lands without a merge.
+   Linking needs the user's own GitHub sign-in (OAuth code), a one-time state bound to that
+   user (10 minutes), and owner/admin. A failed GitHub step revokes the new key; reconnecting
+   revokes the previous one; the uninstall webhook (HMAC-signed) forgets the installation.
+
+**`backend.auto`** (engine, `src/core/config.ts`): the generated config for Express projects
+is `backend: { dir: ".", auto: true }`. The layout, login route and body field, and the routes
+public by nature are read from the source on every run (the same detection as `qa init`).
+Values set in the config win; without `auto` nothing changes; a backend that can't be read is
+a clear config error. The dashboard and the API share one generator (`packages/shared/src/ci.ts`).
+
+**Root causes fixed:**
+
+- The CI setup tab, the API key dialog and the guide used the dashboard's origin as
+  `QA_PLATFORM_URL`. With the split setup (dashboard on Cloudflare, API on the Droplet) that
+  address is wrong for CI; they now use the API base (`VITE_API_URL`, same origin otherwise).
+- The RLS coverage test caught `github_transactions` (it has `org_id`) without row-level
+  security. Instead of excluding it, it got a policy: rows are visible only to the user who
+  started the link (`user_id = app_user()`), created only in their organization.
+- An e2e race: the CI tab was already the expected URL before the GitHub round trip, so the
+  URL assertion passed before the callback ran; the test now waits for the callback request.
+
+**Runs:**
+
+| Suite | Result |
+|---|---|
+| Typecheck: engine, API, runner, dashboard | passed |
+| API tests on PGlite | 128 passed (6 new in `test/github.test.ts`) |
+| API tests on real PostgreSQL 16 (owner/app roles, RLS) | 128 passed |
+| `test/github.test.ts` against a local fake GitHub | App JWT verified with the public key; secret decrypted and used as a working CI key; variable; branch, files and pull request; reconnect revokes the old key; existing files skipped; archived/unshared repo, unlinked installation, bad branch, developer role, replayed/expired/foreign state refused with no stray keys; webhook signature; disabled server explains itself |
+| Engine `test/init-project.test.ts` | 9 passed (new: `backend.auto` on a CommonJS app, values set win, no `auto` unchanged, unreadable backend errors) |
+| Dashboard e2e | 77 passed, 1 skipped (screenshot capture, opt-in); new `e2e/github.spec.ts`: hidden when disabled, full install → callback → pull request → disconnect flow, missing OAuth code explained, axe clean |
+| `selftest`, `test:action` | all passed; the generated auto config finds the fixture's 22 routes |
+| `test:expanded` | 215 tests: 206 passed, 7 skipped (no PostgreSQL/MySQL/MongoDB URLs in that run, k6 and MobSF prerequisites), 2 failed (Firefox and WebKit cannot be installed here, unchanged); `db-checks` rerun on PostgreSQL 16: 5 passed, MySQL skipped |
+| Runner | 13 passed |
+| Production check | `npm ci --omit=dev` as in the Dockerfile, migrations as the owner, API booted with `NODE_ENV=production` and a GitHub App config on PostgreSQL 16; signed webhook handled as `qa_app` |
+| Self-audit (route-auth on this API) | 129 routes; the only findings are the 7 existing UAT info notes; the signed webhook is listed as public like the billing webhook |
+
+Mutation check: removing the key revocation after a failed GitHub step made the "no stray
+keys" test fail; restored.
+
+**Not established here (validation gaps):** no real GitHub App was connected (needs the
+operator's registration and secrets); GitHub's `workflows` permission is documented but not
+exercised by the fake; the Docker image was not built (no Docker daemon in this sandbox; the
+production install was simulated with the Dockerfile's own command); Firefox/WebKit as before.
+`npm audit --omit=dev` now reports 6 advisories in existing dependencies (ws via
+socket.io-client, minimatch, glob, fast-xml-parser), none from the new `libsodium-wrappers`;
+they were not changed in this step.
+
 ## Generic product and `qa init` — 23 November 2026
 
 **Why:** the root `qa.config.ts`, `seed/seed-ci.ts`, `workflows/backend-qa-agent.yml` and

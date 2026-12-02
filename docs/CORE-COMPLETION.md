@@ -478,7 +478,19 @@ steps and mongo-indexes live mode against the real server.
 - The self-test report is titled "VeriQ self-test: planted bugs (the gate must fail)": its
   failed gate is the expected result.
 
+## Chunk 8g: easier integration (levels 1–3)
+
+- Level 1: one-file CLI (`npm run build:cli` → `dist/veriq.mjs`, launcher `bin/veriq.mjs`).
+- Level 2: `qa setup` wizard (init, staging URL, `.env.qa` with blank passwords, first run).
+- Level 3: **Connect GitHub repo**: GitHub App, API key + Actions secret + `QA_STAGING_URL` +
+  setup pull request in one step from the CI setup tab; uninstall webhook; reconnect and
+  disconnect revoke keys. Operator setup in `deploy/GITHUB-APP.md`.
+- `backend.auto`: generated Express configs carry no paths; layout, login and public routes
+  are detected on every run, set values win.
+- Validated with a fake GitHub (see VALIDATION.md); a run against a real GitHub App is still
+  open until the operator registers it.
+
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
-server, APK and key unavailable), the run against the deployed staging, and a full run on
-Windows. The core is not claimed 100% complete.
+server, APK and key unavailable), the run against the deployed staging, a real GitHub App
+connection, and a full run on Windows. The core is not claimed 100% complete.
 

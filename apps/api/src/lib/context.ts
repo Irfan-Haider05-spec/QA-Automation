@@ -10,6 +10,7 @@ import { withContext, type Db, type Query } from "../db/index.js";
 import type { Vault } from "./crypto.js";
 import type { ArtifactStore } from "./artifacts.js";
 import type { IdentityProvider } from "./identity.js";
+import type { GitHubApp } from "./github.js";
 import { notFound } from "./http.js";
 
 export interface Deps {
@@ -18,6 +19,8 @@ export interface Deps {
   vault: Vault;
   artifacts?: ArtifactStore;
   identity?: IdentityProvider;
+  /** Set when the GitHub App is configured */
+  github?: GitHubApp;
 }
 
 export interface Member {

@@ -133,6 +133,10 @@ Example with Oracle Cloud; on another VPS skip to "Install Docker".
 Follow `integrations/mlitech/README.md`. With this split, **`QA_PLATFORM_URL` is the API address**
 (`https://api.qa.mlitech.com`): CI talks to the API. Links in PR comments still open the dashboard.
 
+For other projects, **Connect GitHub repo** on the CI setup tab does this in one step once the
+GitHub App is registered: [`GITHUB-APP.md`](GITHUB-APP.md). Its Callback URL is the dashboard
+(`https://<dashboard>/github/callback`), its webhook the API (`https://<api>/api/v1/github/webhook`).
+
 ## Updating
 
 - Dashboard: push to GitHub; Pages rebuilds on its own.

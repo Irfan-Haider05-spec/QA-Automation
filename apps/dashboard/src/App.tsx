@@ -34,6 +34,7 @@ import { OrgSettingsPage } from "./pages/OrgSettings";
 import { NotFoundPage, NoOrgPage } from "./pages/NotFound";
 import { PrivacyPage, TermsPage } from "./pages/Legal";
 import { AccountPage } from "./pages/Account";
+import { GitHubCallbackPage } from "./pages/GitHubCallback";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { status } = useAuth();
@@ -64,6 +65,7 @@ export function App() {
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/invite" element={<RequireAuth><AcceptInvitePage /></RequireAuth>} />
+      <Route path="/github/callback" element={<RequireAuth><GitHubCallbackPage /></RequireAuth>} />
       <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
       <Route path="/o/:orgId" element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<OverviewPage />} />

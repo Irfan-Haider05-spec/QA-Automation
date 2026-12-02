@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import { useApiKeys, useCredentials, useDeployments, useEnvironments } from "../../api/queries";
+import { useApiKeys, useCredentials, useDeployments, useEnvironments, useGitHub } from "../../api/queries";
+import { PLATFORM_URL } from "../../api/client";
 import type { Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
 import { configTs, workflowYaml } from "../../lib/ci";
 import { Button, Empty, ErrorAlert, Field, Input, Loading, RunStatusLabel, When } from "../../components/ui";
+import { ConnectGitHub } from "./ConnectGitHub";
 
 /** A generated file: shown in full, with copy and download */
 function FileBlock({ name, content, label }: { name: string; content: string; label: string }) {
@@ -70,7 +72,10 @@ export function CiTab() {
   // null = not chosen yet (pick the first environment); "" = the user chose pull requests only
   const [picked, setPicked] = useState<string | null>(null);
   const [branch, setBranch] = useState("staging");
-  const [actionRef, setActionRef] = useState("your-org/qa-agent@v1");
+  // Prefilled with the operator's action (GITHUB_ACTION_REF) when the server has one
+  const github = useGitHub(orgId);
+  const [actionInput, setActionRef] = useState<string | null>(null);
+  const actionRef = actionInput ?? github.data?.actionRef ?? "your-org/qa-agent@v1";
   const envId = picked ?? envs.data?.[0]?.id ?? "";
   const setEnvId = (v: string) => setPicked(v);
   const env = envs.data?.find((e) => e.id === envId) ?? null;
@@ -80,7 +85,7 @@ export function CiTab() {
   const base = `/o/${orgId}/projects/${projectId}`;
 
   const workflow = useMemo(
-    () => workflowYaml({ platformUrl: location.origin, environmentId: env?.id ?? null, actionRef: actionRef.trim() || "your-org/qa-agent@v1", stagingBranch: branch.trim() || "staging", platformAccounts }),
+    () => workflowYaml({ platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, actionRef: actionRef.trim() || "your-org/qa-agent@v1", stagingBranch: branch.trim() || "staging", platformAccounts }),
     [env, actionRef, branch, platformAccounts],
   );
   const config = useMemo(
@@ -96,19 +101,6 @@ export function CiTab() {
         <div className="panel-head"><h2 id="ci-h">Run the QA agent in GitHub Actions</h2></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
           <p className="muted">Every pull request gets a comment and a "QA gate" check; every staging deploy is tested and recorded here.</p>
-          <ol className="steps">
-            <li>
-              {activeKeys.length ? <>Use an API key from <Link to={`${base}/api-keys`}>API keys</Link> ({activeKeys.length} active).</> : <><Link to={`${base}/api-keys`}>Create an API key</Link> for this project.</>}{" "}
-              Add it to the repository as the secret <code>QA_PLATFORM_API_KEY</code> (Settings → Secrets and variables → Actions).
-            </li>
-            {env && <li>Add the repository variable <code>QA_STAGING_URL</code>{env.apiBaseUrl && <> = <code>{env.apiBaseUrl}</code></>}.</li>}
-            <li>Commit the two files below to the repository.</li>
-          </ol>
-          {!platformAccounts && env && (
-            <div className="alert">
-              Test accounts are read from CI env vars (see the config file). To use the accounts stored on this project instead, an owner or admin can create a key that can read test-account passwords.
-            </div>
-          )}
           <div className="form-grid">
             <Field label="Staging environment" hint="Leave empty for pull-request checks only">
               {(id) => (
@@ -122,6 +114,25 @@ export function CiTab() {
             <Field label="GitHub Action" hint="Where your organization hosts the QA agent action">{(id) => <Input id={id} value={actionRef} onChange={(e) => setActionRef(e.target.value)} />}</Field>
           </div>
           {!envs.data!.length && <p className="muted small">No environments yet. <Link to={`${base}/environments`}>Add staging</Link> to also test deploys.</p>}
+        </div>
+      </section>
+      <ConnectGitHub project={project} env={env} branch={branch} actionRef={actionRef} />
+      <section className="panel" aria-labelledby="ci-manual-h">
+        <div className="panel-head"><h2 id="ci-manual-h">{github.data?.enabled ? "Or set it up by hand" : "Set it up"}</h2></div>
+        <div className="panel-body" style={{ display: "grid", gap: 14 }}>
+          <ol className="steps">
+            <li>
+              {activeKeys.length ? <>Use an API key from <Link to={`${base}/api-keys`}>API keys</Link> ({activeKeys.length} active).</> : <><Link to={`${base}/api-keys`}>Create an API key</Link> for this project.</>}{" "}
+              Add it to the repository as the secret <code>QA_PLATFORM_API_KEY</code> (Settings → Secrets and variables → Actions).
+            </li>
+            {env && <li>Add the repository variable <code>QA_STAGING_URL</code>{env.apiBaseUrl && <> = <code>{env.apiBaseUrl}</code></>}.</li>}
+            <li>Commit the two files below to the repository.</li>
+          </ol>
+          {!platformAccounts && env && (
+            <div className="alert">
+              Test accounts are read from CI env vars (see the config file). To use the accounts stored on this project instead, an owner or admin can create a key that can read test-account passwords.
+            </div>
+          )}
         </div>
       </section>
       <FileBlock name=".github/workflows/qa.yml" content={workflow} label="Workflow file" />

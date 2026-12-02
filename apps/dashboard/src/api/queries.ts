@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "./client";
-import type { UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
+import type { GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -34,6 +34,9 @@ export const keys = {
   uat: (o: string, p: string) => ["org", o, "project", p, "uat"] as const,
   uatRelease: (o: string, p: string, r: string) => ["org", o, "project", p, "uat", r] as const,
   uatScenarios: (o: string, p: string) => ["org", o, "project", p, "uat-scenarios"] as const,
+  github: (o: string) => ["org", o, "github"] as const,
+  githubRepos: (o: string, i: number) => ["org", o, "github", "repos", i] as const,
+  githubConnection: (o: string, p: string) => ["org", o, "project", p, "github"] as const,
 };
 
 /** Public: whether new accounts can be created without an invite */
@@ -106,6 +109,12 @@ export const useUatRelease = (o: string, p: string, r: string) =>
 
 export const useUatScenarios = (o: string, p: string) =>
   useQuery({ queryKey: keys.uatScenarios(o, p), queryFn: () => api<{ scenarios: UatScenario[] }>("GET", `/orgs/${o}/projects/${p}/uat/scenarios`).then((r) => r.scenarios) });
+
+export const useGitHub = (o: string) => useQuery({ queryKey: keys.github(o), queryFn: () => api<GitHubStatus>("GET", `/orgs/${o}/github`), staleTime: 30_000 });
+export const useGitHubRepos = (o: string, installationId: number | null) =>
+  useQuery({ queryKey: keys.githubRepos(o, installationId ?? 0), queryFn: () => api<{ repos: GitHubRepo[] }>("GET", `/orgs/${o}/github/installations/${installationId}/repos`).then((r) => r.repos), enabled: !!installationId });
+export const useGitHubConnection = (o: string, p: string, enabled = true) =>
+  useQuery({ queryKey: keys.githubConnection(o, p), queryFn: () => api<{ connection: GitHubConnection | null }>("GET", `/orgs/${o}/projects/${p}/github`).then((r) => r.connection), enabled });
 
 /** Mutation that invalidates the given query-key prefixes on success */
 export function useAction<TVars, TOut = any>(fn: (v: TVars) => Promise<TOut>, invalidate: QueryKey[] = []) {

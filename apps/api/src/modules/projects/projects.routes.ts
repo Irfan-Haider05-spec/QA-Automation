@@ -20,7 +20,7 @@ const zProjectBody = z.object({
   stack: z.enum(STACKS).optional(),
 });
 
-const PROJECT_COLUMNS = `p.id, p.name, p.client_id as "clientId", c.name as "clientName", p.repo_url as "repoUrl", p.stack, p.created_at as "createdAt", p.updated_at as "updatedAt",
+const PROJECT_COLUMNS = `p.id, p.name, p.client_id as "clientId", c.name as "clientName", p.repo_url as "repoUrl", p.stack, p.github_repo as "githubRepo", p.github_pr_url as "githubPrUrl", p.created_at as "createdAt", p.updated_at as "updatedAt",
   (select json_build_object('id', r.id, 'status', r.status, 'suite', r.suite, 'createdAt', r.created_at) from runs r where r.project_id = p.id order by r.created_at desc limit 1) as "lastRun",
   (select coalesce(json_agg(json_build_object('id', x.id, 'status', x.status, 'suite', x.suite, 'blocking', x.blocking, 'createdAt', x.created_at) order by x.created_at), '[]'::json)
      from (select id, status, suite, blocking, created_at from runs r where r.project_id = p.id order by r.created_at desc limit 14) x) as "recentRuns",

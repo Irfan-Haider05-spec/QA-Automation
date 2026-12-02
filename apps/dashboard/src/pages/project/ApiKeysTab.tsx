@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../../api/client";
+import { api, PLATFORM_URL } from "../../api/client";
 import { keys, useAction, useApiKeys } from "../../api/queries";
 import type { ApiKey } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
@@ -28,7 +28,7 @@ function NewKeyModal({ onClose }: { onClose: () => void }) {
         <p className="muted small" style={{ marginTop: 12 }}>
           For GitHub, the <Link to={`/o/${orgId}/projects/${projectId}/ci`}>CI setup</Link> tab generates the workflow. From a laptop or another CI:
         </p>
-        <pre className="code">{`QA_PLATFORM_URL=${location.origin}\nQA_PLATFORM_API_KEY=<this key>\nnpm run -s qa -- run --upload --platform-env <environment id>`}</pre>
+        <pre className="code">{`QA_PLATFORM_URL=${PLATFORM_URL}\nQA_PLATFORM_API_KEY=<this key>\nnpm run -s qa -- run --upload --platform-env <environment id>`}</pre>
       </Modal>
     );
   }

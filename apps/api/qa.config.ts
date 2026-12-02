@@ -23,7 +23,7 @@ export default defineConfig({
   },
   // These routes authenticate with one-time challenges, SSO state/browser binding,
   // or a raw-body HMAC instead of an access JWT.
-  publicRoutes: ["GET /public/reports/:token", "GET /health", "POST /auth/signup", "POST /auth/login", "POST /auth/refresh", "POST /auth/logout", "GET /auth/options", "POST /auth/forgot-password", "POST /auth/reset-password", "POST /auth/verify-email", "POST /auth/mfa/verify", "POST /auth/sso/start", "POST /auth/sso/complete", "POST /billing/events", "GET /metrics"],
+  publicRoutes: ["GET /public/reports/:token", "GET /health", "POST /auth/signup", "POST /auth/login", "POST /auth/refresh", "POST /auth/logout", "GET /auth/options", "POST /auth/forgot-password", "POST /auth/reset-password", "POST /auth/verify-email", "POST /auth/mfa/verify", "POST /auth/sso/start", "POST /auth/sso/complete", "POST /billing/events", "POST /github/webhook", "GET /metrics"],
   privilegedPrefixes: [],
   tenantIsolation: { owner: "ownerA", attacker: "ownerB", sharedResources: [], pairs: [], maxIdsPerRoute: 3 },
   cors: { allowedOrigins: ["http://localhost:5173"], probeOrigin: "https://qa-evil-origin.example" },

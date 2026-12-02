@@ -1,0 +1,273 @@
+/**
+ * "Connect GitHub repo": the easiest way onto VeriQ. A developer installs the VeriQ GitHub App,
+ * picks a repository, and VeriQ does the rest: creates the project API key, stores it as the
+ * repository's Actions secret, sets QA_STAGING_URL, and opens a pull request with the workflow
+ * and qa.config.ts. The developer reviews and merges; nothing lands without that review.
+ *
+ * Linking is proven with the user's own GitHub sign-in (OAuth code): only installations their
+ * GitHub account can access are linked. Owners and admins connect; developers can see status.
+ */
+import { Router, type Request } from "express";
+import { z } from "zod";
+import { configTs, workflowYaml, type Role } from "@qa/shared";
+import { auth } from "../../middleware/auth.js";
+import { ApiError, badRequest, forbidden, handle, notFound, validate } from "../../lib/http.js";
+import { audit, deps, loadEnvironment, loadProject, scoped } from "../../lib/context.js";
+import { withContext, type Query } from "../../db/index.js";
+import { newApiKey, randomToken, sha256 } from "../../lib/crypto.js";
+import { GitHubError, REPO_RE, verifyWebhookSignature, type GitHubApp } from "../../lib/github.js";
+
+/** /orgs/:orgId/github */
+export const GitHubOrgRouter = Router({ mergeParams: true });
+/** /orgs/:orgId/projects/:projectId/github */
+export const GitHubProjectRouter = Router({ mergeParams: true });
+/** /github: the sign-in callback and GitHub's webhook */
+export const GitHubRouter = Router();
+
+const zInstallation = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const zRef = z.string().trim().min(1).max(200).regex(/^(?!\/|.*\/\/|.*\.\.|.*\/$)[\w./-]+$/, "must be a valid branch name");
+const zActionRef = z.string().trim().max(300).regex(/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[\w./-]+$/, "must look like owner/repo@ref");
+
+function app(req: Request): GitHubApp {
+  const github = deps(req).github;
+  if (!github) throw new ApiError(404, "github_disabled", "Connect GitHub repo isn't set up on this server. Use the files below instead, or ask the operator to configure the GitHub App.");
+  return github;
+}
+
+/** GitHub failures as API errors, with a hint where the fix is on the GitHub side */
+function fromGitHub(e: unknown): unknown {
+  if (!(e instanceof GitHubError)) return e;
+  if (e.status === 401 || e.status === 403) return new ApiError(403, "github_forbidden", `${e.message}. Check that the VeriQ GitHub App has the permissions it asks for and can access this repository.`);
+  if ([400, 404, 409, 422].includes(e.status)) return new ApiError(e.status === 422 ? 409 : e.status, "github_error", e.message);
+  return new ApiError(502, "github_unavailable", e.message);
+}
+
+async function orgInstallation(q: Query, installationId: number) {
+  const [row] = await q<{ installation_id: string; account_login: string }>("select installation_id, account_login from github_installations where installation_id = $1", [installationId]);
+  if (!row) throw notFound("GitHub installation");
+  return row;
+}
+
+const INSTALLATION_COLUMNS = `installation_id::text as "installationId", account_login as "account", account_type as "accountType", created_at as "createdAt"`;
+
+GitHubOrgRouter.get(
+  "/",
+  auth("owner", "admin", "developer"),
+  validate({}),
+  handle(async (req, res) => {
+    const github = deps(req).github, config = deps(req).config;
+    const installations = github ? await scoped(req, (q) => q(`select ${INSTALLATION_COLUMNS} from github_installations order by lower(account_login)`)) : [];
+    res.json({ enabled: !!github, slug: github?.slug ?? null, actionRef: config.GITHUB_ACTION_REF ?? null, installations: installations.map((i: any) => ({ ...i, installationId: Number(i.installationId) })) });
+  }),
+);
+
+/** Start: a one-time state for the GitHub round trip. Install the App, or (already installed) just sign in to link it. */
+GitHubOrgRouter.post(
+  "/start",
+  auth("owner", "admin"),
+  validate({ body: z.object({ projectId: z.string().uuid().nullable().optional() }).strict() }),
+  handle(async (req, res) => {
+    const github = app(req), state = randomToken(32);
+    await scoped(req, async (q) => {
+      if (req.body.projectId) await loadProject(q, req, req.body.projectId);
+      await q("delete from github_transactions where expires_at <= now()");
+      await q("insert into github_transactions (state_hash, org_id, project_id, user_id) values ($1, app_org(), $2, $3)", [sha256(state), req.body.projectId ?? null, req.user!.id]);
+    });
+    res.json({ installUrl: github.installUrl(state), authorizeUrl: github.authorizeUrl(state) });
+  }),
+);
+
+GitHubOrgRouter.get(
+  "/installations/:installation/repos",
+  auth("owner", "admin"),
+  validate({}),
+  handle(async (req, res) => {
+    const github = app(req), installationId = zInstallation.parse(req.params.installation);
+    await scoped(req, (q) => orgInstallation(q, installationId));
+    try {
+      res.json({ repos: await github.repositories(installationId) });
+    } catch (e) { throw fromGitHub(e); }
+  }),
+);
+
+GitHubOrgRouter.delete(
+  "/installations/:installation",
+  auth("owner", "admin"),
+  validate({}),
+  handle(async (req, res) => {
+    const installationId = zInstallation.parse(req.params.installation);
+    await scoped(req, async (q) => {
+      const row = await orgInstallation(q, installationId);
+      await q("update projects set github_installation_id = null where github_installation_id = $1", [installationId]);
+      await q("delete from github_installations where installation_id = $1", [installationId]);
+      await audit(q, req, "github.unlinked", "github_installation", null, { installationId, account: row.account_login });
+    });
+    res.status(204).end();
+  }),
+);
+
+/** The dashboard's /github/callback posts GitHub's code and state here */
+GitHubRouter.post(
+  "/complete",
+  auth(),
+  validate({ body: z.object({ code: z.string().min(1).max(200), state: z.string().min(16).max(200) }).strict() }),
+  handle(async (req, res) => {
+    const github = app(req), db = deps(req).db;
+    const [tx] = await withContext(db, { userId: req.user!.id }, (q) =>
+      q<{ org_id: string; project_id: string | null }>("delete from github_transactions where state_hash = $1 and user_id = $2 and expires_at > now() returning org_id, project_id", [sha256(req.body.state), req.user!.id]),
+    );
+    if (!tx) throw badRequest("This GitHub link has expired or was already used. Start again from the project's CI setup tab.");
+    // Still an owner or admin of that organization?
+    const [m] = await withContext(db, { orgId: tx.org_id, userId: req.user!.id }, (q) =>
+      q<{ role: Role; client_ids: string[] | null }>("select role, client_ids from memberships where org_id = $1 and user_id = $2", [tx.org_id, req.user!.id]),
+    );
+    if (!m || !["owner", "admin"].includes(m.role)) throw forbidden("Only owners and admins can link GitHub");
+    req.member = { orgId: tx.org_id, role: m.role, clientIds: m.client_ids };
+
+    let found;
+    try { found = await github.userInstallations(req.body.code); } catch (e) { throw fromGitHub(e); }
+    const linked = await scoped(req, async (q) => {
+      const rows: unknown[] = [];
+      for (const i of found) {
+        const [row] = await q(`insert into github_installations (org_id, installation_id, account_login, account_type, created_by) values (app_org(), $1, $2, $3, $4)
+          on conflict (org_id, installation_id) do update set account_login = excluded.account_login, account_type = excluded.account_type returning ${INSTALLATION_COLUMNS}`, [i.id, i.account, i.accountType, req.user!.id]);
+        rows.push(row);
+      }
+      if (rows.length) await audit(q, req, "github.linked", "github_installation", null, { accounts: found.map((i) => i.account) });
+      return rows;
+    });
+    res.json({ orgId: tx.org_id, projectId: tx.project_id, linked: linked.length });
+  }),
+);
+
+/** GitHub → VeriQ: when the App is uninstalled, forget the installation everywhere. Signed with GITHUB_WEBHOOK_SECRET. */
+GitHubRouter.post(
+  "/webhook",
+  handle(async (req, res) => {
+    const secret = deps(req).config.GITHUB_WEBHOOK_SECRET;
+    if (!secret || !Buffer.isBuffer(req.body) || !verifyWebhookSignature(secret, req.body, req.get("x-hub-signature-256"))) {
+      throw new ApiError(401, "invalid_signature", "Invalid GitHub webhook signature");
+    }
+    let event: any;
+    try { event = JSON.parse(req.body.toString("utf8")); } catch { throw badRequest("Invalid webhook JSON"); }
+    const kind = req.get("x-github-event");
+    const id = event?.installation?.id;
+    if (kind === "installation" && event?.action === "deleted" && Number.isSafeInteger(id) && id > 0) {
+      const [{ removed }] = await withContext(deps(req).db, {}, (q) => q<{ removed: number }>("select qa_github_installation_removed($1) as removed", [id]));
+      return void res.json({ ok: true, removed });
+    }
+    res.json({ ok: true, ignored: true });
+  }),
+);
+
+const zConnect = z.object({
+  installationId: zInstallation,
+  repo: z.string().trim().regex(REPO_RE, "must look like owner/name"),
+  environmentId: z.string().uuid().nullable(),
+  stagingBranch: zRef.default("staging"),
+  actionRef: zActionRef,
+}).strict();
+
+const PROJECT_GITHUB = `github_repo as "repo", github_installation_id::text as "installationId", github_pr_url as "pullRequestUrl", github_connected_at as "connectedAt"`;
+
+GitHubProjectRouter.get(
+  "/",
+  auth("owner", "admin", "developer"),
+  validate({}),
+  handle(async (req, res) => {
+    const row = await scoped(req, async (q) => {
+      await loadProject(q, req, req.params.projectId);
+      const [r] = await q<any>(`select ${PROJECT_GITHUB} from projects where id = $1`, [req.params.projectId]);
+      return r;
+    });
+    res.json({ connection: row.repo ? { ...row, installationId: row.installationId ? Number(row.installationId) : null } : null });
+  }),
+);
+
+/** Connect: API key + Actions secret + QA_STAGING_URL + a setup pull request, in one step. */
+GitHubProjectRouter.post(
+  "/connect",
+  auth("owner", "admin"),
+  validate({ body: zConnect }),
+  handle(async (req, res) => {
+    const github = app(req), config = deps(req).config, body = req.body as z.infer<typeof zConnect>;
+    const { project, env, accounts } = await scoped(req, async (q) => {
+      const project = await loadProject(q, req, req.params.projectId);
+      await orgInstallation(q, body.installationId);
+      const env = body.environmentId ? await loadEnvironment(q, req, req.params.projectId, body.environmentId) : null;
+      const accounts = env ? await q<{ name: string; role: string }>("select name, role from credentials where environment_id = $1 order by created_at", [env.id]) : [];
+      return { project: project as typeof project & { stack: string }, env, accounts };
+    });
+    try { await github.repository(body.installationId, body.repo); } catch (e) { throw fromGitHub(e); }
+
+    const k = newApiKey(), keyName = `GitHub ${body.repo}`.slice(0, 120), scopes = ["runs:write", "credentials:read"];
+    const keyId = await scoped(req, async (q) => {
+      const [row] = await q<{ id: string }>("insert into api_keys (org_id, project_id, name, prefix, key_hash, created_by, scopes) values (app_org(), $1, $2, $3, $4, $5, $6) returning id", [
+        project.id, keyName, k.prefix, k.hash, req.user!.id, scopes,
+      ]);
+      await audit(q, req, "api_key.created", "api_key", row.id, { name: keyName, prefix: k.prefix, scopes, via: "github" });
+      return row.id;
+    });
+
+    const platformUrl = config.PUBLIC_API_URL ?? `${req.protocol}://${req.get("host")}`;
+    const files = [
+      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, actionRef: body.actionRef, stagingBranch: body.stagingBranch, platformAccounts: true }) },
+      { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts }) },
+    ];
+    const dashboard = config.APP_URL ? `${config.APP_URL}/o/${req.member!.orgId}/projects/${project.id}` : null;
+    let result;
+    try {
+      result = await github.setUp({
+        installationId: body.installationId,
+        repo: body.repo,
+        files,
+        secrets: { QA_PLATFORM_API_KEY: k.key },
+        variables: env?.api_base_url ? { QA_STAGING_URL: env.api_base_url } : {},
+        title: "Set up VeriQ QA checks",
+        commitMessage: "Set up VeriQ QA checks",
+        body: [
+          `This pull request adds VeriQ to **${project.name}**.`,
+          ``,
+          `- \`.github/workflows/qa.yml\`: checks every pull request${env ? `, tests each deploy of \`${body.stagingBranch}\` and runs a nightly suite against ${env.name}` : ""}.`,
+          `- \`qa.config.ts\`: VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in.`,
+          ``,
+          `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.`,
+          ``,
+          `Merge this pull request to turn the checks on.${dashboard ? ` Results: ${dashboard}` : ""}`,
+        ].join("\n"),
+      });
+    } catch (e) {
+      // Nothing usable was set up: the new key must not stay valid
+      await scoped(req, (q) => q("update api_keys set revoked_at = now() where id = $1", [keyId]));
+      throw fromGitHub(e);
+    }
+
+    await scoped(req, async (q) => {
+      // The key from an earlier connect is replaced by this one in the repository: retire it
+      await q("update api_keys set revoked_at = now() where id = (select github_api_key_id from projects where id = $1) and id <> $2 and revoked_at is null", [project.id, keyId]);
+      await q("update projects set github_repo = $2, github_installation_id = $3, github_pr_url = $4, github_connected_at = now(), github_api_key_id = $5 where id = $1", [
+        project.id, body.repo, body.installationId, result.pullRequestUrl, keyId,
+      ]);
+      await audit(q, req, "github.connected", "project", project.id, { repo: body.repo, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped });
+    });
+    res.status(201).json({ repo: body.repo, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped, alreadyConfigured: !result.pullRequestUrl });
+  }),
+);
+
+/** Disconnect: revoke the repository's API key and forget the link (the files stay in the repository). */
+GitHubProjectRouter.delete(
+  "/",
+  auth("owner", "admin"),
+  validate({}),
+  handle(async (req, res) => {
+    await scoped(req, async (q) => {
+      await loadProject(q, req, req.params.projectId);
+      const [p] = await q<{ github_repo: string | null }>("select github_repo from projects where id = $1", [req.params.projectId]);
+      if (!p.github_repo) throw notFound("GitHub connection");
+      await q("update api_keys set revoked_at = now() where id = (select github_api_key_id from projects where id = $1) and revoked_at is null", [req.params.projectId]);
+      await q("update projects set github_repo = null, github_installation_id = null, github_pr_url = null, github_connected_at = null, github_api_key_id = null where id = $1", [req.params.projectId]);
+      await audit(q, req, "github.disconnected", "project", req.params.projectId, { repo: p.github_repo });
+    });
+    res.status(204).end();
+  }),
+);

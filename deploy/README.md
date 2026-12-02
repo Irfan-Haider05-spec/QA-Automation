@@ -75,6 +75,10 @@ With `SMTP_URL` set, people reset their own password from the login page and con
 
 ## Connecting a project (GitHub Actions)
 
+Easiest: register the VeriQ GitHub App once ([`GITHUB-APP.md`](GITHUB-APP.md)). Then **Project →
+CI setup → Connect GitHub repo** sets the secret and variable and opens a pull request with the
+workflow and config; the developer only reviews and merges. By hand:
+
 1. In the dashboard: create a project, add the staging environment, verify the domain, add test accounts.
 2. **Project → API keys**: create a key (every key can send runs; tick *Can read test-account passwords* if CI should use the accounts stored here).
 3. In the GitHub repository: secret `QA_PLATFORM_API_KEY` = the key, variable `QA_PLATFORM_URL` = `https://<DOMAIN>`.

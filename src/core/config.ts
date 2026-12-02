@@ -1,6 +1,7 @@
 import { mergeAccounts, type PlatformAccount } from "./upload.js";
 import path from "node:path";
 import fs from "node:fs";
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 import type { Severity, Suite } from "./types.js";
 
@@ -88,6 +89,12 @@ export interface QaConfig {
     modulesDir: string;
     /** No backend source to read (dashboard-only or mobile-only projects): set by `backend: false` */
     none?: boolean;
+    /**
+     * Detect the layout from the source when the config is loaded (like `qa init` does): the
+     * routes index, app file, API prefix, health path, login route and the routes that are
+     * public by nature. Values set in the config always win.
+     */
+    auto?: boolean;
   };
   target: {
     baseUrl?: string;
@@ -291,6 +298,28 @@ function socketConfig(user: UserConfig): SocketConfig {
 
 const WEB_APP_DEFAULTS = { loginPath: "/login", seedRoutes: ["/"], excludePaths: ["**/*logout*", "**/*log-out*", "**/*sign-out*", "**/*signout*", "**/*delete*"], maxPages: 60 };
 
+/** `backend.auto`: fill in what the config leaves out from the backend's own source. */
+async function autoBackend(config: QaConfig, user: UserConfig) {
+  const { analyseProject } = await import("./init-project.js");
+  let setup: Awaited<ReturnType<typeof analyseProject>>;
+  try {
+    setup = await analyseProject({ project: config.project, backendDir: config.backend.dir, workDir: os.tmpdir() });
+  } catch (e) {
+    throw new Error(`backend.auto could not read the backend in ${config.backend.dir}: ${(e as Error).message}`);
+  }
+  const given = (user.backend || {}) as Partial<QaConfig["backend"]>, found = setup.backend!;
+  for (const k of ["routesIndex", "appFile", "apiPrefix", "healthPath", "modulesDir", "envExample"] as const) {
+    if (given[k] === undefined && found[k] !== undefined) (config.backend as Record<string, unknown>)[k] = found[k];
+  }
+  if (!user.login?.path) config.login.path = setup.login?.path ?? `${config.backend.apiPrefix}/auth/login`;
+  // The engine's default login body already sends `identifier`; any other field needs a template
+  if (!user.login?.bodyTemplate && setup.login && setup.login.identifierField !== "identifier") {
+    config.login.bodyTemplate = { [setup.login.identifierField]: "{{identifier}}", password: "{{password}}" };
+  }
+  config.publicRoutes = [...new Set([...config.publicRoutes, ...setup.publicRoutes])];
+  if (config.backend.appFile && !config.globalPaths.includes(config.backend.appFile)) config.globalPaths = [...config.globalPaths, config.backend.appFile];
+}
+
 export async function loadConfig(
   configPath: string,
   overrides: Partial<{ baseUrl: string; backendDir: string; allowMutations: boolean; platformAccounts: PlatformAccount[] }>,
@@ -329,6 +358,7 @@ export async function loadConfig(
   if (config.login.customScript) config.login.customScript = path.resolve(configDir, config.login.customScript);
   if (overrides.backendDir) config.backend.dir = overrides.backendDir;
   config.backend.dir = path.resolve(configDir, config.backend.dir);
+  if (user.backend && user.backend.auto && !config.backend.none) await autoBackend(config, user);
   if (overrides.baseUrl) config.target.baseUrl = overrides.baseUrl;
   if (config.target.baseUrl) config.target.baseUrl = config.target.baseUrl.replace(/\/+$/, "");
   if (config.socket) {

@@ -71,6 +71,25 @@ test('The fixture backend: login, roles and a configuration that keeps open rout
   assert.equal(sev('GET /report-analytics/customer/export').length, 1, 'the open export is reported too (its severity rises once its prefix is listed as privileged)');
 });
 
+test('backend.auto reads layout, login and public-by-nature routes from the source; set values win', async () => {
+  const dir = jsApp();
+  const write = (name: string, backend: string) => { const f = path.join(dir, name); fs.writeFileSync(f, `export default { project: "Auto", backend: ${backend}, publicRoutes: ["GET /custom"] };`); return f; };
+  const { config } = await loadConfig(write('auto.config.ts', '{ dir: ".", auto: true }'), {});
+  assert.deepEqual({ routesIndex: config.backend.routesIndex, appFile: config.backend.appFile, apiPrefix: config.backend.apiPrefix, healthPath: config.backend.healthPath }, { routesIndex: 'routes/index.js', appFile: 'app.js', apiPrefix: '/api', healthPath: '/health' });
+  assert.equal(config.login.path, '/api/login');
+  assert.deepEqual(config.login.bodyTemplate, { username: '{{identifier}}', password: '{{password}}' }, 'the handler reads req.body.username');
+  assert.deepEqual([...config.publicRoutes].sort(), ['GET /custom', 'GET /health', 'POST /login'], 'an open export route is not accepted: it stays reported');
+  assert.ok(config.globalPaths.includes('app.js'));
+
+  const { config: pinned } = await loadConfig(write('pinned.config.ts', '{ dir: ".", auto: true, apiPrefix: "/v2" }'), {});
+  assert.equal(pinned.backend.apiPrefix, '/v2', 'a value set in the config wins over detection');
+  const { config: plain } = await loadConfig(write('plain.config.ts', '{ dir: "." }'), {});
+  assert.equal(plain.backend.routesIndex, 'src/app/routes/index.ts', 'without auto nothing changes');
+  const empty = tmp('auto-empty');
+  fs.writeFileSync(path.join(empty, 'qa.config.ts'), 'export default { project: "Empty", backend: { dir: ".", auto: true } };');
+  await assert.rejects(loadConfig(path.join(empty, 'qa.config.ts'), {}), /backend\.auto could not read the backend .*No Express routes index found/);
+});
+
 test('Init never overwrites, keeps existing files, and adds to .gitignore once', () => {
   const work = tmp('again');
   fs.writeFileSync(path.join(work, '.env.qa.example'), 'MINE=1\n');
