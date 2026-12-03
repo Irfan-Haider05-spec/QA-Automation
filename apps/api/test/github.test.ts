@@ -145,6 +145,8 @@ test("linking needs the user's own GitHub sign-in, a one-time state, and owner/a
   const status = await api.call("GET", `/orgs/${u.orgId}/github`, { token: u.token });
   assert.deepEqual({ enabled: status.body.enabled, slug: status.body.slug, actionRef: status.body.actionRef, n: status.body.installations.length }, { enabled: true, slug: "veriq-test", actionRef: "acme/qa-agent@v1", n: 0 });
 
+  assert.match(status.body.githubUrl, /^http:\/\/127\.0\.0\.1:\d+$/, "the web address follows GITHUB_URL (Enterprise-ready links)");
+
   const { state, start, complete } = await link(u, "code-a", [1001]);
   assert.match(start.installUrl, /\/apps\/veriq-test\/installations\/new\?state=/);
   assert.match(start.authorizeUrl, /\/login\/oauth\/authorize\?client_id=Iv1\.fake&state=/);
@@ -304,7 +306,7 @@ test("GitHub disabled: status says so and every action explains why", async () =
   try {
     const u = await signup(off, "gh-off");
     const status = await off.call("GET", `/orgs/${u.orgId}/github`, { token: u.token });
-    assert.deepEqual(status.body, { enabled: false, slug: null, actionRef: null, installations: [] });
+    assert.deepEqual(status.body, { enabled: false, slug: null, actionRef: null, githubUrl: "https://github.com", installations: [] });
     const start = await off.call("POST", `/orgs/${u.orgId}/github/start`, { token: u.token, body: {} });
     assert.equal(start.status, 404); assert.match(JSON.stringify(start.body), /isn't set up on this server/);
   } finally { await off.close(); }

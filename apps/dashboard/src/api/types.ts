@@ -14,7 +14,7 @@ export interface Project {
   environments?: Array<{ id: string; name: string; apiBaseUrl: string | null; disposable: boolean; verifiedAt: string | null }>;
 }
 export interface GitHubInstallation { installationId: number; account: string; accountType: "User" | "Organization"; createdAt: string }
-export interface GitHubStatus { enabled: boolean; slug: string | null; actionRef: string | null; installations: GitHubInstallation[] }
+export interface GitHubStatus { enabled: boolean; slug: string | null; actionRef: string | null; githubUrl: string; installations: GitHubInstallation[] }
 export interface GitHubRepo { fullName: string; private: boolean; defaultBranch: string; archived: boolean }
 export interface GitHubConnection { repo: string; installationId: number | null; pullRequestUrl: string | null; connectedAt: string }
 export interface GitHubConnectResult { repo: string; pullRequestUrl: string | null; added: string[]; skipped: string[]; alreadyConfigured: boolean }

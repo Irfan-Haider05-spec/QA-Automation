@@ -21,6 +21,15 @@ the checks do:
    user (10 minutes), and owner/admin. A failed GitHub step revokes the new key; reconnecting
    revokes the previous one; the uninstall webhook (HMAC-signed) forgets the installation.
 
+**Linked GitHub accounts** (follow-up, same day): adding a second account was blocked because
+the App was private on GitHub (a GitHub setting: Advanced → Make public; documented in
+`deploy/GITHUB-APP.md`), and the dashboard had no way to remove a linked account although the
+API had the endpoint. The CI setup tab now lists the linked accounts with **Manage on GitHub**
+(the installation page, Enterprise-aware via `GITHUB_URL`), **Remove** (with confirmation),
+**Add a GitHub account** and **Link an existing installation**. e2e covers the list, the link,
+removal and the return to the first-install state; API tests 128/128 on PGlite and
+PostgreSQL 16, dashboard e2e 77 passed.
+
 **`backend.auto`** (engine, `src/core/config.ts`): the generated config for Express projects
 is `backend: { dir: ".", auto: true }`. The layout, login route and body field, and the routes
 public by nature are read from the source on every run (the same detection as `qa init`).

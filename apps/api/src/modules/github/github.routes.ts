@@ -57,7 +57,7 @@ GitHubOrgRouter.get(
   handle(async (req, res) => {
     const github = deps(req).github, config = deps(req).config;
     const installations = github ? await scoped(req, (q) => q(`select ${INSTALLATION_COLUMNS} from github_installations order by lower(account_login)`)) : [];
-    res.json({ enabled: !!github, slug: github?.slug ?? null, actionRef: config.GITHUB_ACTION_REF ?? null, installations: installations.map((i: any) => ({ ...i, installationId: Number(i.installationId) })) });
+    res.json({ enabled: !!github, slug: github?.slug ?? null, actionRef: config.GITHUB_ACTION_REF ?? null, githubUrl: config.GITHUB_URL, installations: installations.map((i: any) => ({ ...i, installationId: Number(i.installationId) })) });
   }),
 );
 

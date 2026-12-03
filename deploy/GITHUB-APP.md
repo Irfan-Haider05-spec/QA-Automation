@@ -99,6 +99,23 @@ GitHub Enterprise Server: also set `GITHUB_API_URL=https://<host>/api/v3` and
    On GitHub, the repository has the secret (and the variable when the environment has an
    API URL), and the pull request holds the two files. Merge it to turn the checks on.
 
+## More than one GitHub account
+
+The CI setup tab lists the **Linked GitHub accounts** (owners and admins): **Add a GitHub
+account** installs VeriQ on another account, **Link an existing installation** links one that
+is already installed, **Manage on GitHub** opens the installation (choose repositories there,
+or uninstall), and **Remove** unlinks it from VeriQ (it stays installed on GitHub).
+
+- The App must be **public** to be installed on any account other than the one that owns it.
+  If GitHub says "… is a private GitHub App", open the App's settings → **Advanced** →
+  **Make public**. (This is what "Any account" at creation sets; an App made with "Only on this
+  account" stays private until you change it here.) Public only means others may install it;
+  it sees nothing until they do, and only the repositories they choose.
+- GitHub links the installations of the GitHub user signed in to github.com in that browser.
+  For a second personal account, sign out of GitHub (or use another browser profile), sign in
+  as that account, then choose **Add a GitHub account**. An organization can be added by any
+  of its owners.
+
 **Connect again** replaces the secret with a new key and revokes the previous one;
 **Disconnect** revokes the key (the files stay in the repository). Uninstalling the App on
 GitHub removes the installation from VeriQ automatically.
@@ -109,6 +126,8 @@ GitHub removes the installation from VeriQ automatically.
 |---|---|
 | "GitHub didn't return a sign-in code" on `/github/callback` | Turn on *Request user authorization (OAuth) during installation*, then use **Link an existing installation** |
 | "Your GitHub account can't see a VeriQ installation yet" | Install the App on the account that owns the repository |
-| Repository missing from the list | On GitHub, the App's installation settings → add the repository to its access |
+| Repository missing from the list | **Manage on GitHub** next to the account → add the repository to the App's access |
+| "… is a private GitHub App" when adding another account | App settings → **Advanced** → **Make public** |
+| A second personal account doesn't appear after linking | GitHub linked the account signed in to github.com: sign in there as the other account, then **Add a GitHub account** |
 | 403 when opening the pull request | The App lacks a permission above (often **Workflows**); after changing permissions, the account owner must accept the new permissions on GitHub |
 | Webhook deliveries fail with 401 | `GITHUB_WEBHOOK_SECRET` differs from the App's webhook secret |

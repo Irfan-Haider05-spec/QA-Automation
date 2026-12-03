@@ -54,7 +54,14 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   let connection: null | { repo: string; installationId: number; pullRequestUrl: string; connectedAt: string } = null;
   let connectBody: any, completeBody: any;
 
-  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", actionRef: "acme/qa-agent@v1", installations: linked }));
+  let removedBody: string | null = null;
+  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", actionRef: "acme/qa-agent@v1", githubUrl: "https://github.com", installations: linked }));
+  await page.route("**/api/v1/orgs/*/github/installations/77", async (r) => {
+    expect(r.request().method()).toBe("DELETE");
+    removedBody = r.request().url();
+    linked.splice(0, linked.length);
+    await r.fulfill({ status: 204 });
+  });
   await page.route("**/api/v1/orgs/*/github/start", async (r) => {
     expect(r.request().postDataJSON()).toEqual({ projectId });
     const back = `${baseURL}/github/callback?code=gh-code-1&installation_id=77&setup_action=install&state=state-0123456789abcdef`;
@@ -93,7 +100,7 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   await expect(page).toHaveURL(new RegExp(`/o/${owner.orgId}/projects/${projectId}/ci$`));
   expect(completeBody).toEqual({ code: "gh-code-1", state: "state-0123456789abcdef" });
 
-  await expect(panel.getByLabel("GitHub account")).toContainText("acme (organization)");
+  await expect(panel.getByLabel("GitHub account", { exact: true })).toContainText("acme (organization)");
   const repoSelect = panel.getByLabel("Repository");
   await expect(repoSelect.locator("option", { hasText: "acme/legacy (archived)" })).toBeDisabled();
   await expect(panel.getByRole("button", { name: "Open setup pull request" })).toBeDisabled();
@@ -112,6 +119,21 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   await dialog(page).getByRole("button", { name: "Disconnect" }).click();
   await toast(page, "GitHub repository disconnected");
   await expect(panel.getByRole("button", { name: "Open setup pull request" })).toBeVisible();
+
+  // Linked accounts: listed with a link to the installation on GitHub, more can be added, one can be removed
+  const accounts = panel.getByRole("table");
+  await expect(accounts.getByRole("row", { name: /acme/ })).toContainText("organization");
+  await expect(panel.getByRole("link", { name: "Manage acme on GitHub" })).toHaveAttribute("href", "https://github.com/organizations/acme/settings/installations/77");
+  await expect(panel.getByRole("button", { name: "Add a GitHub account" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Link an existing installation" })).toBeVisible();
+  await panel.getByRole("button", { name: "Remove acme" }).click();
+  await expect(dialog(page)).toContainText("VeriQ stays installed on GitHub");
+  await dialog(page).getByRole("button", { name: "Remove" }).click();
+  await toast(page, "acme removed");
+  expect(removedBody).toMatch(new RegExp(`/orgs/${owner.orgId}/github/installations/77$`));
+  // With no account left, the panel offers the first install again
+  await expect(panel.getByRole("button", { name: "Install VeriQ on GitHub" })).toBeVisible();
+  await expect(panel.getByRole("table")).toHaveCount(0);
 
   // The guide leads with the one-step route when it's available
   await page.goto(`/o/${owner.orgId}/guide`);

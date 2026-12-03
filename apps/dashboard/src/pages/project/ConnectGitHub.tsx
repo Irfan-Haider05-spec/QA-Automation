@@ -1,12 +1,14 @@
 /**
  * "Connect GitHub repo": install the VeriQ GitHub App once, pick a repository, and VeriQ sets
  * the CI secret and variable and opens a pull request with the two files shown on this tab.
+ * Owners and admins also manage the linked GitHub accounts here: add one, link an existing
+ * installation, open it on GitHub, or remove it from VeriQ.
  * Hidden when the server has no GitHub App configured (the copy-paste setup still works).
  */
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { keys, useAction, useGitHub, useGitHubConnection, useGitHubRepos } from "../../api/queries";
-import type { Environment, GitHubConnectResult, Project } from "../../api/types";
+import type { Environment, GitHubConnectResult, GitHubInstallation, Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, ErrorAlert, Field, When, useToast } from "../../components/ui";
 
@@ -23,8 +25,10 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
   const [repo, setRepo] = useState("");
   const [again, setAgain] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [removing, setRemoving] = useState<GitHubInstallation | null>(null);
   const [result, setResult] = useState<GitHubConnectResult | null>(null);
-  const chosen = installationId ?? installations[0]?.installationId ?? null;
+  // The picked account, if it is still linked; otherwise the first one
+  const chosen = installations.some((i) => i.installationId === installationId) ? installationId : installations[0]?.installationId ?? null;
   const repos = useGitHubRepos(orgId, manage ? chosen : null);
   useEffect(() => { setRepo(""); }, [chosen]);
 
@@ -35,10 +39,14 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
     [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id), keys.project(orgId, project.id)],
   );
   const disconnect = useAction(() => api("DELETE", `/orgs/${orgId}/projects/${project.id}/github`), [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id)]);
+  const remove = useAction((i: GitHubInstallation) => api("DELETE", `/orgs/${orgId}/github/installations/${i.installationId}`), [keys.github(orgId), keys.githubConnection(orgId, project.id)]);
 
   if (status.isLoading || !status.data?.enabled) return null;
   const current = connection.data;
   const placeholder = PLACEHOLDER_ACTION.test(actionRef.trim());
+  const web = status.data.githubUrl;
+  const onGitHub = (i: GitHubInstallation) =>
+    i.accountType === "Organization" ? `${web}/organizations/${encodeURIComponent(i.account)}/settings/installations/${i.installationId}` : `${web}/settings/installations/${i.installationId}`;
 
   return (
     <section className="panel" aria-labelledby="gh-h" data-testid="connect-github">
@@ -59,7 +67,7 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
             <p>
               Connected to <b className="mono">{current.repo}</b> <span className="muted small">(<When at={current.connectedAt} />)</span>.{" "}
               {current.pullRequestUrl ? <a href={current.pullRequestUrl} target="_blank" rel="noreferrer">Setup pull request</a> : "The repository already had VeriQ's files."}
-              {current.installationId === null && <span className="muted"> The VeriQ app was removed from this account on GitHub: connect again to keep the secret up to date.</span>}
+              {current.installationId === null && <span className="muted"> The GitHub account it was connected through is no longer linked. Link it again, then connect again to keep the secret up to date.</span>}
             </p>
             {manage && (
               <div className="btn-row">
@@ -105,15 +113,47 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
                 <ErrorAlert error={connect.error} />
                 <div className="btn-row">
                   <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo || placeholder}>Open setup pull request</Button>
-                  <Button type="button" onClick={() => start.mutate("install")} busy={start.isPending}>Add a GitHub account</Button>
                   {again && <Button type="button" onClick={() => setAgain(false)}>Cancel</Button>}
                 </div>
               </form>
             )}
-            <ErrorAlert error={start.error} />
           </>
         )}
         <ErrorAlert error={connection.error} />
+
+        {manage && installations.length > 0 && (
+          <div aria-labelledby="gh-acc-h" style={{ display: "grid", gap: 10, borderTop: "1px solid var(--rule)", paddingTop: 14 }}>
+            <h3 id="gh-acc-h" style={{ margin: 0, fontSize: 15 }}>Linked GitHub accounts</h3>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Account</th><th>Linked</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {installations.map((i) => (
+                    <tr key={i.installationId}>
+                      <td><b>{i.account}</b>{i.accountType === "Organization" && <span className="muted small"> organization</span>}</td>
+                      <td className="nowrap"><When at={i.createdAt} /></td>
+                      <td style={{ textAlign: "right" }}>
+                        <div className="btn-row" style={{ justifyContent: "flex-end" }}>
+                          <a className="btn sm" href={onGitHub(i)} target="_blank" rel="noreferrer" aria-label={`Manage ${i.account} on GitHub`}>Manage on GitHub</a>
+                          <Button size="sm" variant="danger" onClick={() => setRemoving(i)} aria-label={`Remove ${i.account}`}>Remove</Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="btn-row">
+              <Button size="sm" busy={start.isPending && start.variables === "install"} onClick={() => start.mutate("install")}>Add a GitHub account</Button>
+              <Button size="sm" busy={start.isPending && start.variables === "link"} onClick={() => start.mutate("link")}>Link an existing installation</Button>
+            </div>
+            <p className="muted small">
+              GitHub links the accounts you are signed in to there: for another personal account, sign in to GitHub as that account first.
+              An organization can be added by any of its owners. Change which repositories VeriQ can see with <b>Manage on GitHub</b>.
+            </p>
+          </div>
+        )}
+        <ErrorAlert error={start.error} />
       </div>
       {disconnecting && current && (
         <Confirm
@@ -122,6 +162,15 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
           action="Disconnect"
           onConfirm={async () => { await disconnect.mutateAsync(undefined); setResult(null); toast("GitHub repository disconnected"); }}
           onClose={() => setDisconnecting(false)}
+        />
+      )}
+      {removing && (
+        <Confirm
+          title={`Remove ${removing.account} from VeriQ?`}
+          body={`Projects connected through it keep their files and their current key, but VeriQ can no longer update them until the account is linked again. VeriQ stays installed on GitHub: to take away its access there too, uninstall it with "Manage on GitHub".`}
+          action="Remove"
+          onConfirm={async () => { await remove.mutateAsync(removing); toast(`${removing.account} removed`); }}
+          onClose={() => setRemoving(null)}
         />
       )}
     </section>
