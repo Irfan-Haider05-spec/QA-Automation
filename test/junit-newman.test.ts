@@ -19,28 +19,28 @@ import { triage } from '../src/core/triage.js';
 
 // Shape of newman's JUnit reporter: a suite per request, assertions as test cases.
 const NEWMAN = `<?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="MLITech QA" tests="5" time="0.412">
+<testsuites name="Shop QA" tests="5" time="0.412">
   <testsuite name="Login merchant" id="a1" timestamp="2026-11-19T10:00:00.000Z" tests="2" failures="0" errors="0" time="0.120">
-    <testcase name="Status code is 200" time="0.120" classname="MLITechQA"/>
-    <testcase name="Returns a token" time="0.120" classname="MLITechQA"/>
+    <testcase name="Status code is 200" time="0.120" classname="ShopQA"/>
+    <testcase name="Returns a token" time="0.120" classname="ShopQA"/>
   </testsuite>
   <testsuite name="Create promotion" id="a2" timestamp="2026-11-19T10:00:00.200Z" tests="2" failures="1" errors="0" time="0.180">
-    <testcase name="Status code is 200" time="0.180" classname="MLITechQA"><failure type="AssertionFailure" message="expected response to have status code 200 but got 500"><![CDATA[Failed 1 times.]]></failure></testcase>
-    <testcase name="Discount stored" time="0.180" classname="MLITechQA"><failure type="AssertionFailure" message="expected 150 to be below 101"><![CDATA[Failed 1 times.]]></failure></testcase>
+    <testcase name="Status code is 200" time="0.180" classname="ShopQA"><failure type="AssertionFailure" message="expected response to have status code 200 but got 500"><![CDATA[Failed 1 times.]]></failure></testcase>
+    <testcase name="Discount stored" time="0.180" classname="ShopQA"><failure type="AssertionFailure" message="expected 150 to be below 101"><![CDATA[Failed 1 times.]]></failure></testcase>
   </testsuite>
   <testsuite name="Read promotion" id="a3" timestamp="2026-11-19T10:00:00.400Z" tests="1" failures="0" errors="0" time="0.112">
-    <testcase name="Status code is 200" time="0.112" classname="MLITechQA"/>
+    <testcase name="Status code is 200" time="0.112" classname="ShopQA"/>
   </testsuite>
 </testsuites>`;
 
 test('Newman assertions with the same name in different requests are separate tests', () => {
   const cases = parseJUnit(NEWMAN);
   assert.deepEqual(cases.map((c) => [c.name, c.outcome]), [
-    ['Login merchant › MLITechQA Status code is 200', 'passed'],
-    ['MLITechQA Returns a token', 'passed'],
-    ['Create promotion › MLITechQA Status code is 200', 'failed'],
-    ['MLITechQA Discount stored', 'failed'],
-    ['Read promotion › MLITechQA Status code is 200', 'passed'],
+    ['Login merchant › ShopQA Status code is 200', 'passed'],
+    ['ShopQA Returns a token', 'passed'],
+    ['Create promotion › ShopQA Status code is 200', 'failed'],
+    ['ShopQA Discount stored', 'failed'],
+    ['Read promotion › ShopQA Status code is 200', 'passed'],
   ], 'only repeated names get the suite; unique names keep their identity');
   const { codes, duplicateNames } = runOutcomes(cases);
   assert.equal(duplicateNames, 0);
@@ -67,7 +67,7 @@ test('test-results reports both failing Newman requests as their own findings', 
     const ctx = { config, configDir: dir, outDir: dir, suite: 'local', routes: [], targetRoutes: [], selectedPlugins: [], changedFiles: null, updateVisual: false, openapiPath: '', log: { info() {}, warn() {}, debug() {} } } as unknown as RunContext;
     const out = await EXPANDED_PLUGINS.find((p) => p.name === 'test-results')!.run(ctx);
     const findings = (Array.isArray(out) ? out : out.findings) as Finding[];
-    assert.deepEqual(findings.map((f) => f.target).sort(), ['Create promotion › MLITechQA Status code is 200', 'MLITechQA Discount stored']);
+    assert.deepEqual(findings.map((f) => f.target).sort(), ['Create promotion › ShopQA Status code is 200', 'ShopQA Discount stored']);
     assert.equal(triage([{ plugin: 'test-results', status: 'failed', durationMs: 1, findings }], [])[0].findings.length, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

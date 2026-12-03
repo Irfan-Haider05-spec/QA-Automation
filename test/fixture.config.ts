@@ -25,7 +25,7 @@ export default defineConfig({
   knownIssuesFile: "fixture-known-issues.json",
   lighthouse: { pages: { business: ["/index.html", "/heavy.html"] } },
   flows: { dir: "fixture-flows", stepTimeoutMs: 5000 },
-  mobile: { flowsDir: "fixture-mobile", maestroPath: process.env.QA_MAESTRO ?? "maestro", appId: "com.mlitech.qa", env: { EMAIL: "{{merchantA.identifier}}", PASSWORD: "{{merchantA.password}}" } },
+  mobile: { flowsDir: "fixture-mobile", maestroPath: process.env.QA_MAESTRO ?? "maestro", appId: "com.example.qa", env: { EMAIL: "{{merchantA.identifier}}", PASSWORD: "{{merchantA.password}}" } },
   zap: { engine: (process.env.QA_ZAP_ENGINE as "auto" | "builtin" | undefined) ?? "auto", ignore: ["10096"] },
   load: {
     routes: process.env.QA_LOAD_ROUTES?.split(",") ?? ["GET /system/crash", "GET /admin/stats", "GET /system/slow", "GET /system/limited", "GET /promotion/:id"],

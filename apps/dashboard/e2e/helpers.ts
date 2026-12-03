@@ -71,7 +71,7 @@ export function sampleRun(environmentId: string | undefined, findings: Array<{ f
   const results = [...plugins.entries()].map(([plugin, fs]) => ({ plugin, status: fs.length ? "failed" : "passed", durationMs: 140, findings: fs }));
   const blocking = findings.filter((f) => ["critical", "high"].includes(f.severity ?? "high")).length;
   return {
-    project: "Loyalty API", suite: "staging", target: "http://127.0.0.1:4199/api", startedAt: new Date().toISOString(), durationMs: 6400,
+    project: "Storefront API", suite: "staging", target: "http://127.0.0.1:4199/api", startedAt: new Date().toISOString(), durationMs: 6400,
     routesTotal: 20, routesSelected: full ? 20 : 5, selectionReason: full ? "all routes" : "changed files", requests: 87,
     results, gate: { failOn: "high", passed: blocking === 0, blocking }, git: { sha: "abc1234", ref: "main" }, source: "ci",
     ...(environmentId ? { environmentId } : {}),

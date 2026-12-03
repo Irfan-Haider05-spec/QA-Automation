@@ -94,6 +94,8 @@ const schema = z.object({
   METRICS_TOKEN: optional(z.string().min(16)),
   /** Public dashboard URL, e.g. https://qa.example.com. Used for links in PR comments and commit statuses. */
   APP_URL: optional(z.string().url()).transform((u) => (u as string | undefined)?.replace(/\/+$/, "")),
+  /** The VeriQ action tarball CI downloads (npm run build:action). Default: <repo>/dist/veriq-action.tgz */
+  ACTION_BUNDLE_PATH: optional(z.string().min(1).max(500)),
   /** Public URL of this API as CI reaches it (written into generated workflows). Unset: taken from the request. */
   PUBLIC_API_URL: optional(z.string().url()).transform((u) => (u as string | undefined)?.replace(/\/+$/, "")),
   /**
@@ -107,8 +109,6 @@ const schema = z.object({
   GITHUB_APP_PRIVATE_KEY_BASE64: optional(z.string().max(20000).refine((v) => /-----BEGIN (RSA )?PRIVATE KEY-----/.test(Buffer.from(v, "base64").toString("utf8")), "must be the App's .pem private key, base64-encoded (base64 -w0 key.pem)")),
   /** Verifies webhooks from GitHub (installation removed). Unset = webhooks are refused. */
   GITHUB_WEBHOOK_SECRET: optional(z.string().min(16).max(200)),
-  /** The VeriQ GitHub Action the setup pull request uses, e.g. your-org/qa-agent@v1 (prefills the form) */
-  GITHUB_ACTION_REF: optional(z.string().regex(/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[\w./-]+$/, "must look like owner/repo@ref")),
   /** GitHub Enterprise Server: https://<host>/api/v3 and https://<host>. Defaults: github.com. */
   GITHUB_API_URL: z.string().url().default("https://api.github.com").transform((u) => u.replace(/\/+$/, "")),
   GITHUB_URL: z.string().url().default("https://github.com").transform((u) => u.replace(/\/+$/, "")),

@@ -92,8 +92,10 @@ test("CI setup tab generates the workflow and config for this project", async ({
   await expect(wf).toContainText("branches: [staging]");
   await page.getByLabel("Branch that deploys to staging").fill("release");
   await expect(wf).toContainText("branches: [release]");
-  await page.getByLabel("GitHub Action", { exact: true }).fill("acme/qa-agent@v2");
-  await expect(wf).toContainText("uses: acme/qa-agent@v2");
+  // The action comes from this server with the project key: nothing to fill in, no repository named
+  await expect(page.getByLabel("GitHub Action", { exact: true })).toHaveCount(0);
+  await expect(wf).toContainText('"$QA_PLATFORM_URL/api/v1/runner/action.tgz"');
+  await expect(wf).toContainText("uses: ./.veriq-action");
 
   const cfg = page.getByTestId("file-qa.config.ts");
   await expect(cfg).toContainText('project: "Orders API"');

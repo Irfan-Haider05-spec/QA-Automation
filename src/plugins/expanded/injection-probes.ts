@@ -138,7 +138,7 @@ export async function injectionProbes(ctx: RunContext, c: z.output<typeof inject
         [`An operator object in place of the value changed the result; the control did not (both repeated).`, `- ${describe(control)}`, `- ${describe(hit)}`],
         hit, "Accept only the expected type for this field (cast to string or validate with a schema) before building the query; with Mongoose, enable sanitizeFilter or strict query casting.");
       // A server error shows the value is not type-checked; it does not show where it went
-      // (MLITech's sanitizer strips the $ key and a string method then fails on the object).
+      // (a common case: a sanitizer strips the $ key and a string method then fails on the object).
       else if (crashed) report("Operator input causes a server error", "medium", "CWE-20",
         [`An object sent in place of a text value caused a server error instead of a validation error. The field is not type-checked; whether the object reaches the database is not known from outside.`, `- ${describe(control)}`, `- ${describe(crashed)}`],
         crashed, "Validate the type of this field and return 400 for objects where a text value is expected.");

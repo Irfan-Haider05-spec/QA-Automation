@@ -37,7 +37,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
           if (r) { toast(`Project "${r.project.name}" created`); onClose(); nav(`/o/${orgId}/projects/${r.project.id}/environments`); }
         }}
       >
-        <Field label="Project name">{(id) => <Input id={id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={120} placeholder="e.g. Loyalty backend" />}</Field>
+        <Field label="Project name">{(id) => <Input id={id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={120} placeholder="e.g. Storefront API" />}</Field>
         <Field label="Client" hint={scoped ? "You can only create projects for your clients." : "Optional. Group projects by the customer they belong to."}>
           {(id) => (
             <select id={id} className="input" value={f.clientId} onChange={(e) => setF({ ...f, clientId: e.target.value })} required={scoped}>

@@ -8,14 +8,14 @@ Ye guide shuru se aakhir tak ek hi raasta batati hai. Har step mein: **kahan jan
 
 ```
                           ┌──────────────────────────────┐
-  Browser  ─────────────► │ Cloudflare Pages             │  qa.mlitech.com
+  Browser  ─────────────► │ Cloudflare Pages             │  qa.example.com
   (aap / team)            │ Dashboard (sirf HTML/JS)     │
                           └──────────────┬───────────────┘
                                          │ API calls
                                          ▼
                           ┌──────────────────────────────┐
-  GitHub Actions ───────► │ Oracle Cloud VM (Ubuntu)     │  api.qa.mlitech.com
-  (MLITech ke QA runs)    │ Docker: Caddy + API + Runner │
+  GitHub Actions ───────► │ Oracle Cloud VM (Ubuntu)     │  api.qa.example.com
+  (projects ke QA runs)   │ Docker: Caddy + API + Runner │
                           └──────────────┬───────────────┘
                                          │ database
                                          ▼
@@ -35,7 +35,7 @@ Ye guide shuru se aakhir tak ek hi raasta batati hai. Har step mein: **kahan jan
 | Email | Brevo | Password reset, email confirm, email alerts |
 | Code | GitHub | Cloudflare yahin se dashboard build karta hai, server yahin se code leta hai |
 
-**Kharcha:** sab free plans par chal jata hai (sirf domain ka kharcha, jo MLITech ka pehle se hai).
+**Kharcha:** sab free plans par chal jata hai (sirf domain ka kharcha, agar pehle se nahi hai).
 
 **Supabase free plan ki 3 baatein yaad rakhein:**
 1. Database 500 MB tak. Shuru ke liye kaafi hai.
@@ -68,32 +68,32 @@ Node.js ya Docker apne computer par install karne ki zaroorat **nahi**: sab kuch
 
 | # | Account | Link | Note |
 |---|---|---|---|
-| 1 | GitHub | https://github.com | Shayad pehle se hai (tmhdigital org) |
+| 1 | GitHub | https://github.com | Shayad pehle se hai (aap ki organization) |
 | 2 | Supabase | https://supabase.com → Start your project | GitHub se login kar sakte hain |
 | 3 | Oracle Cloud | https://www.oracle.com/cloud/free/ | Card verification maangega (free tier par charge nahi hota). **Home region** soch kar chunein (maslan Mumbai): free VM sirf isi region mein milta hai, baad mein badal nahi sakte |
 | 4 | Cloudflare | https://dash.cloudflare.com/sign-up | Free plan |
 | 5 | Brevo | https://www.brevo.com | Email bhejne ke liye (free plan) |
 
-**Domain Cloudflare par:** agar `mlitech.com` (ya jo bhi domain hai) pehle se Cloudflare par hai to aage barhein. Agar nahi: Cloudflare → **Add a domain** → domain likhein → Free plan → Cloudflare 2 nameservers dega → apne domain registrar (jahan se domain khareeda) ki website par nameservers in se badal dein. Active hone mein kuch minute se kuch ghante lag sakte hain.
+**Domain Cloudflare par:** agar `example.com` (ya jo bhi domain hai) pehle se Cloudflare par hai to aage barhein. Agar nahi: Cloudflare → **Add a domain** → domain likhein → Free plan → Cloudflare 2 nameservers dega → apne domain registrar (jahan se domain khareeda) ki website par nameservers in se badal dein. Active hone mein kuch minute se kuch ghante lag sakte hain.
 
 > Is guide mein misaal ke liye ye naam hain, apne hisaab se badal lein:
-> - Dashboard: `qa.mlitech.com`
-> - API: `api.qa.mlitech.com`
+> - Dashboard: `qa.example.com`
+> - API: `api.qa.example.com`
 
 ---
 
 ## Part 3: Code GitHub par daalna
 
-1. GitHub website → **New repository** → Owner: `tmhdigital` → Name: `qa-agent` → **Private** → Create (README wagaira add na karein).
+1. GitHub website → **New repository** → Owner: aap ki organization → Name: `veriq` → **Private** → Create (README wagaira add na karein).
 2. Apne computer par Terminal mein:
 
 ```powershell
-cd F:\mlitech-qa-agent-v2\qa-agent
+cd C:\path\to\veriq
 git init
 git add .
 git commit -m "QA platform"
 git branch -M main
-git remote add origin https://github.com/tmhdigital/qa-agent.git
+git remote add origin https://github.com/your-org/veriq.git
 git push -u origin main
 git tag v1
 git push --tags
@@ -154,7 +154,7 @@ DATABASE_URL=postgresql://qa_app.PROJECTREF:APP_PASSWORD@POOLER_HOST:5432/postgr
 
 ## Part 5: Brevo (email)
 
-1. Brevo account → **Senders, Domains & Dedicated IPs** mein apna sender email (maslan `qa@mlitech.com`) add aur verify karein. Behtar delivery ke liye **domain authenticate** karein: Brevo kuch DNS records dega, unhein Cloudflare → DNS mein add kar dein.
+1. Brevo account → **Senders, Domains & Dedicated IPs** mein apna sender email (maslan `qa@example.com`) add aur verify karein. Behtar delivery ke liye **domain authenticate** karein: Brevo kuch DNS records dega, unhein Cloudflare → DNS mein add kar dein.
 2. Brevo → **SMTP & API** → **SMTP** tab → yahan **SMTP server**, **Login** aur **Generate a new SMTP key** milega.
 3. `SMTP_URL` banayein:
    ```
@@ -238,7 +238,7 @@ Grey cloud zaroori hai taake server khud HTTPS certificate le sake.
 
 Check (apne computer par):
 ```powershell
-nslookup api.qa.mlitech.com      # SERVER_IP nazar aana chahiye (kabhi 5–10 minute lagte hain)
+nslookup api.qa.example.com      # SERVER_IP nazar aana chahiye (kabhi 5–10 minute lagte hain)
 ```
 
 ---
@@ -246,11 +246,11 @@ nslookup api.qa.mlitech.com      # SERVER_IP nazar aana chahiye (kabhi 5–10 mi
 ## Part 8: Server par code aur settings
 
 ### 8.1 Code download
-GitHub repo private hai, is liye token chahiye: GitHub → Settings → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → Generate → Repository access: sirf `tmhdigital/qa-agent` → Permissions: **Contents: Read-only** → Generate → token copy karein.
+GitHub repo private hai, is liye token chahiye: GitHub → Settings → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → Generate → Repository access: sirf `your-org/veriq` → Permissions: **Contents: Read-only** → Generate → token copy karein.
 
 Server par:
 ```bash
-git clone https://github.com/tmhdigital/qa-agent.git
+git clone https://github.com/your-org/veriq.git
 # Username: aap ka GitHub username
 # Password: abhi wala token (GitHub password nahi)
 cd qa-agent/deploy
@@ -282,14 +282,14 @@ Har line bharein:
 
 | Line | Kya likhna hai |
 |---|---|
-| `API_DOMAIN` | `api.qa.mlitech.com` |
-| `DASHBOARD_URL` | `https://qa.mlitech.com` (aakhir mein `/` nahi) |
+| `API_DOMAIN` | `api.qa.example.com` |
+| `DASHBOARD_URL` | `https://qa.example.com` (aakhir mein `/` nahi) |
 | `MIGRATION_DATABASE_URL` | Part 4.4 wali qa_owner URL |
 | `DATABASE_URL` | Part 4.4 wali qa_app URL |
 | `JWT_SECRET`, `VAULT_MASTER_KEY`, `RUNNER_TOKEN` | upar generate kiye hue |
 | `SIGNUP_MODE` | `invite` rehne dein |
 | `SMTP_URL` | Part 5 wala |
-| `MAIL_FROM` | `QA Platform <qa@mlitech.com>` (Brevo mein verified sender) |
+| `MAIL_FROM` | `QA Platform <qa@example.com>` (Brevo mein verified sender) |
 
 Save: `Ctrl+O` → Enter → `Ctrl+X`.
 
@@ -318,7 +318,7 @@ docker compose -f docker-compose.supabase.yml logs migrate
 docker compose -f docker-compose.supabase.yml logs api | tail -5
 #   "[api] listening on :4100 (pg)"
 
-curl https://api.qa.mlitech.com/health
+curl https://api.qa.example.com/health
 #   {"ok":true,...}
 ```
 
@@ -333,7 +333,7 @@ docker compose -f docker-compose.supabase.yml logs runner | tail -3
 
 ## Part 10: Dashboard (Cloudflare Pages)
 
-1. Cloudflare → **Workers & Pages** → **Create** → **Pages** → **Connect to Git** → GitHub connect karein → `tmhdigital/qa-agent` chunein.
+1. Cloudflare → **Workers & Pages** → **Create** → **Pages** → **Connect to Git** → GitHub connect karein → `your-org/veriq` chunein.
 2. **Build settings:**
 
    | Setting | Value |
@@ -349,13 +349,13 @@ docker compose -f docker-compose.supabase.yml logs runner | tail -3
    | Name | Value |
    |---|---|
    | `NODE_VERSION` | `22` |
-   | `VITE_API_URL` | `https://api.qa.mlitech.com` |
-   | `VITE_OPERATOR_NAME` | `MLITech` |
+   | `VITE_API_URL` | `https://api.qa.example.com` |
+   | `VITE_OPERATOR_NAME` | aap ki company ka naam |
    | `VITE_CONTACT_EMAIL` | aap ka support email |
    | `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` | `1` |
 
 4. **Save and Deploy** → build 2–4 minute. Ek `https://qa-agent-xxx.pages.dev` address milega.
-5. Project → **Custom domains** → **Set up a custom domain** → `qa.mlitech.com` → Cloudflare DNS record khud bana dega.
+5. Project → **Custom domains** → **Set up a custom domain** → `qa.example.com` → Cloudflare DNS record khud bana dega.
 
 > `VITE_*` values build ke waqt andar likhi jati hain. Inhein badlein to **Deployments → Retry deployment** karein.
 
@@ -363,7 +363,7 @@ docker compose -f docker-compose.supabase.yml logs runner | tail -3
 
 ## Part 11: Pehla login aur check
 
-1. `https://qa.mlitech.com` kholein → **Sign up** → naam, email, password, organization `MLITech`. Ye pehla account platform ka owner hai; baqi sab ab sirf invite se aayenge.
+1. `https://qa.example.com` kholein → **Sign up** → naam, email, password, organization: aap ki company ka naam. Ye pehla account platform ka owner hai; baqi sab ab sirf invite se aayenge.
 2. Email aana chahiye ("Confirm your email address") → link kholein.
 3. Overview par **Getting started** checklist: wahi steps follow karein (project → staging environment → domain verify → test accounts → API key → pehla run → alerts → team invite).
 4. Password reset test: log out → **Forgot your password?** → email aaye → naya password.
@@ -401,10 +401,10 @@ scp -i $HOME\.ssh\qa_oracle ubuntu@SERVER_IP:~/qa-agent/deploy/backups/qa-2026-1
 
 ---
 
-## Part 13: MLITech ko jodna
+## Part 13: Projects ko jodna
 
-`integrations/mlitech/README.md` follow karein. Is setup mein:
-- GitHub variable `QA_PLATFORM_URL` = **`https://api.qa.mlitech.com`** (API ka address; dashboard ka nahi).
+Dashboard mein project kholein → **CI setup** tab. Wahan workflow tayyar milta hai (VeriQ ka action isi server se aata hai, kuch set nahi karna), ya **Connect GitHub repo** se ek click mein pull request khul jata hai. Is setup mein:
+- GitHub variable `QA_PLATFORM_URL` = **`https://api.qa.example.com`** (API ka address; dashboard ka nahi).
 - API key dashboard se banegi (Project → API keys).
 
 ---

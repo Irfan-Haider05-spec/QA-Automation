@@ -12,9 +12,7 @@ import type { Environment, GitHubConnectResult, GitHubInstallation, Project } fr
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, ErrorAlert, Field, When, useToast } from "../../components/ui";
 
-const PLACEHOLDER_ACTION = /^your-org\//;
-
-export function ConnectGitHub({ project, env, branch, actionRef }: { project: Project; env: Environment | null; branch: string; actionRef: string }) {
+export function ConnectGitHub({ project, env, branch }: { project: Project; env: Environment | null; branch: string }) {
   const { orgId, role } = useCurrentOrg();
   const toast = useToast();
   const manage = role === "owner" || role === "admin";
@@ -35,7 +33,7 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
   const start = useAction((mode: "install" | "link") =>
     api<{ installUrl: string; authorizeUrl: string }>("POST", `/orgs/${orgId}/github/start`, { projectId: project.id }).then((r) => { location.assign(mode === "install" ? r.installUrl : r.authorizeUrl); }));
   const connect = useAction(
-    () => api<GitHubConnectResult>("POST", `/orgs/${orgId}/projects/${project.id}/github/connect`, { installationId: chosen, repo, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging", actionRef: actionRef.trim() }),
+    () => api<GitHubConnectResult>("POST", `/orgs/${orgId}/projects/${project.id}/github/connect`, { installationId: chosen, repo, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging" }),
     [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id), keys.project(orgId, project.id)],
   );
   const disconnect = useAction(() => api("DELETE", `/orgs/${orgId}/projects/${project.id}/github`), [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id)]);
@@ -43,7 +41,6 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
 
   if (status.isLoading || !status.data?.enabled) return null;
   const current = connection.data;
-  const placeholder = PLACEHOLDER_ACTION.test(actionRef.trim());
   const web = status.data.githubUrl;
   const onGitHub = (i: GitHubInstallation) =>
     i.accountType === "Organization" ? `${web}/organizations/${encodeURIComponent(i.account)}/settings/installations/${i.installationId}` : `${web}/settings/installations/${i.installationId}`;
@@ -109,16 +106,9 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
                   </Field>
                 </div>
                 <ErrorAlert error={repos.error} />
-                {placeholder && (
-                  <div className="alert" role="note">
-                    <b>One thing left:</b> the <b>GitHub Action</b> field above still shows the example <code>your-org/qa-agent@v1</code>.
-                    Enter where your VeriQ action lives, as <code>owner/repo@version</code>, and the button turns on.
-                    To fill it in for everyone, the server operator sets <code>GITHUB_ACTION_REF</code>.
-                  </div>
-                )}
                 <ErrorAlert error={connect.error} />
                 <div className="btn-row">
-                  <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo || placeholder}>Open setup pull request</Button>
+                  <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo}>Open setup pull request</Button>
                   {again && <Button type="button" onClick={() => setAgain(false)}>Cancel</Button>}
                 </div>
               </form>

@@ -14,6 +14,20 @@ COPY apps/runner/package.json apps/runner/
 COPY apps/dashboard/package.json apps/dashboard/
 RUN npm ci --omit=dev --no-audit --no-fund -w @qa/api -w @qa/shared -w @qa/runner --include-workspace-root
 
+# ── The VeriQ GitHub Action as a tarball: the API serves it to customers' CI ────
+FROM node:22-bookworm-slim AS action-bundle
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.json action.yml ./
+COPY action action
+COPY src src
+COPY packages/shared/package.json packages/shared/
+COPY packages/shared/src packages/shared/src
+COPY apps/api/package.json apps/api/
+COPY apps/runner/package.json apps/runner/
+COPY apps/dashboard/package.json apps/dashboard/
+COPY scripts/build-action-bundle.mjs scripts/
+RUN node scripts/build-action-bundle.mjs
+
 # ── API (also used for the one-shot migrate step) ──────────────────────────────
 FROM node:22-bookworm-slim AS api
 ENV NODE_ENV=production PORT=4100
@@ -22,6 +36,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY packages/shared packages/shared
 COPY apps/api apps/api
+COPY --from=action-bundle /app/dist/veriq-action.tgz dist/veriq-action.tgz
 USER node
 EXPOSE 4100
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

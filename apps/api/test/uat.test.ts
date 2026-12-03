@@ -18,7 +18,7 @@ before(async () => {
   owner = await signup(api, "uat", "UAT Org");
   clientA = (await api.call("POST", `/orgs/${owner.orgId}/clients`, { token: owner.token, body: { name: "Client A" } })).body.client.id;
   const clientB = (await api.call("POST", `/orgs/${owner.orgId}/clients`, { token: owner.token, body: { name: "Client B" } })).body.client.id;
-  projectA = (await api.call("POST", `/orgs/${owner.orgId}/projects`, { token: owner.token, body: { name: "Loyalty API", clientId: clientA } })).body.project.id;
+  projectA = (await api.call("POST", `/orgs/${owner.orgId}/projects`, { token: owner.token, body: { name: "Storefront API", clientId: clientA } })).body.project.id;
   projectB = (await api.call("POST", `/orgs/${owner.orgId}/projects`, { token: owner.token, body: { name: "Other App", clientId: clientB } })).body.project.id;
   keyA = (await api.call("POST", `/orgs/${owner.orgId}/projects/${projectA}/api-keys`, { token: owner.token, body: { name: "A" } })).body.key;
   keyB = (await api.call("POST", `/orgs/${owner.orgId}/projects/${projectB}/api-keys`, { token: owner.token, body: { name: "B" } })).body.key;
@@ -104,7 +104,7 @@ test("the report exports as JSON and Markdown with table cells escaped", async (
   const r = (await api.call("POST", `${base(projectA)}/releases`, { token: owner.token, body: { name: "Report | release", criteria: [{ title: "Pipe | and\nnewline in title" }, { title: "Second" }] } })).body;
   await api.call("PATCH", `${base(projectA)}/releases/${r.release.id}/criteria/${r.criteria[0].id}`, { token: owner.token, body: { status: "blocked", note: "Staging down | waiting" } });
   const json = await api.call("GET", `${base(projectA)}/releases/${r.release.id}/report`, { token: owner.token });
-  assert.equal(json.body.project, "Loyalty API");
+  assert.equal(json.body.project, "Storefront API");
   assert.equal(json.body.criteria.length, 2);
   const res = await fetch(`${api.url}/api/v1${base(projectA)}/releases/${r.release.id}/report?format=md`, { headers: { authorization: `Bearer ${owner.token}` } });
   assert.equal(res.headers.get("content-type"), "text/markdown; charset=utf-8");

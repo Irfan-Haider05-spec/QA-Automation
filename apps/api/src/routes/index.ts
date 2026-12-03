@@ -1,5 +1,5 @@
 /**
- * All API routes, mounted under /api/v1. Same layout as the MLITech backend
+ * All API routes, mounted under /api/v1. A typical Express layout
  * (an apiRoutes array), so the QA engine's route discovery can audit this API.
  */
 import express from "express";

@@ -14,8 +14,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "test/**/*.ts",
-    "integrations/**/*.ts"
+    "test/**/*.ts"
   ],
   "exclude": [
     "test/fixture-api/**",

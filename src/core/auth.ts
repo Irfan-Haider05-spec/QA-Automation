@@ -1,4 +1,4 @@
-import type { QaConfig } from "./config.js";
+import { defaultLoginTemplate, type QaConfig } from "./config.js";
 import { HttpClient, getPath, readBoundedResponse } from "./http.js";
 import { pathToFileURL } from "node:url";
 
@@ -53,8 +53,8 @@ export class AuthProvider {
       ...Object.values(this.config.accounts).flatMap((a) => [a.password, a.apiKey, a.accessToken].filter((v): v is string => !!v))];
   }
 
-  private loginBody(a: { identifier?: string; password?: string; device: string }) {
-    const tpl = this.config.login.bodyTemplate ?? { identifier: "{{identifier}}", password: "{{password}}", device: "{{device}}" };
+  private loginBody(a: { identifier?: string; password?: string; device?: string }) {
+    const tpl = this.config.login.bodyTemplate ?? defaultLoginTemplate(a.device);
     const values: Record<string, string> = { identifier: a.identifier ?? "", password: a.password ?? "", device: a.device ?? "" };
     return Object.fromEntries(Object.entries(tpl).map(([k, v]) => [k, v.replace(/\{\{(identifier|password|device)\}\}/g, (_, n) => values[n])]));
   }

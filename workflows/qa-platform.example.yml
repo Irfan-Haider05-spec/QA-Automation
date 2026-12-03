@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# QA Agent + QA platform for any backend repository.
+# VeriQ + the VeriQ platform for any backend repository.
 # COPY THIS FILE TO: <your repo>/.github/workflows/qa.yml
 # (The dashboard's project → CI setup tab generates this file with your IDs filled in.)
 #
@@ -45,10 +45,20 @@ jobs:
         with:
           fetch-depth: 0 # the PR diff needs the base branch
 
+      # VeriQ's action comes from your VeriQ server (the project API key unlocks it):
+      # no action repository to name, and it always matches the server's version.
+      - name: Get VeriQ
+        shell: bash
+        env:
+          QA_PLATFORM_API_KEY: ${{ secrets.QA_PLATFORM_API_KEY }}
+        run: |
+          curl -fsSL --retry 3 -H "Authorization: Bearer $QA_PLATFORM_API_KEY" "$QA_PLATFORM_URL/api/v1/runner/action.tgz" -o "$RUNNER_TEMP/veriq.tgz"
+          mkdir -p .veriq-action && tar -xzf "$RUNNER_TEMP/veriq.tgz" -C .veriq-action
+
       # Static checks run on the code alone. To also test this PR's backend live,
       # start it here (database service + npm start) and set base-url below.
 
-      - uses: your-org/qa-agent@v1
+      - uses: ./.veriq-action
         with:
           suite: pr
           platform-url: ${{ env.QA_PLATFORM_URL }}
@@ -65,7 +75,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: your-org/qa-agent@v1
+      # VeriQ's action comes from your VeriQ server (the project API key unlocks it):
+      # no action repository to name, and it always matches the server's version.
+      - name: Get VeriQ
+        shell: bash
+        env:
+          QA_PLATFORM_API_KEY: ${{ secrets.QA_PLATFORM_API_KEY }}
+        run: |
+          curl -fsSL --retry 3 -H "Authorization: Bearer $QA_PLATFORM_API_KEY" "$QA_PLATFORM_URL/api/v1/runner/action.tgz" -o "$RUNNER_TEMP/veriq.tgz"
+          mkdir -p .veriq-action && tar -xzf "$RUNNER_TEMP/veriq.tgz" -C .veriq-action
+
+      - uses: ./.veriq-action
         with:
           suite: ${{ github.event_name == 'schedule' && 'nightly' || 'staging' }}
           base-url: ${{ vars.QA_STAGING_URL }}

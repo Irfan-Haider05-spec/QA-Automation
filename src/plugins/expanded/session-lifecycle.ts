@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { RunContext } from '../../core/context.js';
 import type { Finding } from '../../core/types.js';
 import { getPath } from '../../core/http.js';
+import { defaultLoginTemplate } from '../../core/config.js';
 import { issue, localPath, request } from './support.js';
 
 const field = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
@@ -28,7 +29,7 @@ export function validateRefreshSession(ctx: RunContext, account: string) {
   localPath.parse(login.path);
   const a = ctx.config.accounts[account];
   if (!a?.identifier || !a.password) throw new Error('Refresh lifecycle requires a dedicated QA account with login credentials');
-  const template = login.bodyTemplate ?? { identifier: '{{identifier}}', password: '{{password}}', device: '{{device}}' };
+  const template = login.bodyTemplate ?? defaultLoginTemplate(a.device);
   for (const value of Object.values(template)) if (/\{\{(?!identifier\}\}|password\}\}|device\}\})/.test(value)) throw new Error('Unsupported login template placeholder for refresh lifecycle');
 }
 
@@ -47,8 +48,8 @@ export async function testRefreshSession(ctx: RunContext, account: string, prote
   };
   const login = async () => {
     const a = ctx.config.accounts[account];
-    const values: Record<string, string> = { identifier: a.identifier!, password: a.password!, device: a.device };
-    const template = ctx.config.login.bodyTemplate ?? { identifier: '{{identifier}}', password: '{{password}}', device: '{{device}}' };
+    const values: Record<string, string> = { identifier: a.identifier!, password: a.password!, device: a.device ?? '' };
+    const template = ctx.config.login.bodyTemplate ?? defaultLoginTemplate(a.device);
     const body = Object.fromEntries(Object.entries(template).map(([k, v]) => [k, v.replace(/\{\{(identifier|password|device)\}\}/g, (_, name) => values[name])]));
     const result = await request(ctx, { method: 'POST', path: ctx.config.login.path, json: body });
     if (!accepted(result.status)) throw new Error(`Fresh session login failed (HTTP ${result.status})`);

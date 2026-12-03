@@ -107,7 +107,7 @@ before(async () => {
   const base = `http://127.0.0.1:${(gh.server.address() as AddressInfo).port}`;
   api = await startApi({
     GITHUB_APP_ID: APP_ID, GITHUB_APP_SLUG: "veriq-test", GITHUB_APP_CLIENT_ID: CLIENT_ID, GITHUB_APP_CLIENT_SECRET: CLIENT_SECRET,
-    GITHUB_APP_PRIVATE_KEY_BASE64: Buffer.from(pem).toString("base64"), GITHUB_WEBHOOK_SECRET: WEBHOOK_SECRET, GITHUB_ACTION_REF: "acme/qa-agent@v1",
+    GITHUB_APP_PRIVATE_KEY_BASE64: Buffer.from(pem).toString("base64"), GITHUB_WEBHOOK_SECRET: WEBHOOK_SECRET,
     GITHUB_API_URL: base, GITHUB_URL: base, PUBLIC_API_URL: "https://api.veriq.example.test", APP_URL: "https://veriq.example.test",
   });
 });
@@ -136,14 +136,13 @@ test("GitHub config: all App settings or none, https only in production", () => 
   assert.equal(loadConfig(base).GITHUB_APP_ID, undefined);
   assert.throws(() => loadConfig({ ...base, GITHUB_APP_ID: "1" }), /set all of GITHUB_APP_ID/);
   assert.throws(() => loadConfig({ ...base, GITHUB_APP_PRIVATE_KEY_BASE64: Buffer.from("not a key").toString("base64") }), /private key/);
-  assert.throws(() => loadConfig({ ...base, GITHUB_ACTION_REF: "not-a-ref" }), /owner\/repo@ref/);
   assert.throws(() => loadConfig({ ...base, NODE_ENV: "production", DATABASE_URL: "postgres://x/y", GITHUB_API_URL: "http://ghe.internal/api/v3" }), /https:\/\/ in production/);
 });
 
 test("linking needs the user's own GitHub sign-in, a one-time state, and owner/admin", async () => {
   const u = await owner();
   const status = await api.call("GET", `/orgs/${u.orgId}/github`, { token: u.token });
-  assert.deepEqual({ enabled: status.body.enabled, slug: status.body.slug, actionRef: status.body.actionRef, n: status.body.installations.length }, { enabled: true, slug: "veriq-test", actionRef: "acme/qa-agent@v1", n: 0 });
+  assert.deepEqual({ enabled: status.body.enabled, slug: status.body.slug, n: status.body.installations.length }, { enabled: true, slug: "veriq-test", n: 0 });
 
   assert.match(status.body.githubUrl, /^http:\/\/127\.0\.0\.1:\d+$/, "the web address follows GITHUB_URL (Enterprise-ready links)");
 
@@ -193,7 +192,7 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   }
   assert.equal((await link(u, "code-b", [2002])).complete.status, 200);
   const repo = gh.repo("acct-2002/shop-api", 2002);
-  const body = { installationId: 2002, repo: "acct-2002/shop-api", environmentId: envId, stagingBranch: "release/staging", actionRef: "acme/qa-agent@v1" };
+  const body = { installationId: 2002, repo: "acct-2002/shop-api", environmentId: envId, stagingBranch: "release/staging" };
 
   const res = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
   assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -210,7 +209,9 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   const files = repo.branches.get("veriq/setup")!;
   const workflow = files.get(".github/workflows/qa.yml")!, config = files.get("qa.config.ts")!;
   assert.match(workflow, /QA_PLATFORM_URL: https:\/\/api\.veriq\.example\.test/);
-  assert.ok(workflow.includes(`QA_PLATFORM_ENV: ${envId}`) && workflow.includes("uses: acme/qa-agent@v1") && workflow.includes('platform-accounts: "true"') && workflow.includes("branches: [release/staging]"));
+  // The action comes from this VeriQ server with the project key: no repository is named anywhere
+  assert.ok(workflow.includes('"$QA_PLATFORM_URL/api/v1/runner/action.tgz"') && workflow.includes("secrets.QA_PLATFORM_API_KEY") && !/uses: [\w.-]+\/[\w.-]+@/.test(workflow.replace(/actions\/(checkout|setup-node)@v4/g, "")), "no third-party action repository in the workflow");
+  assert.ok(workflow.includes(`QA_PLATFORM_ENV: ${envId}`) && workflow.includes("uses: ./.veriq-action") && workflow.includes('platform-accounts: "true"') && workflow.includes("branches: [release/staging]"));
   assert.ok(config.includes("auto: true") && config.includes('owner: "merchantA", attacker: "merchantB"') && config.includes('project: "Shop API"'));
   assert.equal(repo.main.size, 0);
   assert.deepEqual({ head: repo.pulls[0].head, base: repo.pulls[0].base }, { head: "veriq/setup", base: "main" });
@@ -251,7 +252,7 @@ test("connect fails cleanly: unlinked installation, unreachable or archived repo
   const u = await owner();
   const activeKeys = async () => (await api.call("GET", `/orgs/${u.orgId}/projects/${u.projectId}/api-keys`, { token: u.token })).body.apiKeys.filter((k: any) => !k.revokedAt).length;
   const connect = (installationId: number, repo: string, extra: Record<string, unknown> = {}) =>
-    api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body: { installationId, repo, environmentId: null, actionRef: "acme/qa-agent@v1", ...extra } });
+    api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body: { installationId, repo, environmentId: null, ...extra } });
 
   assert.equal((await connect(3003, "acct-3003/app")).status, 404); // not linked to this org
   assert.equal((await link(u, "code-c", [3003])).complete.status, 200);
@@ -274,14 +275,14 @@ test("connect fails cleanly: unlinked installation, unreachable or archived repo
 
   // A developer can't connect
   const dev = await addMember(api, u, "developer");
-  assert.equal((await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: dev.token, body: { installationId: 3003, repo: "acct-3003/fresh", environmentId: null, actionRef: "acme/qa-agent@v1" } })).status, 403);
+  assert.equal((await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: dev.token, body: { installationId: 3003, repo: "acct-3003/fresh", environmentId: null } })).status, 403);
 });
 
 test("uninstall webhook: signature required, installation forgotten everywhere", async () => {
   const u = await owner();
   assert.equal((await link(u, "code-d", [4004])).complete.status, 200);
   gh.repo("acct-4004/svc", 4004);
-  assert.equal((await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body: { installationId: 4004, repo: "acct-4004/svc", environmentId: null, actionRef: "acme/qa-agent@v1" } })).status, 201);
+  assert.equal((await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body: { installationId: 4004, repo: "acct-4004/svc", environmentId: null } })).status, 201);
 
   const hook = (payload: unknown, sign = true, event = "installation") => {
     const raw = Buffer.from(JSON.stringify(payload));
@@ -306,7 +307,7 @@ test("GitHub disabled: status says so and every action explains why", async () =
   try {
     const u = await signup(off, "gh-off");
     const status = await off.call("GET", `/orgs/${u.orgId}/github`, { token: u.token });
-    assert.deepEqual(status.body, { enabled: false, slug: null, actionRef: null, githubUrl: "https://github.com", installations: [] });
+    assert.deepEqual(status.body, { enabled: false, slug: null, githubUrl: "https://github.com", installations: [] });
     const start = await off.call("POST", `/orgs/${u.orgId}/github/start`, { token: u.token, body: {} });
     assert.equal(start.status, 404); assert.match(JSON.stringify(start.body), /isn't set up on this server/);
   } finally { await off.close(); }

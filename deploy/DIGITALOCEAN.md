@@ -2,11 +2,11 @@
 
 The current setup: the whole platform (dashboard, API, PostgreSQL, hosted runner) runs on one
 Droplet with `docker-compose.yml`, at a subdomain of a domain managed in Cloudflare, e.g.
-`veriq.tmhdigital.com`. Moving to another domain later changes one DNS record and one line
+`qa.example.com`. Moving to another domain later changes one DNS record and one line
 of `.env` (see the end).
 
 ```
-Browser / GitHub Actions ──► veriq.tmhdigital.com (Cloudflare DNS)
+Browser / GitHub Actions ──► qa.example.com (Cloudflare DNS)
                                    │
                     Droplet: caddy :443 ──► dashboard (nginx: app + /api) ──► api ──► postgres
                                                                                ▲
@@ -73,13 +73,13 @@ sudo usermod -aG docker veriq && newgrp docker
 ## 6. Code and `deploy/.env`
 
 ```bash
-git clone https://github.com/Irfan-Haider05-spec/QA-Automation.git ~/qa-agent
+git clone https://github.com/your-org/veriq.git ~/qa-agent
 cd ~/qa-agent/deploy && cp .env.example .env && chmod 600 .env && nano .env
 ```
 
 | Variable | Value |
 |---|---|
-| `DOMAIN` | `veriq.tmhdigital.com` |
+| `DOMAIN` | `qa.example.com` |
 | `OPERATOR_NAME`, `CONTACT_EMAIL` | shown on the terms and privacy pages |
 | `POSTGRES_PASSWORD`, `QA_APP_PASSWORD` | `openssl rand -base64 24 \| tr -d '/+='` (each separately) |
 | `JWT_SECRET`, `RUNNER_TOKEN` | `openssl rand -hex 32` (each separately) |
@@ -99,7 +99,7 @@ COMPOSE_PROFILES=hosted
 ```bash
 docker compose up -d --build        # the first build takes 10-15 minutes
 docker compose ps                   # migrate: Exited (0); the rest running / healthy
-curl -s https://veriq.tmhdigital.com/health
+curl -s https://qa.example.com/health
 ```
 
 Open the address and sign up straight away: the first account owns the platform, everyone
@@ -120,7 +120,7 @@ Copy a dump off the Droplet regularly. Restore and upgrade steps: [`README.md`](
 ## 9. Optional: Cloudflare proxy (orange cloud)
 
 1. Cloudflare → SSL/TLS → Origin Server → Create Certificate (RSA 2048, hostname
-   `veriq.tmhdigital.com`, 15 years).
+   `qa.example.com`, 15 years).
 2. On the Droplet, save the certificate as `certs/cloudflare-origin.pem` and the private key
    as `certs/cloudflare-origin.key`, then:
    ```bash

@@ -15,9 +15,9 @@ let owner: { token: string; orgId: string };
 
 test("before anyone signs up, sign-up is open so the platform can be set up", async () => {
   assert.equal((await api.call("GET", "/auth/options")).body.signupOpen, true);
-  const r = await api.call("POST", "/auth/signup", { body: body("first@test.invalid", { orgName: "MLITech" }) });
+  const r = await api.call("POST", "/auth/signup", { body: body("first@test.invalid", { orgName: "Acme" }) });
   assert.equal(r.status, 201);
-  assert.equal(r.body.org.name, "MLITech");
+  assert.equal(r.body.org.name, "Acme");
   owner = { token: r.body.tokens.accessToken, orgId: r.body.org.id };
 });
 

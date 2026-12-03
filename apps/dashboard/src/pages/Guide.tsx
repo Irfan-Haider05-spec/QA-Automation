@@ -67,7 +67,7 @@ export function GuidePage() {
         <div className="panel-head"><h2>2 · Generate the config with <span className="mono">qa init</span></h2></div>
         <div className="panel-body">
           <p>From the project's folder:</p>
-          <pre className="code">{`qa init --ci --action your-org/qa-agent@v1`}</pre>
+          <pre className="code">{`qa init`}</pre>
           <p className="muted small">
             Backend in a subfolder? add <code>--backend-dir server</code>. No Express source?
             <code> --openapi openapi.json</code>.
@@ -77,9 +77,9 @@ export function GuidePage() {
           <ul className="bullets">
             <li><code>qa.config.ts</code> — what to check: backend, login, accounts, public routes, suites</li>
             <li><code>.env.qa.example</code> — the variable names your <code>.env.qa</code> will need</li>
-            <li><code>.github/workflows/veriq.yml</code> — source checks on every pull request</li>
             <li><code>.gitignore</code> gains <code>.env.qa</code> and <code>qa-out/</code></li>
           </ul>
+          <p className="muted small">The GitHub workflow comes from this platform in step 8, with nothing to fill in.</p>
         </div>
       </section>
 
@@ -139,12 +139,13 @@ qa run --suite staging`}</pre>
       <section className="panel">
         <div className="panel-head"><h2>7 · Commit and open a pull request</h2></div>
         <div className="panel-body">
-          <pre className="code">{`git add qa.config.ts .env.qa.example .gitignore qa-known-issues.json .github/workflows/veriq.yml
+          <pre className="code">{`git add qa.config.ts .env.qa.example .gitignore qa-known-issues.json
 git status      # .env.qa must NOT be listed
 git commit -m "Add VeriQ"
 git push -u origin veriq-setup`}</pre>
-          <p>The VeriQ job runs on the PR, posts a comment and sets a "QA gate" status. Once it's stable for a
-            week, make that check required on <code>main</code> (repo Settings → Branches).</p>
+          <p>Once the workflow from step 8 is in, the VeriQ job runs on every PR, posts a comment and sets a
+            "QA gate" status. When it's stable for a week, make that check required on <code>main</code> (repo
+            Settings → Branches).</p>
         </div>
       </section>
 
@@ -158,7 +159,9 @@ git push -u origin veriq-setup`}</pre>
             <li>In the project, add the <b>staging</b> environment and its API base URL, then <b>verify the domain</b> (hosted runs only test verified domains).</li>
             <li>Store the <b>test accounts</b> — the same names as in <code>qa.config.ts</code>. They're encrypted in the vault; passwords never go into CI secrets.</li>
             <li>Create an <b>API key</b> (tick <i>Can read test-account passwords</i> so CI uses the stored accounts).</li>
-            <li>The project's <b>CI setup</b> tab generates the exact workflow and the repository secrets to add.</li>
+            <li>The project's <b>CI setup</b> tab generates the workflow and lists the repository secret to add, or
+              opens it all as a pull request with <b>Connect GitHub repo</b>. The VeriQ action comes from this server:
+              there is nothing to configure.</li>
           </ol>
           <p className="muted small">
             With this platform, the GitHub variable <code>QA_PLATFORM_URL</code> is <code>{PLATFORM_URL}</code>, and
@@ -171,13 +174,13 @@ git push -u origin veriq-setup`}</pre>
         <div className="panel-head"><h2>Going deeper, once the basics run</h2></div>
         <div className="panel-body">
           <ul className="bullets">
-            <li><b>Business scenarios</b> (<code>qa-scenarios/*.yaml</code>) — real rules, e.g. "an expired promotion can't apply at checkout". <code>scenario-lint</code> checks they still match the backend on every PR.</li>
+            <li><b>Business scenarios</b> (<code>qa-scenarios/*.yaml</code>) — real rules, e.g. "a cancelled order can't be paid". <code>scenario-lint</code> checks they still match the backend on every PR.</li>
             <li><b>Data checks</b> (<code>qa-db-checks/*.yaml</code>) — bad data inside the database, via a read-only DB user.</li>
             <li><b>Write tests</b> — a throwaway database with seeded QA accounts in the PR job (<code>QA_ALLOW_MUTATIONS</code> + <code>QA_DISPOSABLE</code>).</li>
             <li><b>Web dashboards &amp; mobile</b> — the <code>web</code> and <code>mobile</code> sections of the config.</li>
             <li><b>Alerts</b> — <Link to={`/o/${orgId}/notifications`}>Notifications</Link> for Slack or email on failed gates and returning issues.</li>
           </ul>
-          <p className="muted small">The <code>integrations/mlitech</code> folder in the VeriQ repo is a complete worked example — the best template for a new project.</p>
+          <p className="muted small">A starter scenario file is in <code>examples/api-scenarios.yaml</code> in the VeriQ repository.</p>
         </div>
       </section>
     </div>

@@ -9,10 +9,11 @@
 import { Router, type Request } from "express";
 import { DeploymentUploadSchema, RunUploadSchema } from "@qa/shared";
 import { authApiKey } from "../../middleware/auth.js";
-import { handle, notFound, validate } from "../../lib/http.js";
+import { ApiError, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps, scoped } from "../../lib/context.js";
 import type { Query } from "../../db/index.js";
 import { ingestRun } from "./ingest.js";
+import { actionBundle } from "../../lib/action-bundle.js";
 import { queueRunNotifications } from "../../lib/notify/events.js";
 
 export const RunnerRouter = Router();
@@ -24,6 +25,23 @@ async function assertEnvironment(q: Query, projectId: string, environmentId: str
 }
 
 const touchKey = (q: Query, req: Request) => q("update api_keys set last_used_at = now() where id = $1", [req.runner!.apiKeyId]);
+
+/**
+ * The VeriQ GitHub Action, for workflows to download and run as `uses: ./.veriq`. Needs the
+ * project's API key, so only customers of this server get it and no repository is named.
+ */
+RunnerRouter.get(
+  "/action.tgz",
+  authApiKey("runs:write"),
+  validate({}),
+  handle(async (req, res) => {
+    const bundle = actionBundle(deps(req).config);
+    if (!bundle) throw new ApiError(503, "action_unavailable", "This VeriQ server has no action bundle yet. The operator builds it with `npm run build:action` (the Docker image includes it).");
+    res.set({ etag: bundle.etag, "cache-control": "private, no-cache", "x-veriq-action-sha256": bundle.sha256 });
+    if (req.get("if-none-match") === bundle.etag) return void res.status(304).end();
+    res.type("application/gzip").send(bundle.data);
+  }),
+);
 
 RunnerRouter.post(
   "/runs",

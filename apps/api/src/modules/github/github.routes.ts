@@ -26,7 +26,6 @@ export const GitHubRouter = Router();
 
 const zInstallation = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const zRef = z.string().trim().min(1).max(200).regex(/^(?!\/|.*\/\/|.*\.\.|.*\/$)[\w./-]+$/, "must be a valid branch name");
-const zActionRef = z.string().trim().max(300).regex(/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[\w./-]+$/, "must look like owner/repo@ref");
 
 function app(req: Request): GitHubApp {
   const github = deps(req).github;
@@ -57,7 +56,7 @@ GitHubOrgRouter.get(
   handle(async (req, res) => {
     const github = deps(req).github, config = deps(req).config;
     const installations = github ? await scoped(req, (q) => q(`select ${INSTALLATION_COLUMNS} from github_installations order by lower(account_login)`)) : [];
-    res.json({ enabled: !!github, slug: github?.slug ?? null, actionRef: config.GITHUB_ACTION_REF ?? null, githubUrl: config.GITHUB_URL, installations: installations.map((i: any) => ({ ...i, installationId: Number(i.installationId) })) });
+    res.json({ enabled: !!github, slug: github?.slug ?? null, githubUrl: config.GITHUB_URL, installations: installations.map((i: any) => ({ ...i, installationId: Number(i.installationId) })) });
   }),
 );
 
@@ -165,7 +164,6 @@ const zConnect = z.object({
   repo: z.string().trim().regex(REPO_RE, "must look like owner/name"),
   environmentId: z.string().uuid().nullable(),
   stagingBranch: zRef.default("staging"),
-  actionRef: zActionRef,
 }).strict();
 
 const PROJECT_GITHUB = `github_repo as "repo", github_installation_id::text as "installationId", github_pr_url as "pullRequestUrl", github_connected_at as "connectedAt"`;
@@ -211,7 +209,7 @@ GitHubProjectRouter.post(
 
     const platformUrl = config.PUBLIC_API_URL ?? `${req.protocol}://${req.get("host")}`;
     const files = [
-      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, actionRef: body.actionRef, stagingBranch: body.stagingBranch, platformAccounts: true }) },
+      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, stagingBranch: body.stagingBranch, platformAccounts: true }) },
       { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts }) },
     ];
     const dashboard = config.APP_URL ? `${config.APP_URL}/o/${req.member!.orgId}/projects/${project.id}` : null;

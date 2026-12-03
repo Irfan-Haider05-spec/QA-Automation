@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Finding, QaPlugin, Severity } from "../core/types.js";
 import type { RunContext } from "../core/context.js";
+import { defaultLoginTemplate } from "../core/config.js";
 
 const PLUGIN = "zap-baseline";
 
@@ -199,7 +200,7 @@ async function builtIn(ctx: RunContext): Promise<{ findings: Finding[]; requests
     // 5. Cookies the login sets
     const acc = Object.values(cfg.accounts)[0];
     if (acc) {
-      const tpl = cfg.login.bodyTemplate ?? { identifier: "{{identifier}}", password: "{{password}}", device: "{{device}}" };
+      const tpl = cfg.login.bodyTemplate ?? defaultLoginTemplate(acc.device);
       const body = Object.fromEntries(Object.entries(tpl).map(([k, v]) => [k, v.replace("{{identifier}}", acc.identifier ?? "").replace("{{password}}", acc.password ?? "").replace("{{device}}", acc.device ?? "")]));
       const r = await fetchP(`${api}${cfg.login.path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       for (const p of cookieProblems(r.headers.getSetCookie(), api.startsWith("https://"))) {

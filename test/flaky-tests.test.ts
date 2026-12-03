@@ -255,3 +255,13 @@ test('History pruning, analysis rules and settings validation', () => {
   assert.equal(flakyTestsSchema.safeParse({ record: false }).success, true, 'analysis-only needs no report');
   assert.equal(flakyTestsSchema.safeParse({ junit: ['a.xml', 'shards/**/*.xml'] }).success, true);
 });
+
+test('The VeriQ action unpacked into .veriq-action by the generated workflow is never read as project test reports', async () => {
+  junit({ 'auth#logs in': 'P' });
+  junit({ 'vendored#engine test': 'F' }, '.veriq-action/reports/junit.xml');
+  const r = await check({ junit: '**/junit.xml' });
+  assert.equal(r.status, 'skipped', 'first run only records history');
+  const store = fs.readFileSync(path.join(repo, '.veriq/test-history.json'), 'utf8');
+  assert.match(store, /logs in/);
+  assert.doesNotMatch(store, /vendored|engine test/);
+});

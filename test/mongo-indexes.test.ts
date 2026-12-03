@@ -165,7 +165,7 @@ test('Live mode: missing or malformed connection settings error, and connection 
   assert.match((await check({ static: false, live: { uriEnv: 'QA_MONGO_TEST_URI' } })).reason ?? '', /not a MongoDB connection string/);
 
   // A real driver connection attempt to a closed local port.
-  process.env.QA_MONGO_TEST_URI = 'mongodb://qa_reader:S3cretPassw0rd@127.0.0.1:1/mlitech?authSource=admin';
+  process.env.QA_MONGO_TEST_URI = 'mongodb://qa_reader:S3cretPassw0rd@127.0.0.1:1/shop?authSource=admin';
   const down = await check({ static: false, live: { uriEnv: 'QA_MONGO_TEST_URI', timeoutMs: 1000 } });
   assert.equal(down.status, 'errored');
   assert.match(down.reason ?? '', /Cannot connect to MongoDB/);
@@ -206,17 +206,17 @@ test('Live analysis helpers: plans (classic, SBE, aggregate), index usage, profi
 
   assert.deepEqual(filterKeys({ merchantId: 'x', $or: [{ a: 1 }, { b: { $gt: 2 } }], $and: [{ c: 1 }] }), [['a', 'c', 'merchantId'], ['b', 'c', 'merchantId']]);
   const shapes = profilerShapes([
-    { op: 'query', ns: 'mlitech.users', planSummary: 'COLLSCAN', docsExamined: 50000, millis: 120, command: { find: 'users', filter: { phone: '+923001234567', password: 'hunter2' } } },
-    { op: 'query', ns: 'mlitech.users', planSummary: 'COLLSCAN', docsExamined: 70000, millis: 300, command: { find: 'users', filter: { password: 'other', phone: '+923009999999' } } },
-    { op: 'update', ns: 'mlitech.promotions', planSummary: 'COLLSCAN', docsExamined: 2000, millis: 9, command: { q: { status: 'x' }, u: { $set: { a: 1 } } } },
-    { op: 'command', ns: 'mlitech.promotions', planSummary: 'COLLSCAN', docsExamined: 5000, millis: 30, command: { aggregate: 'promotions', pipeline: [{ $match: { code: 'SECRET50' } }] } },
-    { op: 'query', ns: 'mlitech.users', planSummary: 'IXSCAN { email: 1 }', docsExamined: 90000, command: { filter: { email: 'a@b.c' } } },
-    { op: 'query', ns: 'mlitech.small', planSummary: 'COLLSCAN', docsExamined: 10, command: { filter: { a: 1 } } },
+    { op: 'query', ns: 'shop.users', planSummary: 'COLLSCAN', docsExamined: 50000, millis: 120, command: { find: 'users', filter: { phone: '+923001234567', password: 'hunter2' } } },
+    { op: 'query', ns: 'shop.users', planSummary: 'COLLSCAN', docsExamined: 70000, millis: 300, command: { find: 'users', filter: { password: 'other', phone: '+923009999999' } } },
+    { op: 'update', ns: 'shop.promotions', planSummary: 'COLLSCAN', docsExamined: 2000, millis: 9, command: { q: { status: 'x' }, u: { $set: { a: 1 } } } },
+    { op: 'command', ns: 'shop.promotions', planSummary: 'COLLSCAN', docsExamined: 5000, millis: 30, command: { aggregate: 'promotions', pipeline: [{ $match: { code: 'SECRET50' } }] } },
+    { op: 'query', ns: 'shop.users', planSummary: 'IXSCAN { email: 1 }', docsExamined: 90000, command: { filter: { email: 'a@b.c' } } },
+    { op: 'query', ns: 'shop.small', planSummary: 'COLLSCAN', docsExamined: 10, command: { filter: { a: 1 } } },
   ], 1000);
   assert.deepEqual(shapes.map((s) => [s.ns, s.op, s.keys.join(','), s.count, s.maxDocs, s.maxMs]), [
-    ['mlitech.users', 'query', 'password,phone', 2, 70000, 300],
-    ['mlitech.promotions', 'command', 'code', 1, 5000, 30],
-    ['mlitech.promotions', 'update', 'status', 1, 2000, 9],
+    ['shop.users', 'query', 'password,phone', 2, 70000, 300],
+    ['shop.promotions', 'command', 'code', 1, 5000, 30],
+    ['shop.promotions', 'update', 'status', 1, 2000, 9],
   ]);
   assert.doesNotMatch(JSON.stringify(shapes), /hunter2|9230|SECRET50|other/, 'filter values never leave the profiler entry');
 
@@ -254,7 +254,7 @@ test('Collection names, coverage rules and settings validation', () => {
 });
 
 test('Partial indexes with operators MongoDB refuses are reported as never built, and serve no query', async () => {
-  // Found on MLITech: { $exists: true, $ne: null } made the unique email and phone indexes fail to build.
+  // Found on a real project: { $exists: true, $ne: null } made the unique email and phone indexes fail to build.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veriq-partial-'));
   try {
     const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };

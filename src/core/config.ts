@@ -11,10 +11,10 @@ export interface AccountConfig {
   /** Email or phone used on POST /auth/login */
   identifier?: string;
   password?: string;
-  /** Role the account has in the backend (USER, MERCHANT, ADMIN, ...) */
+  /** Role the account has in the backend (USER, ADMIN, ...) */
   role: string;
-  /** "device" field the login endpoint expects: merchant | admin | user */
-  device: string;
+  /** Extra "device" (or client-type) value some login endpoints expect; sent only when set */
+  device?: string;
 }
 
 export interface WebAppConfig {
@@ -118,7 +118,7 @@ export interface QaConfig {
     tokenPath: string;
     /**
      * JSON body sent to the login endpoint. Placeholders {{identifier}}, {{password}}
-     * and {{device}} are replaced per account. Default: { identifier, password, device }.
+     * and {{device}} are replaced per account. Default: { identifier, password }, plus device when the account has one.
      */
     bodyTemplate?: Record<string, string>;
   };
@@ -319,6 +319,10 @@ async function autoBackend(config: QaConfig, user: UserConfig) {
   config.publicRoutes = [...new Set([...config.publicRoutes, ...setup.publicRoutes])];
   if (config.backend.appFile && !config.globalPaths.includes(config.backend.appFile)) config.globalPaths = [...config.globalPaths, config.backend.appFile];
 }
+
+/** The login body when the config sets no bodyTemplate: device only for accounts that have one */
+export const defaultLoginTemplate = (device?: string): Record<string, string> =>
+  ({ identifier: "{{identifier}}", password: "{{password}}", ...(device ? { device: "{{device}}" } : {}) });
 
 export async function loadConfig(
   configPath: string,

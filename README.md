@@ -24,8 +24,7 @@ Some checks wrap external report formats; registration alone is not test coverag
 > credentials vault, runs, issues). See [apps/api/README.md](apps/api/README.md).
 > The engine below uploads runs to it with `--upload`.
 
-A plugin-first QA agent for any web API and its dashboards (first used on a loyalty-platform
-backend; that setup is kept as an example in `integrations/mlitech/`). It finds routes
+A plugin-first QA agent for any web API and its dashboards. It finds routes
 in Express source or imports OpenAPI/Postman definitions, selects checks, runs them
 against the configured API and web apps, triages
 the results and posts one report with a pass/fail gate.
@@ -49,7 +48,7 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 | `health-cors` | live | Health check, security headers, CORS rejects unknown origins and allows the dashboards; look-alike origins (`startsWith`/`endsWith`/`includes` checks), the `http://` version of an HTTPS dashboard and the `null` origin must be rejected too |
 | `api-auth` | live | Every protected route returns 401 without a token or with a bad token, and 403 for a disallowed role. Confirms unprotected routes live |
 | `api-smoke` | live | Every parameter-free GET with the right role: no 5xx, not slow |
-| `tenant-isolation` | live | Merchant B cannot read (or, on the CI database, edit) merchant A's records |
+| `tenant-isolation` | live | User B cannot read (or, on the CI database, edit) user A's records |
 | `api-fuzz` | live | Schemathesis property-based fuzzing from an OpenAPI spec generated from the routes + zod schemas |
 | `socket-fanout` | live | Socket.IO: connections without a token or with a tampered token are refused; a logged-in user connects on every instance; an event reaches the user's sockets on every instance (shared adapter, e.g. Redis); another tenant's socket doesn't receive it (`io.emit` to everyone); the per-user connection cap holds |
 | `load-smoke` | live | A short burst of concurrent GETs (capped at `load.maxRps`, built in, no k6 needed): error rate, p95 latency, response times that grow under load; 429s from the rate limiter are reported separately |
@@ -57,7 +56,7 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 | `web-crawl` | dashboard | Logs in to the admin and business dashboards and visits every reachable page: uncaught JS errors, console errors, failed API calls (5xx, 401 after login, CORS blocks), broken assets, blank pages, pages that bounce back to login, slow pages |
 | `web-a11y` | dashboard | axe-core WCAG 2 A/AA on every crawled page, grouped per rule |
 | `lighthouse` | dashboard | Lighthouse (desktop) on key dashboard pages after logging in: performance score, LCP, TBT, layout shift, best practices, with the biggest savings and an HTML report per page |
-| `flows` | dashboard | Scripted business flows (create a promotion, redeem a reward) from `qa-flows/*.ts`, logged in, in a real browser: the step that failed, a screenshot, server and console errors during the flow; flows that change data run only with `allowMutations` |
+| `flows` | dashboard | Scripted business flows (create an order, invite a teammate) from `qa-flows/*.ts`, logged in, in a real browser: the step that failed, a screenshot, server and console errors during the flow; flows that change data run only with `allowMutations` |
 | `mobile` | mobile | Maestro flows (`qa-mobile/*.yaml`) on a device or emulator for the Flutter apps: each failed flow with Maestro's message and screenshot; account logins reach the flows as variables. Skipped when Maestro or a device isn't available |
 | `web-visual` | dashboard | Screenshot of every page compared with an approved baseline (pixel diff image in the report) |
 
@@ -100,8 +99,8 @@ open qa-out/report.html
 `init` never overwrites a file. Without Express source it writes an OpenAPI-based starter
 (`--openapi openapi.json`). Routes that are public by nature (login, health, webhooks) are
 accepted; every other route without auth is listed as a commented suggestion, so it stays
-reported until someone decides. A complete worked example for a real backend, with business
-scenarios, data checks and CI, is in [`integrations/mlitech/`](integrations/mlitech/README.md).
+reported until someone decides. A starter for business scenarios is in
+[`examples/api-scenarios.yaml`](examples/api-scenarios.yaml).
 
 Useful flags:
 
@@ -120,24 +119,38 @@ The target is health-checked only when a selected check that will run talks to i
 static-only run (for example `--only secrets,code-quality`) is not failed by an unreachable
 API. Likewise, route discovery problems stop a run only when a selected check reads routes.
 
-Login body: by default the agent posts `{ identifier, password, device }` to `login.path`.
+Login body: by default the agent posts `{ identifier, password }` to `login.path` (plus
+`device` for accounts that set one).
 For other APIs set `login.bodyTemplate`, e.g. `{ email: "{{identifier}}", password: "{{password}}" }`.
 Routes with ids: set `target.pathParams` (e.g. `{ orgId: "…" }`) so live checks and the smoke test
 use real ids instead of a non-existent one.
 
-## GitHub Action (any repository)
+## GitHub Action
 
-This repository is also a GitHub Action. In any backend repo:
+This repository is also a GitHub Action (`action.yml`). With the platform, nobody names it:
+each VeriQ server serves the action to its customers' CI (`GET /api/v1/runner/action.tgz`,
+unlocked by the project's API key), and the generated workflow downloads it:
 
 ```yaml
 - uses: actions/checkout@v4
   with: { fetch-depth: 0 }
-- uses: your-org/qa-agent@v1
+- name: Get VeriQ
+  shell: bash
+  env:
+    QA_PLATFORM_API_KEY: ${{ secrets.QA_PLATFORM_API_KEY }}
+  run: |
+    curl -fsSL --retry 3 -H "Authorization: Bearer $QA_PLATFORM_API_KEY" "$QA_PLATFORM_URL/api/v1/runner/action.tgz" -o "$RUNNER_TEMP/veriq.tgz"
+    mkdir -p .veriq-action && tar -xzf "$RUNNER_TEMP/veriq.tgz" -C .veriq-action
+- uses: ./.veriq-action
   with:
     suite: pr
-    platform-url: https://qa.example.com
+    platform-url: ${{ env.QA_PLATFORM_URL }}
     platform-api-key: ${{ secrets.QA_PLATFORM_API_KEY }}
 ```
+
+The action always matches the server's version, and the source repository can stay private.
+`npm run build:action` writes the bundle (`dist/veriq-action.tgz`); the API's Docker image
+includes it.
 
 On a pull request it tests only the routes the PR touches, posts one PR comment that
 updates on every push, puts annotations on the changed lines, sets a **QA gate** commit
@@ -151,8 +164,8 @@ All inputs and outputs are in `action.yml`; a complete workflow is in
 `workflows/qa-platform.example.yml`, and the dashboard's **CI setup** tab generates it with
 your project's IDs plus a starter `qa.config.ts` (a plain object, no imports needed), or opens
 it as a pull request with **Connect GitHub repo**.
-For a private action repository, allow access under its Settings → Actions → General →
-Access. `npm run test:action` tests the action end to end against fake GitHub and platform APIs.
+`npm run test:action` builds the bundle, installs it the way the action does and tests it end
+to end against fake GitHub and platform APIs.
 
 ## Hosted runs and schedules
 
@@ -194,16 +207,14 @@ for setup, backups and upgrades.
 
 ## Setting it up in CI
 
-- **Any project:** `qa init --ci` writes `.github/workflows/veriq.yml`, which runs the `pr`
-  suite (source checks) on every pull request through this repository's GitHub Action.
+- **Without the platform:** `qa init --ci --action <owner/repo@ref>` writes
+  `.github/workflows/veriq.yml`, which runs the `pr` suite (source checks) on every pull
+  request through your copy of this repository's GitHub Action.
   Live suites after a deploy are added the same way with `suite: staging` and the
   `base-url` input, with the QA accounts as repository secrets.
-- **With the platform:** the dashboard's **CI setup** tab generates the workflow, and
+- **With the platform:** the dashboard's **CI setup** tab generates the workflow (or opens
+  it as a pull request with **Connect GitHub repo**); the action comes from the server and
   test-account passwords stay in the platform's vault.
-- **Worked example:** [`integrations/mlitech/`](integrations/mlitech/README.md) has the full
-  setup for one real backend: a pull-request job on a throwaway MongoDB with seeded QA
-  accounts (`seed-ci.ts`), checks after each staging deploy, a nightly run, business
-  scenarios and data checks, with and without the platform.
 - This repository's own workflow (`.github/workflows/selftest.yml`) tests VeriQ itself on
   `test/fixture-api`, a fake backend with planted bugs. Its report is titled "VeriQ self-test:
   planted bugs (the gate must fail)": a failed gate there means every planted bug was found,
@@ -214,7 +225,7 @@ for setup, backups and upgrades.
 The three `web-*` plugins share **one** browser crawl per dashboard per run:
 
 1. Open `<url><loginPath>` and log in through the real form with the configured
-   account (admin dashboard → `admin`, business dashboard → `merchantA`). Fields are
+   account (e.g. admin dashboard → `admin`, customer dashboard → `userA`). Fields are
    auto-detected; set `web.apps[].selectors` if the form is unusual.
 2. Visit the seed routes, every same-origin link found on each page, and (if
    `QA_ADMIN_WEB_DIR` / `QA_BUSINESS_WEB_DIR` point to a checkout of the dashboard
@@ -223,7 +234,7 @@ The three `web-*` plugins share **one** browser crawl per dashboard per run:
 
 The crawl is **read-only**: it follows links, never clicks buttons or submits forms
 after login, and skips logout/delete paths (`excludePaths`). It caps at `maxPages`
-per dashboard and groups `/promotions/<id>` pages as `/promotions/:id`.
+per dashboard and groups `/orders/<id>` pages as `/orders/:id`.
 
 Web plugins always run after the API plugins, because a dashboard login starts a
 new session and invalidates that account's API token.
@@ -269,14 +280,14 @@ Fix the critical findings before you baseline. Don't baseline them.
   Anything else without `auth()` is reported.
 - `privilegedPrefixes`: route prefixes that must declare roles in `auth(...)`.
 - `tenantIsolation.sharedResources`: detail routes that are intentionally readable
-  across merchants. Add one only after confirming it is meant to be shared.
+  across tenants. Add one only after confirming it is meant to be shared.
 - `tenantIsolation.pairs`: extra list → detail pairs the auto-matcher can't infer
   (it pairs `GET /x` with `GET /x/:id` automatically).
 - `globalPaths`: files whose change means "test every route".
 - `suites`: which plugins run in which trigger.
 - `gate.failOn`: lowest severity that fails the gate (default `high`).
 - `backend: false`: a project without backend source (only dashboards or mobile apps); the source checks are skipped.
-- `socket`, `load`, `zap`, `lighthouse`, `flows`, `mobile`: settings of those plugins (see the comments in `src/core/config.ts` and `integrations/mlitech/qa.config.ts`).
+- `socket`, `load`, `zap`, `lighthouse`, `flows`, `mobile`: settings of those plugins (see the comments in `src/core/config.ts`).
 
 ## Safety rules built in
 
@@ -289,8 +300,7 @@ Fix the critical findings before you baseline. Don't baseline them.
 - Requests are throttled under the backend limiter (120/min/IP); 429s are retried
   after `Retry-After`.
 - The fuzzer skips `/auth/`, logout, delete, webhooks and payment callbacks.
-- The MLITech example's `integrations/mlitech/seed-ci.ts` refuses to run against any non-local MongoDB host.
-- Tokens are redacted in every report (`Bearer $QA_TOKEN_MERCHANTB`).
+- Tokens are redacted in every report (`Bearer $QA_TOKEN_USERB`).
 - Response evidence never prints binary bodies or file downloads: an Excel, PDF or
   ZIP export is shown as `[Binary response not shown: Excel workbook (.xlsx), 18.3 KB…]`
   and a download as `[File download not shown: <name>, <size>…]`. Text evidence is capped

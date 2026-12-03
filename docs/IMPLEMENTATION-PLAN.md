@@ -55,7 +55,7 @@ publishing, payments and deployment remain outside this local implementation run
 
 Every added check must have positive and negative or prerequisite/safety coverage.
 Existing checks must still detect their planted defects. Record exact commands and
-environment/tool limitations in VALIDATION.md. Real MLITech results are validated
+environment/tool limitations in VALIDATION.md. Real pilot-project results are validated
 with the user after local implementation.
 
 ## Current delivery record

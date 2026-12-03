@@ -151,14 +151,14 @@ test("clients: create, rename, delete", async () => {
 test("projects: create one for a client and land on its environments", async () => {
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByRole("button", { name: "New project" }).click();
-  await dialog(page).getByLabel("Project name").fill("Loyalty API");
+  await dialog(page).getByLabel("Project name").fill("Storefront API");
   await dialog(page).getByLabel("Client").selectOption({ label: "Northwind" });
-  await dialog(page).getByLabel("Repository URL").fill("https://github.com/acme/loyalty-api");
+  await dialog(page).getByLabel("Repository URL").fill("https://github.com/acme/storefront-api");
   await dialog(page).getByRole("button", { name: "Create project" }).click();
-  await toast(page, 'Project "Loyalty API" created');
+  await toast(page, 'Project "Storefront API" created');
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/environments$/);
   projectId = page.url().match(/projects\/([0-9a-f-]{36})/)![1];
-  await expect(page.getByRole("heading", { level: 1, name: "Loyalty API" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Storefront API" })).toBeVisible();
   await expect(page.locator(".crumbs")).toContainText("Northwind");
 
   // A second project, used later for deletion and client scoping
@@ -176,14 +176,14 @@ test("projects: create one for a client and land on its environments", async () 
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
 
   await page.goto(`/o/${orgId}/projects`);
-  await expect(page.getByRole("link", { name: /Loyalty API/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Storefront API/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Internal Tools/ })).toBeVisible();
 });
 
 test("projects: the list filter narrows results", async () => {
   const filter = page.getByPlaceholder(/filter/i);
-  await filter.fill("loyal");
-  await expect(page.getByRole("link", { name: /Loyalty API/ })).toBeVisible();
+  await filter.fill("storef");
+  await expect(page.getByRole("link", { name: /Storefront API/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Internal Tools/ })).toHaveCount(0);
   await filter.fill("");
 });
@@ -420,18 +420,18 @@ test("issues: assign, accept with a reason and date, reopen, ignore", async () =
 test("overview shows project health", async () => {
   await page.getByRole("link", { name: "Overview" }).click();
   await expect(page.getByTestId("health-row")).toHaveCount(2);
-  await expect(page.getByTestId("health-row").filter({ hasText: "Loyalty API" })).toBeVisible();
+  await expect(page.getByTestId("health-row").filter({ hasText: "Storefront API" })).toBeVisible();
   await expect(page.getByTestId("overview-summary")).toBeVisible();
 });
 
 test("project settings: rename and change stack", async () => {
   await page.goto(`/o/${orgId}/projects/${projectId}/settings`);
   await expect(page.getByRole("button", { name: "Save project" })).toBeDisabled();
-  await page.getByLabel("Project name").fill("Loyalty Backend");
+  await page.getByLabel("Project name").fill("Storefront Backend");
   await page.getByLabel("Stack").selectOption("nestjs");
   await page.getByRole("button", { name: "Save project" }).click();
   await toast(page, "Project saved");
-  await expect(page.getByRole("heading", { level: 1, name: "Loyalty Backend" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Storefront Backend" })).toBeVisible();
 });
 
 // ── Members, invites, client scoping, roles ──────────────────────────────────
@@ -494,10 +494,10 @@ test("invite: the wrong account can't accept; the invitee signs up and joins", a
 
   // Only Northwind's project is visible; the other project 404s
   await u.p.getByRole("link", { name: "Projects" }).click();
-  await expect(u.p.getByRole("link", { name: /Loyalty Backend/ })).toBeVisible();
+  await expect(u.p.getByRole("link", { name: /Storefront Backend/ })).toBeVisible();
   await expect(u.p.getByRole("link", { name: /Internal Tools/ })).toHaveCount(0);
   // Developer can triage and manage keys, but not delete the project or see the audit log
-  await u.p.getByRole("link", { name: /Loyalty Backend/ }).click();
+  await u.p.getByRole("link", { name: /Storefront Backend/ }).click();
   await expect(u.p.getByRole("link", { name: "API keys" })).toBeVisible();
   await u.p.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Settings" }).click();
   await expect(u.p.getByRole("button", { name: "Delete project" })).toHaveCount(0);

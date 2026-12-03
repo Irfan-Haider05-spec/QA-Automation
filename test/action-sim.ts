@@ -1,8 +1,9 @@
 /**
- * Tests the GitHub Action (action.yml + action/run.sh) outside GitHub:
- * builds a throwaway "customer repository" (git, a PR branch, a plain-object
- * qa.config.ts), fakes the GitHub REST API and the QA platform, and runs the
- * action's "Run QA agent" step with exactly the environment GitHub would give it.
+ * Tests the GitHub Action (action.yml + action/run.sh) outside GitHub, as CI gets it:
+ * builds the bundle the VeriQ server serves (scripts/build-action-bundle.mjs), unpacks
+ * and installs it like the action's own steps do, builds a throwaway "customer repository"
+ * (git, a PR branch, a plain-object qa.config.ts), fakes the GitHub REST API and the QA
+ * platform, and runs the bundle's "Run QA agent" step with the environment GitHub gives it.
  *
  *   npm run test:action
  */
@@ -11,7 +12,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { parse } from "yaml";
 
@@ -98,6 +99,16 @@ const platform = await fakeServer((r, res) => {
   json(res, 404, { error: { message: "no route" } });
 });
 
+// ── the action, as the server delivers it ────────────────────────────────────
+const build = spawnSync(process.execPath, [path.join(root, "scripts/build-action-bundle.mjs")], { encoding: "utf8" });
+check(build.status === 0, `the action bundle builds ${build.status ? build.stderr.trim() : ""}`);
+const actionDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-action-bundle-"));
+spawnSync("tar", ["-xzf", path.join(root, "dist/veriq-action.tgz"), "-C", actionDir]);
+// The action's "Install QA agent" step, verbatim
+const installCmd = action.runs.steps.find((st: any) => st.name === "Install QA agent").run as string;
+const install = spawnSync("bash", ["-c", installCmd], { cwd: actionDir, encoding: "utf8" });
+check(install.status === 0 && fs.existsSync(path.join(actionDir, "node_modules/tsx")), `the bundle installs with the action's own step ${install.status ? install.stderr.slice(-300) : ""}`);
+
 // ── the customer's repository ────────────────────────────────────────────────
 const ws = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-action-ws-"));
 const git = (...args: string[]) => spawnSync("git", ["-C", ws, ...args], { encoding: "utf8" });
@@ -144,13 +155,13 @@ async function runStep_(inputs: Record<string, string>, event: { name: string; p
     GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/shop", GITHUB_EVENT_NAME: event.name, GITHUB_EVENT_PATH: files.event,
     GITHUB_SHA: event.sha, GITHUB_REF_NAME: event.headRef ?? "main", GITHUB_HEAD_REF: event.headRef ?? "", GITHUB_BASE_REF: event.baseRef ?? "",
     GITHUB_RUN_ID: "987", GITHUB_SERVER_URL: "https://github.com", GITHUB_API_URL: github.url,
-    GITHUB_WORKSPACE: ws, GITHUB_OUTPUT: files.out, GITHUB_STEP_SUMMARY: files.summary, GITHUB_ACTION_PATH: root,
+    GITHUB_WORKSPACE: ws, GITHUB_OUTPUT: files.out, GITHUB_STEP_SUMMARY: files.summary, GITHUB_ACTION_PATH: actionDir,
     ...stepEnv(inputs, ws),
   };
   // Use the host's native Git Bash on Windows; WSL bash cannot open Windows
   // checkout paths or execute the host Node installation. Assertions stay shared.
   const bash = process.env.QA_BASH_PATH ?? (process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "bash");
-  const child = spawn(bash, [path.join(root, "action/run.sh").replace(/\\/g, "/")], { cwd: root, env });
+  const child = spawn(bash, [path.join(actionDir, "action/run.sh").replace(/\\/g, "/")], { cwd: actionDir, env });
   let stdout = "";
   child.stdout.on("data", (d) => (stdout += d));
   child.stderr.on("data", (d) => (stdout += d));
@@ -242,11 +253,18 @@ try {
   const found = Number((gen.stdout + gen.stderr).match(/(\d+) routes discovered/)?.[1] ?? 0);
   check(gen.status === 1 && found >= 19, `generated qa.config.ts loads and finds the routes (exit ${gen.status}, ${found} routes)`);
   for (const [name, opts] of [["full", { environmentId: ENV_ID, stagingBranch: "release/staging", platformAccounts: true }], ["pr-only", { environmentId: null, stagingBranch: "staging", platformAccounts: false }]] as const) {
-    const y = ci.workflowYaml({ platformUrl: "https://qa.example.com", actionRef: "acme/qa-agent@v1", ...opts });
+    const y = ci.workflowYaml({ platformUrl: "https://qa.example.com", ...opts });
     const doc = parse(y);
     check(doc.jobs.pr && (name === "full" ? doc.jobs.staging && doc.on.push.branches[0] === "release/staging" : !doc.jobs.staging), `generated workflow (${name}) has the right jobs`);
-    const withs = Object.values<any>(doc.jobs).flatMap((j) => j.steps.filter((st: any) => st.uses === "acme/qa-agent@v1").map((st: any) => st.with));
+    const withs = Object.values<any>(doc.jobs).flatMap((j) => j.steps.filter((st: any) => st.uses === "./.veriq-action").map((st: any) => st.with));
     check(withs.length && withs.every((w) => Object.keys(w).every((k) => declared.has(k))), `generated workflow (${name}) only uses inputs the action declares`);
+    // Every job downloads the action from the server into .veriq before using it, and names no action repository
+    const jobsOk = Object.values<any>(doc.jobs).every((j) => {
+      const get = j.steps.findIndex((st: any) => st.name === "Get VeriQ"), use = j.steps.findIndex((st: any) => st.uses === "./.veriq-action");
+      return get >= 0 && use > get && /\$QA_PLATFORM_URL\/api\/v1\/runner\/action\.tgz/.test(j.steps[get].run) && j.steps[get].env.QA_PLATFORM_API_KEY === "${{ secrets.QA_PLATFORM_API_KEY }}";
+    });
+    const repos = Object.values<any>(doc.jobs).flatMap((j) => j.steps.map((st: any) => st.uses).filter((u: string) => u && !u.startsWith("./") && !/^actions\/(checkout|setup-node)@/.test(u)));
+    check(jobsOk && repos.length === 0, `generated workflow (${name}) gets the action from the server (${repos.join(", ") || "no repository named"})`);
     const actionlint = process.env.ACTIONLINT;
     if (actionlint && fs.existsSync(actionlint)) {
       const f = path.join(genDir, ".github/workflows", `qa-${name}.yml`);
@@ -256,32 +274,12 @@ try {
     }
   }
 
-  // ── The MLITech integration kit (integrations/mlitech) ──
-  const kit = path.join(root, "integrations/mlitech");
-  const kitDoc = parse(fs.readFileSync(path.join(kit, "qa.yml"), "utf8"));
-  const kitWiths = Object.values<any>(kitDoc.jobs).flatMap((j) => j.steps.filter((st: any) => st.uses === "./.qa-agent").map((st: any) => st.with));
-  check(kitWiths.length === 2 && kitWiths.every((w) => Object.keys(w).every((k) => declared.has(k))), "MLITech workflow uses the action in both jobs, only with declared inputs");
-  check(kitDoc.jobs.pr.env.QA_ALLOW_MUTATIONS === "true" && !kitDoc.jobs.staging.env?.QA_ALLOW_MUTATIONS, "MLITech workflow allows write requests only on the throwaway PR backend");
-  check(kitWiths[1]["platform-accounts"] === "true" && !JSON.stringify(kitDoc.jobs.staging).includes("_PASS"), "MLITech staging takes passwords from the platform, none from GitHub");
-  const kitCfg = (await import(pathToFileURL(path.join(kit, "qa.config.ts")).href)).default;
-  check(kitCfg.backend.dir === "." && kitCfg.allowMutations === false && ["merchantA", "merchantB", "customer", "admin"].every((a) => a in kitCfg.accounts), "MLITech qa.config.ts: repo-root backend, read-only by default, the four account names");
-  const actionlintKit = process.env.ACTIONLINT;
-  if (actionlintKit && fs.existsSync(actionlintKit)) {
-    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "qa-kit-"));
-    fs.mkdirSync(path.join(repo, ".github/workflows"), { recursive: true });
-    fs.mkdirSync(path.join(repo, ".qa-agent"));
-    fs.copyFileSync(path.join(kit, "qa.yml"), path.join(repo, ".github/workflows/qa.yml"));
-    fs.copyFileSync(path.join(root, "action.yml"), path.join(repo, ".qa-agent/action.yml"));
-    spawnSync("git", ["init", "-q"], { cwd: repo });
-    const lint = spawnSync(actionlintKit, [], { cwd: repo, encoding: "utf8" });
-    check(lint.status === 0, `MLITech workflow passes actionlint (with the action's inputs) ${lint.stdout.trim()}`);
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
 } finally {
   fixture.kill();
   github.close();
   platform.close();
   fs.rmSync(ws, { recursive: true, force: true });
+  fs.rmSync(actionDir, { recursive: true, force: true });
 }
 
 console.log(failed ? `\n${failed} action check(s) failed` : "\nAll action checks passed");

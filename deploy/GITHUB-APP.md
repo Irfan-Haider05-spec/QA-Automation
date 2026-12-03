@@ -9,8 +9,8 @@ and files the repository already has are never overwritten.
 
 Without the App, everything else works as before: the CI setup tab shows the files to copy.
 
-The examples use the split setup (dashboard `https://veriq.tmh-digital.com`, API
-`https://api.veriq.tmh-digital.com`). On a one-server install both are your `DOMAIN`.
+The examples use the split setup (dashboard `https://qa.example.com`, API
+`https://api.qa.example.com`). On a one-server install both are your `DOMAIN`.
 
 ## 1. Register the App
 
@@ -19,16 +19,16 @@ GitHub → your organization (or your account) → **Settings → Developer sett
 
 | Field | Value |
 |---|---|
-| GitHub App name | e.g. `VeriQ TMH Digital` (its URL name becomes the slug) |
-| Homepage URL | `https://veriq.tmh-digital.com` |
-| Redirect URI (older screens: Callback URL), under "Identifying and authorizing users" → **Add redirect URI** | `https://veriq.tmh-digital.com/github/callback` (the dashboard); leave "Allow wildcard matching" off |
+| GitHub App name | e.g. `VeriQ Acme` (its URL name becomes the slug) |
+| Homepage URL | `https://qa.example.com` |
+| Redirect URI (older screens: Callback URL), under "Identifying and authorizing users" → **Add redirect URI** | `https://qa.example.com/github/callback` (the dashboard); leave "Allow wildcard matching" off |
 | Expire user authorization tokens | leave on |
 | Request user authorization (OAuth) during installation | **on** (required: this is how VeriQ proves who installed it) |
 | Enable Device Flow | off |
 | Redirect on update | **on** |
 | Setup URL | leave empty |
 | Webhook → Active | on |
-| Webhook URL | `https://api.veriq.tmh-digital.com/api/v1/github/webhook` (the API) |
+| Webhook URL | `https://api.qa.example.com/api/v1/github/webhook` (the API) |
 | Webhook secret | output of `openssl rand -hex 32` |
 | Where can this GitHub App be installed? | **Any account** if clients install it on their own repositories; otherwise only on this account |
 
@@ -63,18 +63,19 @@ Keep the `.pem`, the client secret and the webhook secret out of git and chat.
 
 ```bash
 # Connect GitHub repo: all five GITHUB_APP_* or none
-GITHUB_APP_ID=
-GITHUB_APP_SLUG=
-GITHUB_APP_CLIENT_ID=
-GITHUB_APP_CLIENT_SECRET=""
-GITHUB_APP_PRIVATE_KEY_BASE64=""
-GITHUB_WEBHOOK_SECRET=""          # the same value as in the App's webhook settings
-# The VeriQ action the setup pull request uses (prefills the form); a tag is better than a branch
-GITHUB_ACTION_REF=""
+GITHUB_APP_ID=123456
+GITHUB_APP_SLUG=veriq-acme
+GITHUB_APP_CLIENT_ID=Iv23...
+GITHUB_APP_CLIENT_SECRET=...
+GITHUB_APP_PRIVATE_KEY_BASE64=LS0tLS1CRUdJTi...
+GITHUB_WEBHOOK_SECRET=...            # the same value as in the App's webhook settings
 ```
 
-`PUBLIC_API_URL` (what the generated workflow calls) is set by the compose file from
-`API_DOMAIN` (or `DOMAIN` on one server), so there is nothing to add for it.
+Nothing else: `PUBLIC_API_URL` (what the generated workflow calls) is set by the compose file
+from `API_DOMAIN` (or `DOMAIN` on one server), and the workflow downloads the VeriQ action from
+this server (`/api/v1/runner/action.tgz`, unlocked by the project's API key), so no action
+repository is named or configured. An old `GITHUB_ACTION_REF` line can be deleted; it is no
+longer read.
 
 Then recreate the API so it reads them:
 
@@ -92,7 +93,7 @@ GitHub Enterprise Server: also set `GITHUB_API_URL=https://<host>/api/v3` and
 
 1. Log in as an owner or admin, open a project → **CI setup**. A **Connect GitHub repo**
    panel appears (it stays hidden while the App isn't configured).
-2. Set **GitHub Action** if it isn't prefilled, and optionally the staging environment.
+2. Optionally pick the staging environment.
 3. **Install VeriQ on GitHub** → choose the account and repositories on GitHub → you return to
    the CI setup tab. Already installed? **Link an existing installation**.
 4. Pick the repository → **Open setup pull request** → the link to the pull request appears.

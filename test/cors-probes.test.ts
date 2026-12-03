@@ -1,7 +1,7 @@
 /**
  * CORS origin-check bypass probes in health-cors, against real HTTP servers whose origin
- * checks are written the way real backends get them wrong (including the MLITech pattern
- * found during real-project acceptance) and the way they get them right.
+ * checks are written the way real backends get them wrong (including a pattern found during
+ * real-project acceptance) and the way they get them right.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,14 +80,14 @@ test('An exact allow-list passes: no bypass is reported and the allowed origin w
   assert.deepEqual(titles(findings), []);
 });
 
-test('MLITech pattern: any *.vercel.app containing the project name is trusted with credentials', async () => {
-  const allowed = ['https://rewaldo-admin.vercel.app'];
-  // Copied from the real backend's CORS callback (src/app.ts).
-  const accepts = (o: string) => allowed.includes(o) || (o.endsWith('.vercel.app') && (o.includes('rewaldo-admin') || o.includes('rewaldo-business')));
+test('Preview-deploy pattern: any *.vercel.app containing the project name is trusted with credentials', async () => {
+  const allowed = ['https://acme-admin.vercel.app'];
+  // The shape of a real backend's CORS callback (src/app.ts), names changed.
+  const accepts = (o: string) => allowed.includes(o) || (o.endsWith('.vercel.app') && (o.includes('acme-admin') || o.includes('acme-business')));
   const findings = await run(accepts, allowed);
   assert.deepEqual(titles(findings), [
-    'high CORS origin check can be bypassed @ CORS https://qa-evilrewaldo-admin.vercel.app',
-    'low CORS trusts the plain-HTTP version of an allowed origin @ CORS http://rewaldo-admin.vercel.app',
+    'high CORS origin check can be bypassed @ CORS https://qa-evilacme-admin.vercel.app',
+    'low CORS trusts the plain-HTTP version of an allowed origin @ CORS http://acme-admin.vercel.app',
   ]);
   assert.match(findings.find((f) => f.severity === 'high')!.detail!, /with Access-Control-Allow-Credentials: true/);
 });

@@ -209,7 +209,7 @@ test('MongoDB helpers: forbidden stages, Extended JSON, plain values, connection
   assert.ok(filter.at.$gte instanceof Date);
   assert.deepEqual(toPlain({ _id: new BSON.ObjectId('5f0000000000000000000a01'), price: BSON.Decimal128.fromString('9.99'), n: BSON.Long.fromNumber(42), at: new Date('2026-01-02T03:04:05Z'), file: new BSON.Binary(Buffer.from('abc')), nested: [{ big: 12345678901234567890n }] }),
     { _id: '5f0000000000000000000a01', price: '9.99', n: 42, at: '2026-01-02T03:04:05.000Z', file: '[binary 3 bytes]', nested: [{ big: '12345678901234567890' }] });
-  process.env.QA_DB_URL_TEST = 'mongodb://qa_reader:S3cretPassw0rd@127.0.0.1:1/mlitech';
+  process.env.QA_DB_URL_TEST = 'mongodb://qa_reader:S3cretPassw0rd@127.0.0.1:1/shop';
   try { await assert.rejects(openDb({ type: 'mongodb', urlEnv: 'QA_DB_URL_TEST' }, 1000), (e: Error) => /Cannot connect to MongoDB/.test(e.message) && !/S3cretPassw0rd/.test(e.message)); }
   finally { delete process.env.QA_DB_URL_TEST; }
   assert.equal(scrubDbError('failed postgres://u:p@h/db and mysql://a:b@c'), 'failed postgres://[redacted] and mysql://[redacted]');

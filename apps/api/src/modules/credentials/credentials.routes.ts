@@ -1,5 +1,5 @@
 /**
- * Test-account credentials for an environment (e.g. merchantA, merchantB, admin).
+ * Test-account credentials for an environment (e.g. userA, userB, admin).
  * Secrets are write-only: stored envelope-encrypted, never returned by any
  * endpoint, never written to the audit log. Phase B gives runners a one-run
  * decrypted copy.

@@ -40,7 +40,7 @@ test("without a GitHub App on the server, the CI tab shows only the copy-paste s
   await page.goto(`/o/${owner.orgId}/projects/${projectId}/ci`);
   await expect(page.getByRole("heading", { name: "Set it up", exact: true })).toBeVisible();
   await expect(page.getByTestId("connect-github")).toHaveCount(0);
-  await expect(page.getByLabel("GitHub Action", { exact: true })).toHaveValue("your-org/qa-agent@v1");
+  await expect(page.getByLabel("GitHub Action", { exact: true })).toHaveCount(0);
   await expect(page.getByTestId("file-qa.config.ts")).toContainText("auto: true");
   await page.goto(`/o/${owner.orgId}/guide`);
   await expect(page.getByRole("heading", { name: "Integration guide" })).toBeVisible();
@@ -55,7 +55,7 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   let connectBody: any, completeBody: any;
 
   let removedBody: string | null = null;
-  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", actionRef: "acme/qa-agent@v1", githubUrl: "https://github.com", installations: linked }));
+  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", githubUrl: "https://github.com", installations: linked }));
   await page.route("**/api/v1/orgs/*/github/installations/77", async (r) => {
     expect(r.request().method()).toBe("DELETE");
     removedBody = r.request().url();
@@ -90,8 +90,9 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   await expect(panel.getByRole("heading", { name: "Connect GitHub repo" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Or set it up by hand" })).toBeVisible();
   // The operator's action is prefilled, so the developer has nothing to type
-  await expect(page.getByLabel("GitHub Action", { exact: true })).toHaveValue("acme/qa-agent@v1");
-  await expect(page.getByTestId("file-.github/workflows/qa.yml")).toContainText("uses: acme/qa-agent@v1");
+  // Nothing to fill in before connecting: the workflow gets the action from this server
+  await expect(page.getByLabel("GitHub Action", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("file-.github/workflows/qa.yml")).toContainText("uses: ./.veriq-action");
   await expect(panel).toContainText("QA_STAGING_URL");
 
   // GitHub round trip: install → callback → back on this tab
@@ -107,7 +108,7 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   await repoSelect.selectOption("acme/orders-api");
   await panel.getByRole("button", { name: "Open setup pull request" }).click();
   await toast(page, "Setup pull request opened");
-  expect(connectBody).toEqual({ installationId: 77, repo: "acme/orders-api", environmentId: envId, stagingBranch: "staging", actionRef: "acme/qa-agent@v1" });
+  expect(connectBody).toEqual({ installationId: 77, repo: "acme/orders-api", environmentId: envId, stagingBranch: "staging" });
   await expect(panel.getByRole("status")).toContainText("Secret and variable set on acme/orders-api");
   await expect(panel.getByRole("link", { name: "Review and merge the setup pull request" })).toHaveAttribute("href", "https://github.com/acme/orders-api/pull/12");
   await expect(panel).toContainText("Connected to acme/orders-api");

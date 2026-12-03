@@ -55,7 +55,7 @@ try {
   const t = s.tokens.accessToken as string;
   const o = s.org.id as string;
   const client = (await call("POST", `/orgs/${o}/clients`, { name: "Contoso" }, t)).client;
-  for (const [i, name] of ["Loyalty API", "Payments"].entries()) {
+  for (const [i, name] of ["Storefront API", "Payments"].entries()) {
     const p = (await call("POST", `/orgs/${o}/projects`, { name, clientId: i ? client.id : null }, t)).project;
     const e = (await call("POST", `/orgs/${o}/projects/${p.id}/environments`, { name: "staging", apiBaseUrl: "https://staging.dogfood.invalid" }, t)).environment;
     await call("POST", `/orgs/${o}/projects/${p.id}/environments/${e.id}/credentials`, { name: "merchantA", role: "MERCHANT", identifier: "a@shop.invalid", secret: "x" }, t);

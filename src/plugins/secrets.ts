@@ -35,7 +35,8 @@ function trackedFiles(dir: string): string[] {
     const out: string[] = [];
     const walk = (d: string) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        if (["node_modules", ".git", "dist"].includes(e.name)) continue;
+        // .veriq-action: the VeriQ action itself, unpacked into the workspace by the generated workflow
+        if (["node_modules", ".git", "dist", ".veriq-action"].includes(e.name)) continue;
         const p = path.join(d, e.name);
         e.isDirectory() ? walk(p) : out.push(path.relative(dir, p));
       }

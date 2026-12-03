@@ -1,5 +1,48 @@
 # VeriQ validation and fixes
 
+## The action comes from the server; an independent product — 3 December 2026
+
+**Why:** a new customer had to know where the VeriQ GitHub Action lives (`owner/repo@ref`,
+the "GitHub Action" field or the operator's `GITHUB_ACTION_REF`) before CI could work, and
+that repository had to be public. The repository also still carried one pilot project's
+files and names.
+
+**The action is served by the platform.** `npm run build:action` packs `action.yml`, its run
+script and the engine source into `dist/veriq-action.tgz` (deterministic; the API's Docker
+image builds it in its own stage). `GET /api/v1/runner/action.tgz` serves it to a project API
+key (401 without one or with a revoked key; ETag/304; 503 with the build command when the
+bundle is missing). Generated workflows download it into `.veriq-action` and run
+`uses: ./.veriq-action`: no repository is named, the source repository can be private, and
+CI always runs the version that matches its server. The "GitHub Action" field,
+`GITHUB_ACTION_REF` (config, compose files, guide) and the connect body's `actionRef` are
+gone. The engine skips `.veriq-action` where it walks folders (the `secrets` fallback without
+git, `flaky-tests` globs); `.veriq/` stays the flaky-tests history folder.
+
+**Independent of any one project.** The pilot project's kit (`integrations/`) is removed. The
+package is named `veriq`. README, the dashboard guide, `docs/PLUGINS.md`,
+`examples/api-scenarios.yaml`, the generated config, the test-account form, `.env.qa.example`
+and the deploy guides use neutral examples (`qa.example.com`, `your-org/veriq`, `userA`,
+orders); history entries in this file and CORE-COMPLETION.md say "pilot project". The two
+database passwords in `deploy/supabase-roles.sql` are placeholders now. The default login body
+is `{ identifier, password }` and adds `device` only for accounts that set one (backends with
+strict body validation no longer get an empty `device`); a set `bodyTemplate` is unchanged.
+
+**Runs:**
+
+| Suite | Result |
+|---|---|
+| Typecheck: engine, API, runner, dashboard | passed |
+| API on PGlite / on PostgreSQL 16 | 132 / 132 passed (new: `action-bundle.test.ts`; GitHub tests assert the download step and that no action repository is named) |
+| `test:action` | all passed; it now builds the bundle, unpacks it, installs it with the action's own "Install QA agent" step and runs every scenario from the bundle |
+| Docker stage simulation | the `action-bundle` stage's file set builds a byte-identical bundle |
+| `test:expanded` | 218 tests: 209 passed, 7 skipped (no database URLs, k6, MobSF), 2 failed: Firefox and WebKit are not installed here (unchanged); new `login-body.test.ts` and a `.veriq-action` skip test (mutation-checked) |
+| `selftest`, runner | all passed; 13/13 |
+| Dashboard e2e | 77 passed, 1 skipped (opt-in screenshots); the field is asserted absent and the workflow asserted to download the action |
+
+**Not established here:** a real GitHub Actions run of the generated workflow against a
+deployed VeriQ server (local actions by path and `RUNNER_TEMP` are standard GitHub features;
+the run itself needs the deployed API). The Docker image was not built (no daemon here).
+
 ## Simpler domain verification; clearer "Open setup pull request" hint — 3 December 2026
 
 **Why:** the Environments tab showed a DNS record first and "serve this text at …" second,
@@ -114,8 +157,8 @@ they were not changed in this step.
 ## Generic product and `qa init` — 23 November 2026
 
 **Why:** the root `qa.config.ts`, `seed/seed-ci.ts`, `workflows/backend-qa-agent.yml` and
-`known-issues.json` were MLITech's, so the repository looked like it was testing one project.
-They moved to `integrations/mlitech/` (`qa.local.config.ts`, `seed-ci.ts`,
+`known-issues.json` were the pilot project's, so the repository looked like it was testing one project.
+They moved to a project-specific kit, since removed from this repository (`qa.local.config.ts`, `seed-ci.ts`,
 `qa-without-platform.yml`, `known-issues.json`, `.env.qa.example`); paths inside them were
 adjusted to their new folder. The root `.env.qa.example` now lists generic names only.
 
@@ -131,7 +174,7 @@ now says so: "VeriQ self-test: planted bugs (the gate must fail)".
 | Fixture backend: generated config loaded and run | `POST /admin/create-admin` still reported critical, the open export reported |
 | Existing `.env.qa.example`, second `init`, CRLF `.gitignore` | file kept, config not overwritten (exit 2), one `.gitignore` addition in the file's own line endings |
 | No backend | OpenAPI starter; `--backend-dir` with `--openapi` exits 2; placeholder action gets a CHECK comment |
-| MLITech backend (`ac766c4`) | 202 routes, 9 roles, 13 routes public by nature; `create-admin` and exports left in the review list; generated config ran with 176 findings, 17 blocking |
+| pilot backend (`ac766c4`) | 202 routes, 9 roles, 13 routes public by nature; `create-admin` and exports left in the review list; generated config ran with 176 findings, 17 blocking |
 
 Mutation check: accepting every open route as public, removing `require()` resolution, and
 overwriting existing files each made the init tests fail (2, 2 and 1 failures); the code was
@@ -169,16 +212,16 @@ no `mongoose`), then the engine, API, runner and dashboard typechecks, the GitHu
 simulation and the self-test were run: all passed. With a real MariaDB server the MySQL test
 still passes (6 of 6); without one it is skipped as before.
 
-## Live MLITech acceptance, scenario lint, Newman reports and UAT evidence — 19 November 2026
+## Live pilot acceptance, scenario lint, Newman reports and UAT evidence — 19 November 2026
 
 ### How the live run was set up
 
-The MLITech backend (`tmhdigital/loyalty-backend-code`, commit `ac766c4`) was built with
+The pilot backend (a pilot repository, commit `ac766c4`) was built with
 `npm run build` and started twice (ports 5004 and 5005, one Redis), on MongoDB 8.3.7 started
 as a single-node replica set. MongoDB came from the conda-forge package (a package
-registry); Docker Hub is blocked here. VeriQ's CI seed (now `integrations/mlitech/seed-ci.ts`) created the QA accounts
+registry); Docker Hub is blocked here. VeriQ's CI seed (now (a project-specific kit, since removed from this repository)) created the QA accounts
 (now with an active customer subscription, which checkout requires), with the environment
-values from `integrations/mlitech/qa.yml`. All data was local and thrown away; nothing was
+values from (a project-specific kit, since removed from this repository). All data was local and thrown away; nothing was
 sent outside the sandbox. This session's work before a pause had already made this setup;
 it was not written to F: or documented then, so every result below was produced again in
 this round with the current code.
@@ -187,9 +230,9 @@ this round with the current code.
 
 | Check | Result |
 |---|---|
-| PR suite (`integrations/mlitech/qa.config.ts --suite pr`, 12 checks, 539 requests) | Gate failed: 11 critical, 18 high, 66 medium, 7 low |
+| PR suite ((a project-specific kit, since removed from this repository), 12 checks, 539 requests) | Gate failed: 11 critical, 18 high, 66 medium, 7 low |
 | api-auth | 4 routes answer without a token (the 3 report exports, `GET /tier/merchant/:userId`) |
-| api-scenarios (13 MLITech scenarios) | 4 passed, 9 failed (below) |
+| api-scenarios (13 pilot scenarios) | 4 passed, 9 failed (below) |
 | scenario-lint | 0 problems: every scenario path, account and variable matches the backend |
 | db-checks (10 rules) | 0 findings on the seeded data |
 | tenant-isolation | Merchant B can read merchant A's promotion through `GET /promo-merchant/:id`, a route without auth; the team must say whether promotion details are public |
@@ -243,9 +286,9 @@ $ne: null } }` fails with "CannotCreateIndex". Mongoose only logs this at boot.
    database" (live).
 5. **`injection-probes`**: a 500 on operator input is now titled "Operator input causes a
    server error". The earlier wording claimed the input reaches the database, which cannot
-   be seen from outside: MLITech's sanitizer strips the `$` key and a string method then
+   be seen from outside: the pilot project's sanitizer strips the `$` key and a string method then
    fails.
-6. MLITech pack: `integrations/mlitech/qa-scenarios/` (13 scenarios) and
+6. Pilot pack: (a project-specific kit, since removed from this repository) (13 scenarios) and
    `qa-db-checks/` (10 rules), wired into the PR suite with `scenario-lint`. The
    socket test paths were corrected (`/notifications/…`, as the backend mounts them).
 
@@ -275,9 +318,9 @@ scenario-lint, which was removed.
 - Windows: the full suite has not been run on the user's machine in this round.
 - MobSF and the recorder session (Chunks 2 and 3) are unchanged.
 
-## Real-project acceptance, static part (MLITech backend) — 19 November 2026
+## Real-project acceptance, static part (pilot backend) — 19 November 2026
 
-Target: the public MLITech backend repository (`tmhdigital/loyalty-backend-code`, commit
+Target: a public pilot backend repository (a pilot repository, commit
 `ac766c4`, 23 October 2026), cloned read-only into the sandbox. Its dependencies were
 installed with `--ignore-scripts`; its `package-lock.json` was restored afterwards. No
 deployment, staging URL, account or database was used, so only checks that read source,
@@ -304,7 +347,7 @@ No false positive was found among the verified findings.
 
 1. **Findings silently dropped (high).** Triage removed every finding whose fingerprint
    (plugin, title, target with numbers ignored) matched an earlier one, even when the
-   problem was different. On MLITech, 14 of 33 missing-index findings (10 shapes of
+   problem was different. On the pilot project, 14 of 33 missing-index findings (10 shapes of
    `User` became one) and 10 of 20 Semgrep matches (line numbers are ignored) disappeared
    without a trace. The same would happen to two new required parameters of one API
    operation, or to parameterised tests named `case 1` and `case 2`.
@@ -332,8 +375,8 @@ No false positive was found among the verified findings.
    targets 500, reasons 2 000) and rejects the entire run otherwise. Uploads now shorten
    longer text with a marker pointing to `report.json`, and leave out the engine-only
    `key`.
-4. **CORS bypass not detected (miss).** MLITech trusts any `*.vercel.app` origin that
-   contains `rewaldo-admin` or `rewaldo-business`, with credentials. `health-cors` only
+4. **CORS bypass not detected (miss).** The pilot project trusts any `*.vercel.app` origin that
+   contains `<project>-admin` or `<project>-business`, with credentials. `health-cors` only
    probed one unrelated origin, so this could not be found. It now also probes, from each
    configured dashboard origin, an attacker-ownable look-alike (`https://app.example.com.qa-evil-origin.example`
    and `https://qa-evilapp.example.com`), the `http://` version of an `https://` origin, and
@@ -341,7 +384,7 @@ No false positive was found among the verified findings.
    project allows on purpose are not probed. Credentials decide high or medium.
 
 Tests added: `test/triage.test.ts` (6) and `test/cors-probes.test.ts` (6). The CORS tests run
-real HTTP servers, including one with MLITech's callback copied verbatim, one with an exact
+real HTTP servers, including one with the pilot project's callback copied verbatim, one with an exact
 allow-list (no findings) and ones with `startsWith`, an unanchored pattern and `null`. Two
 `mongo-indexes` tests now assert the per-shape targets and that every finding survives triage.
 Mutation check: 17 deliberate faults (probes disabled, no look-alike filter, severity ignoring
@@ -359,15 +402,15 @@ ignored, reason or key in uploads, no keys in api-contract/test-results): all 17
 | GitHub Action simulation | All checks passed |
 | Hosted runner | 13 passed |
 | API on PGlite, and on PostgreSQL 16 with the `qa_app` role and RLS | 121 passed each |
-| MLITech static run after the fixes | 174 findings (all present), 12 blocking, exit code 1; Semgrep 20 of 20 |
+| Pilot static run after the fixes | 174 findings (all present), 12 blocking, exit code 1; Semgrep 20 of 20 |
 
 The dashboard was not changed in this round, so its build and browser tests were not rerun.
 
 ### Not established by this run
 
 - Live checks (API authorization, tenant isolation, CORS, sockets, dashboards, flows)
-  need a running MLITech deployment with QA accounts. The new CORS probes were tested
-  against MLITech's callback in a local server, not against its deployment.
+  need a running pilot deployment with QA accounts. The new CORS probes were tested
+  against the pilot project's callback in a local server, not against its deployment.
 - The repository copy is from 23 October 2026; the team's current code may differ.
 - MongoDB live analysis is still unvalidated (no server available here).
 - Not detected by VeriQ, found by hand: `package-lock.json` is out of sync with
@@ -503,7 +546,7 @@ Full results in this Linux sandbox:
 ## API scenarios — 18 November 2026
 
 Engine, API and runner typechecks passed. New `test/api-scenarios.test.ts`: **8 passed**,
-run against the repository's fixture backend (an Express API laid out like MLITech, with
+run against the repository's fixture backend (an Express API laid out like a typical Express backend, with
 planted defects) started for the test, using the real HTTP client and QA-account login.
 Covered:
 - read scenarios passing: status, time, headers, every/some, schema with an `objectid`
@@ -631,7 +674,7 @@ here, so the later steps were run one by one. A Windows run is still pending.
 
 Engine, API and runner typechecks passed.
 
-`test/mongo-indexes.test.ts`: **6 passed**, on a backend fixture laid out like MLITech
+`test/mongo-indexes.test.ts`: **6 passed**, on a backend fixture laid out like a typical Express backend
 modules (a `User` model with field, nested, array, text and compound indexes; a
 `Promotion` model exported as `mongoose.models.X || mongoose.model(...)`; a `Category`
 model with an inline schema and a custom collection; a service importing them, one
@@ -817,7 +860,7 @@ added.
 
 ## Readable, privacy-safe evidence and concrete remediation — 16 November 2026
 
-Trigger: a real run against MLITech staging reported unauthenticated
+Trigger: a real run against pilot staging reported unauthenticated
 `GET /report-analytics/customer/export` and `/customer/monthly/export` (HTTP 200).
 The finding was correct, but its evidence printed the raw bytes of the returned Excel
 file (`PK… [Content_Types].xml…`), which was unreadable, and the remediation was the

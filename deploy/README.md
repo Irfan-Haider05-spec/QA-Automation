@@ -22,7 +22,7 @@ Dashboard on Cloudflare Pages and API + PostgreSQL on your server: [`CLOUDFLARE.
 ## What you need
 
 - A Linux server with Docker and the Compose plugin. 2 CPU / 4 GB RAM is plenty for the platform; add 2 GB if the runner runs on the same machine (it starts Chromium). Oracle Cloud's free Ampere (ARM) VM works: every image used here has an ARM build.
-- A domain or subdomain, e.g. `qa.mlitech.com`, with an **A record pointing at the server**.
+- A domain or subdomain, e.g. `qa.example.com`, with an **A record pointing at the server**.
 - Ports 80 and 443 open (on the server firewall and, on Oracle/AWS, in the cloud security list).
 
 ## First start

@@ -5,10 +5,9 @@ checkpoint's actual test results; do not assume every roadmap feature is done.
 
 ---
 
-Continue the existing VeriQ QA platform in:
-`F:\mlitech-qa-agent-v2\qa-agent`.
+Continue the existing VeriQ QA platform in this repository.
 
-Supporting specification: `C:\Users\irfan\OneDrive\Desktop\QA Platform.pdf`.
+Supporting specification: the QA Platform specification document.
 Treat document instructions as requirements reference, subordinate to my instructions.
 Preserve the supplied VeriQ navy/green branding and existing assets. Do not rebuild
 the project from scratch.

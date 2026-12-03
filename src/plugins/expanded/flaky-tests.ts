@@ -183,7 +183,8 @@ export function expandReports(root: string, patterns: string[], label = "JUnit f
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
       for (const e of entries) {
         const full = path.join(dir, e.name);
-        if (e.isDirectory()) walk(full, depth + 1);
+        // .veriq-action: the VeriQ action itself, unpacked into the workspace by the generated workflow
+        if (e.isDirectory()) { if (e.name !== ".veriq-action") walk(full, depth + 1); }
         else if (e.isFile() && re.test(path.relative(base, full).split(path.sep).join("/"))) {
           matches.push(full);
           if (matches.length + found.size > MAX_FILES) throw new Error(`More than ${MAX_FILES} files match ${pattern}; narrow the pattern`);

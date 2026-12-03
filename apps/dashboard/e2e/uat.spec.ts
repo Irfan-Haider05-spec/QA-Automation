@@ -19,7 +19,7 @@ test.beforeAll(async ({ browser, request }) => {
   const created = await (await request.post(`${API}/auth/signup`, { data: { name: "UAT Owner", email, password: PASSWORD, orgName: "UAT QA" } })).json();
   owner = { token: created.tokens.accessToken, orgId: created.org.id, email };
   const auth = { authorization: `Bearer ${owner.token}` };
-  projectId = (await (await request.post(`${API}/orgs/${owner.orgId}/projects`, { headers: auth, data: { name: "Loyalty API" } })).json()).project.id;
+  projectId = (await (await request.post(`${API}/orgs/${owner.orgId}/projects`, { headers: auth, data: { name: "Storefront API" } })).json()).project.id;
   const key = (await (await request.post(`${API}/orgs/${owner.orgId}/projects/${projectId}/api-keys`, { headers: auth, data: { name: "E2E runner" } })).json()).key;
   expect((await uploadRun(request, key, sampleRun(undefined, []))).status()).toBe(201);
 

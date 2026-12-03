@@ -133,7 +133,7 @@ process.exit(1);
     check(!!f?.evidence?.image && fs.existsSync(path.join(outM, f.evidence.image)), "mobile: the failure screenshot is attached");
     check(!r.findings.some((x: any) => x.target === "mobile login"), "no false positive mobile: passing flow");
     const args: string[] = JSON.parse(fs.readFileSync(argsFile, "utf8"));
-    check(args.includes("EMAIL=merchant-a@qa.test") && args.includes("APP_ID=com.mlitech.qa") && args.includes("junit"), "mobile: account logins and the app id reach the flows as variables");
+    check(args.includes("EMAIL=merchant-a@qa.test") && args.includes("APP_ID=com.example.qa") && args.includes("junit"), "mobile: account logins and the app id reach the flows as variables");
     agent(["--only", "mobile", "--out", outM], { QA_MAESTRO: fake, FAKE_MAESTRO_NO_DEVICE: "1" });
     r = read();
     check(r.status === "skipped" && /no device/.test(r.reason), `mobile: no device → skipped, not failed (${r.status}: ${r.reason})`);

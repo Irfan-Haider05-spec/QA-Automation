@@ -5,8 +5,8 @@
  *
  * Test-account logins reach the flows as variables: mobile.env maps a variable
  * to "{{account.identifier}}" / "{{account.password}}", e.g.
- *   env: { MERCHANT_EMAIL: "{{merchantA.identifier}}", MERCHANT_PASSWORD: "{{merchantA.password}}" }
- * and the flow types ${MERCHANT_EMAIL}. Flutter widgets need Semantics labels
+ *   env: { USER_EMAIL: "{{userA.identifier}}", USER_PASSWORD: "{{userA.password}}" }
+ * and the flow types ${USER_EMAIL}. Flutter widgets need Semantics labels
  * (or keys exposed as identifiers) for Maestro to find them.
  *
  * Skipped (not failed) when Maestro isn't installed or no device is connected.
@@ -41,7 +41,7 @@ export function parseJUnit(xml: string): JUnitCase[] {
   return out;
 }
 
-/** "{{merchantA.identifier}}" → the account's value */
+/** "{{userA.identifier}}" → the account's value */
 export function fillEnv(env: Record<string, string>, accounts: RunContext["config"]["accounts"]): { vars: Record<string, string>; missing: string[] } {
   const vars: Record<string, string> = {};
   const missing: string[] = [];

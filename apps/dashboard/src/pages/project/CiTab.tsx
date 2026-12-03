@@ -72,10 +72,7 @@ export function CiTab() {
   // null = not chosen yet (pick the first environment); "" = the user chose pull requests only
   const [picked, setPicked] = useState<string | null>(null);
   const [branch, setBranch] = useState("staging");
-  // Prefilled with the operator's action (GITHUB_ACTION_REF) when the server has one
   const github = useGitHub(orgId);
-  const [actionInput, setActionRef] = useState<string | null>(null);
-  const actionRef = actionInput ?? github.data?.actionRef ?? "your-org/qa-agent@v1";
   const envId = picked ?? envs.data?.[0]?.id ?? "";
   const setEnvId = (v: string) => setPicked(v);
   const env = envs.data?.find((e) => e.id === envId) ?? null;
@@ -85,8 +82,8 @@ export function CiTab() {
   const base = `/o/${orgId}/projects/${projectId}`;
 
   const workflow = useMemo(
-    () => workflowYaml({ platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, actionRef: actionRef.trim() || "your-org/qa-agent@v1", stagingBranch: branch.trim() || "staging", platformAccounts }),
-    [env, actionRef, branch, platformAccounts],
+    () => workflowYaml({ platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging", platformAccounts }),
+    [env, branch, platformAccounts],
   );
   const config = useMemo(
     () => configTs({ projectName: project.name, stack: project.stack, accounts: envId && creds.data ? creds.data.map((c) => ({ name: c.name, role: c.role })) : [] }),
@@ -111,12 +108,11 @@ export function CiTab() {
               )}
             </Field>
             <Field label="Branch that deploys to staging" hint="A push to it runs the staging check">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!env} />}</Field>
-            <Field label="GitHub Action" hint="The VeriQ action, as owner/repo@version (prefilled when the server sets GITHUB_ACTION_REF)">{(id) => <Input id={id} value={actionRef} onChange={(e) => setActionRef(e.target.value)} />}</Field>
           </div>
           {!envs.data!.length && <p className="muted small">No environments yet. <Link to={`${base}/environments`}>Add staging</Link> to also test deploys.</p>}
         </div>
       </section>
-      <ConnectGitHub project={project} env={env} branch={branch} actionRef={actionRef} />
+      <ConnectGitHub project={project} env={env} branch={branch} />
       <section className="panel" aria-labelledby="ci-manual-h">
         <div className="panel-head"><h2 id="ci-manual-h">{github.data?.enabled ? "Or set it up by hand" : "Set it up"}</h2></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>

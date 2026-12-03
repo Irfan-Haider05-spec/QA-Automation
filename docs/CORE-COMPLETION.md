@@ -421,9 +421,9 @@ With chunks 8a-8d, functional, regression, smoke, UAT, API and database testing 
 covered by automated checks. The core is still not 100% complete: chunks 2, 3 and 6 and
 the live MongoDB acceptance need external resources or a person.
 
-## Chunk 6a: real-project acceptance, static part (MLITech backend)
+## Chunk 6a: real-project acceptance, static part (pilot backend)
 
-The checks that read source and configuration were run against the public MLITech backend
+The checks that read source and configuration were run against a public pilot backend
 repository (commit `ac766c4`): route discovery, route-auth, env-drift, secrets, deps,
 validation-coverage, code-quality, mongo-indexes, log-hygiene and Semgrep. Every verified
 finding was a real problem (no false positives found), including four critical routes
@@ -438,13 +438,13 @@ dashboards and flows against a running deployment with QA accounts) still needs 
 access, and the live MongoDB analysis still needs a database. The core is therefore still
 not 100% complete: chunks 2, 3 (MobSF) and the live part of 6 remain.
 
-## Chunk 6b: live acceptance on a throwaway MongoDB (MLITech backend)
+## Chunk 6b: live acceptance on a throwaway MongoDB (pilot backend)
 
-The MLITech backend (commit `ac766c4`) was built and run locally, two instances sharing
+The pilot backend (commit `ac766c4`) was built and run locally, two instances sharing
 Redis, on MongoDB 8.3.7 started as a single-node replica set from the conda-forge package
 (a package registry; no Docker image could be pulled). VeriQ's CI seed created the QA
-accounts, exactly as the PR workflow in `integrations/mlitech/qa.yml` does. The PR suite
-(539 requests), the MLITech business scenarios, injection probes and live index analysis
+accounts, exactly as the project's own PR workflow does. The PR suite
+(539 requests), the pilot business scenarios, injection probes and live index analysis
 ran against it. Every scenario failure was checked against the backend's code; all are
 real behaviour of this commit (details and the list in VALIDATION.md). The live MongoDB
 acceptance gap is closed: `test/mongo-live.test.ts` runs db-checks, scenario database
@@ -464,9 +464,9 @@ steps and mongo-indexes live mode against the real server.
 
 ## Chunk 8f: a generic product, applied per project
 
-- The repository root holds no project's configuration any more. The MLITech setup (local
+- The repository root holds no project's configuration any more. The pilot setup (local
   config, CI seed, the workflow without the platform, its `.env.qa.example` and known issues)
-  moved to `integrations/mlitech/`, next to the files that go into the MLITech repository.
+  moved to (a project-specific kit, since removed from this repository), next to the files that go into the pilot repository.
 - `qa init` sets VeriQ up on any project: it reads an Express backend (TypeScript or
   JavaScript, ES imports or CommonJS `require`, routes in the index or mounted from it),
   finds the API prefix, health path, login route and its body field, roles and open routes,
@@ -490,7 +490,14 @@ steps and mongo-indexes live mode against the real server.
 - Validated with a fake GitHub (see VALIDATION.md); a run against a real GitHub App is still
   open until the operator registers it.
 
+## Chunk 8h: the action from the server, an independent product
+
+- CI downloads the VeriQ action from its own server (`/api/v1/runner/action.tgz`, project
+  API key); no action repository or "GitHub Action" field remains.
+- The pilot project's kit and names are gone; examples and guides are neutral.
+
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
 server, APK and key unavailable), the run against the deployed staging, a real GitHub App
-connection, and a full run on Windows. The core is not claimed 100% complete.
+connection and a real GitHub Actions run of the downloaded action, and a full run on
+Windows. The core is not claimed 100% complete.
 

@@ -1,6 +1,6 @@
 /**
  * Findings must never disappear between a plugin and the report. Found during real-project
- * acceptance on the MLITech backend: 14 of 33 missing-index findings and 10 of 20 Semgrep
+ * acceptance on a real backend: 14 of 33 missing-index findings and 10 of 20 Semgrep
  * matches were silently dropped because they shared a fingerprint with another finding.
  */
 import { test } from 'node:test';

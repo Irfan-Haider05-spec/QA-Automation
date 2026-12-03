@@ -94,7 +94,7 @@ test('Source: logging calls that write bodies, headers, whole requests or passwo
 });
 
 const LOG = [
-  '{"level":"info","message":"login","body":{"email":"ali@mlitech.pk","password":"Hunter2024!"}}',      // 1 password, email
+  '{"level":"info","message":"login","body":{"email":"ali@acmeshop.pk","password":"Hunter2024!"}}',      // 1 password, email
   '{"level":"error","message":"{\\"password\\":\\"S3cret-escaped\\"}"}',                                    // 2 escaped JSON
   'POST /api/v1/auth/login?password=QueryPass99&x=1 200',                                                 // 3 query string
   "{ email: 'qa@example.com', password: 'InspectPass1' }",                                                 // 4 util.inspect; example.com ignored
@@ -103,7 +103,7 @@ const LOG = [
   'headers: {"authorization":"Bearer abcdefghijklmnopqrstuvwxyz0123456789"}',                             // 7 auth header
   'token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U', // 8 JWT
   '{"otp": 482913, "refresh_token":"rt_9f8e7d6c5b4a"}',                                                   // 9 numeric otp + token
-  'connect mongodb://app:Pa55word@db.internal:27017/mlitech AKIAABCDEFGHIJKLMNOP',                       // 10 mongo creds + aws key
+  'connect mongodb://app:Pa55word@db.internal:27017/shop AKIAABCDEFGHIJKLMNOP',                       // 10 mongo creds + aws key
   'paid with 4111 1111 1111 1111 order 4111111111111112 at 1700000000000',                                // 11 one valid card
   'customer +92 300 1234567 cnic 35202-1234567-1 mail sara@gmail.com test@shop.test',                    // 12 phone, id, email (.test ignored)
 ].join('\n');
@@ -135,7 +135,7 @@ test('Log output: credentials, keys, cards and personal data are found by line, 
 
   const quiet = await check({ source: false, logs: 'logs/app.log', pii: { emails: false, phones: false, idNumbers: false, cards: false } });
   assert.ok(!quiet.findings.some((f) => /Email|Phone|National ID|card/.test(f.title)));
-  const domains = await check({ source: false, logs: 'logs/app.log', ignoreEmailDomains: ['mlitech.pk', 'gmail.com'] });
+  const domains = await check({ source: false, logs: 'logs/app.log', ignoreEmailDomains: ['acmeshop.pk', 'gmail.com'] });
   assert.ok(!domains.findings.some((f) => f.title === 'Email addresses in log output'));
 
   write(root, 'logs/clean.log', '{"level":"info","message":"GET /health 200 3ms"}\n{"level":"info","userId":"65f0c1","route":"/api/v1/promotions","status":200}\n');

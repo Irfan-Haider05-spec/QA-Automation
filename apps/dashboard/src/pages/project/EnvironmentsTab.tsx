@@ -81,11 +81,11 @@ function CredentialModal({ env, cred, onClose }: { env: Environment; cred?: Cred
     >
       <form id="cred-form" className="form" autoComplete="off" onSubmit={async (e) => { e.preventDefault(); if (await save.mutateAsync(undefined).then(() => true).catch(() => false)) { toast(cred ? "Account saved" : `Account "${f.name.trim()}" added`); onClose(); } }}>
         <div className="form-grid">
-          <Field label="Account name" hint="Used in configs, e.g. merchantA">{(id) => <Input id={id} value={f.name} onChange={set("name")} required disabled={!!cred} pattern="[A-Za-z][A-Za-z0-9_\-]*" title="Start with a letter; letters, digits, - and _" />}</Field>
-          <Field label="Role in your app" hint="e.g. MERCHANT, ADMIN, USER">{(id) => <Input id={id} value={f.role} onChange={set("role")} required maxLength={60} />}</Field>
+          <Field label="Account name" hint="Used in configs, e.g. userA">{(id) => <Input id={id} value={f.name} onChange={set("name")} required disabled={!!cred} pattern="[A-Za-z][A-Za-z0-9_\-]*" title="Start with a letter; letters, digits, - and _" />}</Field>
+          <Field label="Role in your app" hint="e.g. USER, ADMIN, MANAGER">{(id) => <Input id={id} value={f.role} onChange={set("role")} required maxLength={60} />}</Field>
         </div>
         <Field label="Login email or phone">{(id) => <Input id={id} value={f.identifier} onChange={set("identifier")} required maxLength={254} autoComplete="off" />}</Field>
-        <Field label="Device" hint="Optional. Some login endpoints need it, e.g. merchant or admin.">{(id) => <Input id={id} value={f.device} onChange={set("device")} maxLength={40} />}</Field>
+        <Field label="Device" hint="Optional. Only if your login endpoint expects a device or client-type field.">{(id) => <Input id={id} value={f.device} onChange={set("device")} maxLength={40} />}</Field>
         <Field label={cred ? "New password" : "Password"} hint={cred ? "Leave empty to keep the current password." : undefined}>
           {(id) => <Input id={id} type="password" value={f.secret} onChange={set("secret")} required={!cred} autoComplete="new-password" />}
         </Field>

@@ -986,7 +986,7 @@ a failure, and quarantine management.
 ```ts
 'mongo-indexes': {
   // static: true,                                   // read the backend's Mongoose code (default)
-  knownIndexes: [{ model: 'Promotion', keys: ['merchantId', 'createdAt:-1'] }], // indexes created outside Mongoose
+  knownIndexes: [{ model: 'Order', keys: ['ownerId', 'createdAt:-1'] }], // indexes created outside Mongoose
   // ignoreModels: ['AuditLog'],
   // live: { uriEnv: 'QA_MONGO_URI' },                // optional, read-only; see below
 },
@@ -1027,7 +1027,7 @@ writes, never enables the profiler, and reduces profiler filters to field names.
 ```ts
 live: {
   uriEnv: 'QA_MONGO_URI',      // e.g. a user with the read role (+ clusterMonitor for $indexStats)
-  // database: 'mlitech',      // default: the database in the connection string
+  // database: 'shop',      // default: the database in the connection string
   // profiler: true, minDocsExamined: 1000, unusedAfterDays: 7, maxCollections: 200, timeoutMs: 15000,
 }
 ```
@@ -1065,7 +1065,7 @@ appear as dynamic).
   // source: true,                                  // scan logging calls in the backend (default)
   logs: 'logs/*.log',                               // optional: real log output to scan
   // pii: { emails: true, phones: true, idNumbers: true, cards: true },
-  // ignoreEmailDomains: ['mlitech.pk'],           // .test/.invalid/.example/.localhost and example.* are always ignored
+  // ignoreEmailDomains: ['yourcompany.com'],           // .test/.invalid/.example/.localhost and example.* are always ignored
   // canary: { path: '/api/v1/auth/login', json: { email: 'veriq-canary@example.invalid', password: '{{canary}}' }, logs: 'logs/app.log' },
 },
 ```
@@ -1114,14 +1114,14 @@ A starter file is in `examples/api-scenarios.yaml`. The shape:
 ```yaml
 version: 1
 scenarios:
-  - name: Merchant creates a promotion and reads it back   # unique; names results and snapshots
+  - name: A user creates an order and reads it back       # unique; names results and snapshots
     tags: [regression, uat]                                # select with tags / QA_SCENARIO_TAGS
-    account: merchantA                                     # default QA account (from config)
+    account: userA                                         # default QA account (from config)
     severity: high                                         # of the finding when it fails
-    vars: { title: "QA promo {{unique}}" }
+    vars: { title: "QA order {{unique}}" }
     steps:
       - name: create
-        request: { method: POST, path: /api/v1/promotion, json: { title: "{{title}}", discount: 15 } }
+        request: { method: POST, path: /api/v1/orders, json: { title: "{{title}}", quantity: 15 } }
         expect:
           status: 201                      # or a list: [200, 201]; without status, any 2xx
           maxMs: 2000
@@ -1130,14 +1130,14 @@ scenarios:
             - { path: $.data.title, equals: "{{title}}" }
             - { path: $.data.discount, gte: 1, lte: 100 }
           schema: { type: object, required: [data] }
-        save: { promoId: $.data._id }      # or { header: location }
+        save: { orderId: $.data._id }      # or { header: location }
       - name: read back
-        account: merchantB                 # another account; null = anonymous
-        request: { method: GET, path: "/api/v1/promotion/{{promoId}}" }
+        account: userB                 # another account; null = anonymous
+        request: { method: GET, path: "/api/v1/orders/{{orderId}}" }
         expect: { status: [403, 404] }
     cleanup:                               # always runs, even after a failure
-      - account: merchantA
-        request: { method: DELETE, path: "/api/v1/promotion/{{promoId}}" }
+      - account: userA
+        request: { method: DELETE, path: "/api/v1/orders/{{orderId}}" }
         expect: { status: [200, 204, 404] }
 ```
 
@@ -1200,7 +1200,7 @@ Postman: a Postman v2.1 collection can already supply routes to discovery
 (`newman run collection.json -r junit --reporter-junit-export newman.xml`) and read by
 `test-results` and `flaky-tests` (`junit: "newman.xml"`). Newman names assertions the same in
 every request ("Status code is 200"); when one name appears in more than one suite, the
-request (suite) name is put in front (`Create promotion › Status code is 200`), so each
+request (suite) name is put in front (`Create order › Status code is 200`), so each
 request is its own test and a pass in one request and a failure in another is not taken
 for a flaky test. Names that are unique, and repeats inside one suite (some reporters
 list reruns that way), are unchanged. Scenarios are VeriQ's own format; they are not
@@ -1210,8 +1210,8 @@ Checking scenario files without a target: `scenario-lint` (add it to the pull-re
 suite) compares every step with the backend's discovered routes and reports a path or
 method that does not exist, an unknown account, a variable used before a step saves it,
 success expected from a route the step's account may not call, and a body missing fields
-the route's zod validation requires. A template matches any value (`/promotion/{{id}}`
-matches `/promotion/:id`; a literal route such as `/promotion/search` is preferred only
+the route's zod validation requires. A template matches any value (`/orders/{{id}}`
+matches `/orders/:id`; a literal route such as `/orders/search` is preferred only
 for literal text). Paths may be the full mounted path or relative to the API prefix.
 Extra body fields are not reported (zod objects strip unknown keys unless strict).
 
@@ -1235,11 +1235,11 @@ stored (and to use stored values in later steps). Set the database in the settin
 ```yaml
       - name: stored in the database
         db:
-          collection: promotions                                  # MongoDB
-          filter: { _id: { $oid: "{{promoId}}" }, discount: 15 }   # Extended JSON for ObjectId/Date
+          collection: orders                                      # MongoDB
+          filter: { _id: { $oid: "{{orderId}}" }, discount: 15 }   # Extended JSON for ObjectId/Date
           expect: { count: 1 }
       - name: stored (SQL)
-        db: { sql: "SELECT id, discount FROM promotions WHERE id = $1", params: ["{{promoId}}"], expect: { count: 1, json: [{ path: "$[0].discount", equals: 15 }] } }
+        db: { sql: "SELECT id, quantity FROM orders WHERE id = $1", params: ["{{orderId}}"], expect: { count: 1, json: [{ path: "$[0].quantity", equals: 15 }] } }
         save: { storedId: "$[0].id" }
 ```
 
@@ -1251,8 +1251,8 @@ read-only rules as `db-checks` apply.
 ## Data-integrity checks (database testing)
 
 `db-checks` runs rules about the data itself: read-only queries with an expected number
-of rows. The default expectation is "no rows", which suits rules such as "no promotion
-belongs to a deleted merchant".
+of rows. The default expectation is "no rows", which suits rules such as "no order
+belongs to a deleted user".
 
 ```ts
 'db-checks': { database: { type: 'mongodb', urlEnv: 'QA_DB_URL' }, files: 'qa-db-checks/*.yaml' },
@@ -1261,18 +1261,18 @@ belongs to a deleted merchant".
 ```yaml
 version: 1
 checks:
-  - name: Promotions belong to an existing merchant          # MongoDB aggregate
+  - name: Orders belong to an existing user                  # MongoDB aggregate
     severity: critical
-    collection: promotions
-    pipeline: [ { $lookup: { from: users, localField: merchantId, foreignField: _id, as: m } }, { $match: { m: { $size: 0 } } } ]
+    collection: orders
+    pipeline: [ { $lookup: { from: users, localField: ownerId, foreignField: _id, as: m } }, { $match: { m: { $size: 0 } } } ]
   - name: No negative point balances                          # MongoDB filter
     collection: wallets
     filter: { points: { $lt: 0 } }
-  - name: Merchant emails are unique ignoring case             # SQL
-    sql: "SELECT LOWER(email) AS email, COUNT(*) AS n FROM merchants GROUP BY LOWER(email) HAVING COUNT(*) > 1"
+  - name: User emails are unique ignoring case                 # SQL
+    sql: "SELECT LOWER(email) AS email, COUNT(*) AS n FROM users GROUP BY LOWER(email) HAVING COUNT(*) > 1"
     sampleField: email
-  - name: No expired promotion is still active
-    sql: "SELECT id FROM promotions WHERE active = $1 AND expires_at < $2"
+  - name: No expired coupon is still active
+    sql: "SELECT id FROM coupons WHERE active = $1 AND expires_at < $2"
     params: [true, "2026-11-19"]
     expect: { max: 0 }                                         # or count, min, json
 ```
@@ -1315,9 +1315,9 @@ endpoints.
 ```ts
 'injection-probes': {
   cases: [
-    { name: 'Login', path: '/api/v1/auth/login', json: { email: 'merchant@qa.test', password: '{{probe}}' },
+    { name: 'Login', path: '/api/v1/auth/login', json: { email: 'user-a@qa.test', password: '{{probe}}' },
       success: { status: [200], json: [{ path: '$.data.accessToken', exists: true }] } },
-    { name: 'Promotion search', method: 'GET', path: '/api/v1/promotion/search', account: 'merchantA',
+    { name: 'Order search', method: 'GET', path: '/api/v1/orders/search', account: 'userA',
       query: { q: '{{probe}}' }, resultPath: '$.data', kinds: ['nosql'] },
   ],
 },

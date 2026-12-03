@@ -14,7 +14,7 @@ test("capture screens", async ({ page, request }) => {
   const auth = { authorization: `Bearer ${su.tokens.accessToken}` };
   const orgId = su.org.id;
   const client = await (await request.post(`${API}/orgs/${orgId}/clients`, { headers: auth, data: { name: "Contoso Retail" } })).json();
-  const names = ["Loyalty API", "Merchant dashboard", "Payments service", "Mobile backend"];
+  const names = ["Storefront API", "Admin dashboard", "Payments service", "Mobile backend"];
   const projects: string[] = [];
   for (const [i, name] of names.entries()) {
     const p = await (await request.post(`${API}/orgs/${orgId}/projects`, { headers: auth, data: { name, clientId: i % 2 ? client.client.id : null, stack: "node-express" } })).json();
@@ -27,7 +27,7 @@ test("capture screens", async ({ page, request }) => {
     const runs = 3 + i * 3;
     for (let r = 0; r < runs; r++) {
       const bad = (r + i) % 3 === 0;
-      const extra = i === 0 ? { trigger: r % 2 ? "pr" : "push", git: { sha: `abc${r}def0123`, ref: r % 2 ? "feature/checkout" : "main", pr: r % 2 ? String(40 + r) : undefined, repo: "northwind/loyalty-api" } } : {};
+      const extra = i === 0 ? { trigger: r % 2 ? "pr" : "push", git: { sha: `abc${r}def0123`, ref: r % 2 ? "feature/checkout" : "main", pr: r % 2 ? String(40 + r) : undefined, repo: "northwind/storefront-api" } } : {};
       const res = await uploadRun(request, key, { ...extra, ...sampleRun(i === 0 ? env.environment.id : undefined, bad ? [{ fp: `crit-00${i}`, severity: "critical" }, { fp: `high-00${i}` }, { fp: `med-000${i}`, severity: "medium", plugin: "api-smoke" }] : i === 3 ? [{ fp: "low-0001", severity: "low" }] : []), ...extra });
       expect(res.status(), await res.text()).toBe(201);
     }
@@ -86,7 +86,7 @@ test("capture screens", async ({ page, request }) => {
   await page.screenshot({ path: "e2e-results/screens/desktop-run-now.png" });
   await page.keyboard.press("Escape");
   await page.goto(`${base}/reports`);
-  await page.getByLabel("Report for", { exact: true }).selectOption({ label: "Loyalty API" });
+  await page.getByLabel("Report for", { exact: true }).selectOption({ label: "Storefront API" });
   await page.getByRole("article").waitFor();
   await page.emulateMedia({ media: "print" });
   await page.screenshot({ path: "e2e-results/screens/print-report.png", fullPage: true });
