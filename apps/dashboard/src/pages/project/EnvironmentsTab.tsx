@@ -1,10 +1,11 @@
 import { Fragment, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api, ApiError } from "../../api/client";
-import { keys, useAction, useCredentials, useEnvironments, useVerification } from "../../api/queries";
+import { api } from "../../api/client";
+import { keys, useAction, useCredentials, useEnvironments } from "../../api/queries";
 import type { Credential, Environment, WebApp } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
-import { Button, Confirm, CopyField, Empty, ErrorAlert, Field, Input, Loading, Modal, useToast, When } from "../../components/ui";
+import { Button, Confirm, Empty, ErrorAlert, Field, Input, Loading, Modal, useToast, When } from "../../components/ui";
+import { VerifyPanel } from "./VerifyDomain";
 
 const blankApp = (): WebApp => ({ name: "", baseUrl: "", loginPath: "/login" });
 
@@ -55,52 +56,6 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
         <ErrorAlert error={save.error} />
       </form>
     </Modal>
-  );
-}
-
-function VerifyPanel({ env }: { env: Environment }) {
-  const { orgId, can } = useCurrentOrg();
-  const { projectId = "" } = useParams();
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const v = useVerification(orgId, projectId, env.id, open && can("environments.manage"));
-  const check = useAction(() => api("POST", `/orgs/${orgId}/projects/${projectId}/environments/${env.id}/verify`), [keys.envs(orgId, projectId), keys.project(orgId, projectId)]);
-  if (!env.domain) return <p className="muted small">Add a URL to verify the domain.</p>;
-  if (env.verifiedAt) return <p className="small"><span className="status passed">Domain verified</span> <span className="muted">· {env.domain} · <When at={env.verifiedAt} /></span></p>;
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      <div className="btn-row">
-        <span className="status env_error">Domain not verified</span>
-        <span className="muted small">Live tests won't run against {env.domain} until you prove you control it.</span>
-        {can("environments.manage") && !open && <Button size="sm" onClick={() => setOpen(true)}>Verify domain</Button>}
-      </div>
-      {open && (
-        v.isLoading ? <Loading /> : v.error ? <ErrorAlert error={v.error} /> : v.data?.instructions && (
-          <div className="alert" style={{ display: "grid", gap: 10 }}>
-            <p><b>Option 1:</b> add this DNS TXT record</p>
-            <CopyField label="DNS record name" value={v.data.instructions.dns.name} />
-            <CopyField label="DNS record value" value={v.data.instructions.dns.value} />
-            <p><b>Option 2:</b> serve this text at <span className="mono">{v.data.instructions.file.url}</span></p>
-            <CopyField label="File content" value={v.data.instructions.file.content} />
-            <div className="btn-row">
-              <Button
-                variant="primary"
-                busy={check.isPending}
-                onClick={async () => { if (await check.mutateAsync(undefined).then(() => true).catch(() => false)) toast("Domain verified"); }}
-              >
-                Check now
-              </Button>
-              <Button variant="ghost" onClick={() => setOpen(false)}>Hide</Button>
-            </div>
-            {check.error && (
-              <div className="alert error" role="alert">
-                {check.error instanceof ApiError && check.error.status === 422 ? "We couldn't find the record or the file yet. DNS changes can take a few minutes; try again shortly." : (check.error as Error).message}
-              </div>
-            )}
-          </div>
-        )
-      )}
-    </div>
   );
 }
 

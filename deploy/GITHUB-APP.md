@@ -70,7 +70,7 @@ GITHUB_APP_CLIENT_SECRET=""
 GITHUB_APP_PRIVATE_KEY_BASE64=""
 GITHUB_WEBHOOK_SECRET=""          # the same value as in the App's webhook settings
 # The VeriQ action the setup pull request uses (prefills the form); a tag is better than a branch
-GITHUB_ACTION_REF="
+GITHUB_ACTION_REF=""
 ```
 
 `PUBLIC_API_URL` (what the generated workflow calls) is set by the compose file from

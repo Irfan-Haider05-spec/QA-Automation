@@ -224,18 +224,32 @@ test("environments: create with a dashboard and write tests allowed", async () =
   await expect(page.getByRole("link", { name: /Environments/ })).toContainText("1");
 });
 
-test("environments: domain verification fails until the file is served, then passes", async () => {
+test("environments: domain verification guides with ready code, explains failures, then passes", async () => {
   const env = page.getByRole("region", { name: "Environment staging" });
   await env.getByRole("button", { name: "Verify domain" }).click();
-  await expect(env.getByLabel("DNS record name")).toHaveText("_qa-verify.127.0.0.1");
-  const token = (await env.getByLabel("File content").textContent())!.trim();
-  await expect(env.getByLabel("DNS record value")).toHaveText(`qa-verify=${token}`);
+  const verify = env.getByTestId("verify-domain");
+  // The route method comes first, with code for the project's stack and the code already in it
+  const token = (await verify.getByLabel("Verification code", { exact: true }).textContent())!.trim();
+  expect(token).toMatch(/^[\w-]{16,}$/);
+  await expect(verify.getByLabel("Your framework")).toHaveValue("express");
+  await expect(verify.getByLabel("Verification code to add")).toHaveText(`app.get("/.well-known/qa-verification.txt", (_req, res) => res.type("text/plain").send("${token}"));`);
+  await verify.getByLabel("Your framework").selectOption("fastapi");
+  await expect(verify.getByLabel("Verification code to add")).toContainText(`return "${token}"`);
+  await expect(verify.getByRole("link", { name: "http://127.0.0.1:4199/.well-known/qa-verification.txt" })).toBeVisible();
+  // The DNS alternative
+  await verify.getByLabel(/Add a DNS record/).check();
+  await expect(verify.getByLabel("DNS record name")).toHaveText("_qa-verify.127.0.0.1");
+  await expect(verify.getByLabel("DNS record value")).toHaveText(`qa-verify=${token}`);
 
-  await env.getByRole("button", { name: "Check now" }).click();
-  await expect(env.getByRole("alert")).toContainText(/couldn't find the record/i);
+  // A failed check says what VeriQ found for each method
+  await verify.getByRole("button", { name: "Check now" }).click();
+  const alert = verify.getByRole("alert");
+  await expect(alert).toContainText("Not verified yet. What VeriQ found:");
+  await expect(alert).toContainText(/Route:.*answered 404 \(not found\)/);
+  await expect(alert).toContainText(/DNS:.*No TXT record named _qa-verify\.127\.0\.0\.1/);
 
   target.setToken(token);
-  await env.getByRole("button", { name: "Check now" }).click();
+  await verify.getByRole("button", { name: "Check now" }).click();
   await toast(page, "Domain verified");
   await expect(env).toContainText("Domain verified");
 });

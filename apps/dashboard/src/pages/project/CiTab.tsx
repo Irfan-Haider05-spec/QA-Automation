@@ -111,7 +111,7 @@ export function CiTab() {
               )}
             </Field>
             <Field label="Branch that deploys to staging" hint="A push to it runs the staging check">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!env} />}</Field>
-            <Field label="GitHub Action" hint="Where your organization hosts the QA agent action">{(id) => <Input id={id} value={actionRef} onChange={(e) => setActionRef(e.target.value)} />}</Field>
+            <Field label="GitHub Action" hint="The VeriQ action, as owner/repo@version (prefilled when the server sets GITHUB_ACTION_REF)">{(id) => <Input id={id} value={actionRef} onChange={(e) => setActionRef(e.target.value)} />}</Field>
           </div>
           {!envs.data!.length && <p className="muted small">No environments yet. <Link to={`${base}/environments`}>Add staging</Link> to also test deploys.</p>}
         </div>

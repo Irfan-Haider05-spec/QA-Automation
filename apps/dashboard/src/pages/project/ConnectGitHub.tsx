@@ -109,7 +109,13 @@ export function ConnectGitHub({ project, env, branch, actionRef }: { project: Pr
                   </Field>
                 </div>
                 <ErrorAlert error={repos.error} />
-                {placeholder && <p className="muted small">Set <b>GitHub Action</b> above to where your organization hosts the VeriQ action first.</p>}
+                {placeholder && (
+                  <div className="alert" role="note">
+                    <b>One thing left:</b> the <b>GitHub Action</b> field above still shows the example <code>your-org/qa-agent@v1</code>.
+                    Enter where your VeriQ action lives, as <code>owner/repo@version</code>, and the button turns on.
+                    To fill it in for everyone, the server operator sets <code>GITHUB_ACTION_REF</code>.
+                  </div>
+                )}
                 <ErrorAlert error={connect.error} />
                 <div className="btn-row">
                   <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo || placeholder}>Open setup pull request</Button>

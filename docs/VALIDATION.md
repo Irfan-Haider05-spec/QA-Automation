@@ -1,5 +1,42 @@
 # VeriQ validation and fixes
 
+## Simpler domain verification; clearer "Open setup pull request" hint — 3 December 2026
+
+**Why:** the Environments tab showed a DNS record first and "serve this text at …" second,
+with no code, and a failed check only said "couldn't find the record or the file". On shared
+hosting such as `*.onrender.com` the DNS option is impossible (only Render can add records),
+and Render's free plan sleeps, so the 8-second check timed out on the first request.
+
+**Changes (API `environments.routes.ts`, dashboard `VerifyDomain.tsx`):**
+
+- The route is the default method: the user picks their framework (preselected from the
+  project's stack: Express, NestJS, FastAPI, Django, Laravel, static file) and gets one line of
+  code with their code already in it, a link to open the URL, then **Check now**.
+- Shared hosting is recognised (`sharedHost`, e.g. onrender.com, vercel.app, netlify.app,
+  herokuapp.com, railway.app, fly.dev…; matched at a dot boundary): the DNS option is
+  replaced by a one-line explanation and DNS isn't queried.
+- A failed check returns what each method found (`error.details.checks.file` / `.dns`): 404
+  (route not deployed), redirect (and where to), 401/403 (behind auth), an HTML page instead
+  of the code (app 404 page or SPA catch-all), different text (first 60 characters), timeout
+  (sleeping server), unreachable, plain http refused; DNS: no record yet, or records without
+  the value. The dashboard shows both lines.
+- The file check waits up to 30 seconds (sleeping free-tier servers) and runs alongside the
+  DNS lookup. `qa-verify=<code>` served by mistake is accepted too: it still proves the code.
+- The proof itself is unchanged: the same token, at the same URL or TXT name.
+
+The disabled **Open setup pull request** button was not caused by verification: the GitHub
+Action field still held the example `your-org/qa-agent@v1` (the server's `GITHUB_ACTION_REF`
+did not reach the dashboard). The panel now says exactly that and what to enter; the field's
+hint names `GITHUB_ACTION_REF`.
+
+**Runs:** API 130/130 on PGlite and on PostgreSQL 16 (new: every failure diagnosis, the
+accepted copy slip, shared-host detection incl. a look-alike domain); dashboard e2e 77 passed,
+1 skipped (opt-in screenshots); the verification e2e now checks the framework code, the DNS
+alternative, both diagnoses and the final pass; typecheck clean.
+
+**Not covered here:** the shared-host note in the browser (covered by the API test; the UI
+only hides one radio button on that flag); a real onrender.com check (needs network to Render).
+
 ## Easier integration: one-file CLI, `qa setup`, auto layout, Connect GitHub repo — 2 December 2026
 
 **Why:** putting VeriQ on a project took a dozen manual steps (paths in the config, an API

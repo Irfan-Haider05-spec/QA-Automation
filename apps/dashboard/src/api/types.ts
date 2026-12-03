@@ -25,7 +25,7 @@ export interface Environment {
 }
 export interface Verification {
   verified: boolean; verifiedAt: string | null;
-  instructions: null | { domain: string; dns: { type: string; name: string; value: string }; file: { url: string; content: string }; httpAllowed: boolean };
+  instructions: null | { domain: string; dns: { type: string; name: string; value: string }; file: { url: string; content: string }; httpAllowed: boolean; sharedHost: string | null };
 }
 export interface Credential { id: string; name: string; role: string; identifier: string; device: string | null; createdAt: string; updatedAt: string; lastUsedAt: string | null }
 export interface ApiKey { id: string; name: string; prefix: string; scopes: ApiKeyScope[]; createdAt: string; lastUsedAt: string | null; revokedAt: string | null }

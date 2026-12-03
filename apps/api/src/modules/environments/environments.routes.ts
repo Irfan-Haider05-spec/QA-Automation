@@ -3,7 +3,8 @@
  *
  * Domain verification: no live test may target a domain the customer hasn't
  * proven they control, so the platform can't be used to attack third parties.
- * Proof is either a DNS TXT record or a file under /.well-known/.
+ * Proof is either a DNS TXT record or a file under /.well-known/ (usually one route in the app).
+ * A failed check says what each method actually found, so the fix is obvious.
  * Only owners/admins may mark an environment disposable (write tests allowed).
  */
 import dns from "node:dns/promises";
@@ -37,6 +38,19 @@ function assertDisposableAllowed(req: Request, disposable: boolean | undefined) 
   if (disposable && !["owner", "admin"].includes(req.member!.role)) throw forbidden("Only owners and admins can mark an environment disposable");
 }
 
+/**
+ * Hosting domains whose subdomains are handed out to customers: nobody can add DNS records under
+ * them, so only the file/route method works there. Matched as a suffix of the hostname.
+ */
+const SHARED_HOSTS = [
+  "onrender.com", "vercel.app", "netlify.app", "herokuapp.com", "up.railway.app", "railway.app", "fly.dev",
+  "pages.dev", "workers.dev", "azurewebsites.net", "azurestaticapps.net", "appspot.com", "run.app", "web.app",
+  "firebaseapp.com", "github.io", "gitlab.io", "ngrok-free.app", "ngrok.io", "ngrok.app", "replit.app", "repl.co",
+  "glitch.me", "koyeb.app", "deno.dev", "amplifyapp.com", "cloudfront.net", "elasticbeanstalk.com", "surge.sh",
+  "b4a.run", "ondigitalocean.app", "trycloudflare.com", "loca.lt",
+];
+const sharedHostOf = (hostname: string) => SHARED_HOSTS.find((h) => hostname === h || hostname.endsWith(`.${h}`)) ?? null;
+
 const instructions = (req: Request, env: { domain: string | null; verification_token: string; api_base_url: string | null; web_apps: any[] }) => {
   if (!env.domain) return null;
   const scheme = new URL(env.api_base_url ?? env.web_apps?.[0]?.baseUrl).protocol;
@@ -46,6 +60,8 @@ const instructions = (req: Request, env: { domain: string | null; verification_t
     dns: { type: "TXT", name: `_qa-verify.${hostname}`, value: `qa-verify=${env.verification_token}` },
     file: { url: `${scheme}//${env.domain}/.well-known/qa-verification.txt`, content: env.verification_token },
     httpAllowed: deps(req).config.ALLOW_HTTP_VERIFICATION,
+    /** e.g. "onrender.com": DNS records can't be added there, use the file/route */
+    sharedHost: sharedHostOf(hostname),
   };
 };
 
@@ -141,23 +157,44 @@ EnvironmentsRouter.get(
   }),
 );
 
-async function checkDns(hostname: string, token: string) {
+interface Check { ok: boolean; detail: string }
+
+async function checkDns(hostname: string, token: string): Promise<Check> {
+  const name = `_qa-verify.${hostname}`, want = `qa-verify=${token}`;
   try {
-    const records = await dns.resolveTxt(`_qa-verify.${hostname}`);
-    return records.some((parts) => parts.join("").trim() === `qa-verify=${token}`);
+    const records = (await dns.resolveTxt(name)).map((parts) => parts.join("").trim());
+    if (records.includes(want)) return { ok: true, detail: `Found the TXT record ${name}.` };
+    return { ok: false, detail: `${name} has TXT ${records.length === 1 ? "a record" : "records"}, but none is exactly ${want}.` };
   } catch {
-    return false;
+    return { ok: false, detail: `No TXT record named ${name} yet. New DNS records can take a few minutes (sometimes an hour) to appear.` };
   }
 }
 
-async function checkFile(url: string, token: string) {
+/** Free hosting plans (Render, Railway…) sleep and can take most of a minute to answer the first request */
+const FILE_TIMEOUT_MS = 30_000;
+
+async function checkFile(url: string, token: string): Promise<Check> {
+  let r: Response;
   try {
-    const r = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return false;
-    return (await r.text()).trim() === token;
-  } catch {
-    return false;
+    r = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(FILE_TIMEOUT_MS), headers: { "user-agent": "VeriQ-verification" } });
+  } catch (e) {
+    return (e as Error).name === "TimeoutError"
+      ? { ok: false, detail: `${url} didn't answer within ${FILE_TIMEOUT_MS / 1000} seconds. If the server sleeps when idle, open the link once to wake it, then check again.` }
+      : { ok: false, detail: `${url} couldn't be reached. Check that the app is deployed and the address is right.` };
   }
+  if (r.status >= 300 && r.status < 400) {
+    const to = r.headers.get("location");
+    return { ok: false, detail: `${url} redirects${to ? ` to ${to.slice(0, 200)}` : ""}. Serve the text at this exact address, without a redirect.` };
+  }
+  if (r.status === 404) return { ok: false, detail: `${url} answered 404 (not found): the route isn't in the deployed app yet. Add it, deploy, then check again.` };
+  if (r.status === 401 || r.status === 403) return { ok: false, detail: `${url} answered ${r.status}: it needs a login. Add the route before your auth middleware so it's public.` };
+  if (!r.ok) return { ok: false, detail: `${url} answered ${r.status}.` };
+  const body = (await r.text().catch(() => "")).trim();
+  // The bare code is asked for; the DNS-style "qa-verify=<code>" is accepted too (a common copy slip)
+  if (body === token || body === `qa-verify=${token}`) return { ok: true, detail: `Found the code at ${url}.` };
+  if (/^<(!doctype|html|head|body)/i.test(body)) return { ok: false, detail: `${url} answered with a web page instead of the code: often the app's own 404 page or a front-end catch-all route. The route must return only the code as plain text.` };
+  const seen = body.replace(/\s+/g, " ").slice(0, 60);
+  return { ok: false, detail: `${url} answered, but with ${seen ? `"${seen}${body.length > 60 ? "…" : ""}"` : "an empty body"} instead of the code.` };
 }
 
 EnvironmentsRouter.post(
@@ -169,16 +206,19 @@ EnvironmentsRouter.post(
     const ins = instructions(req, e);
     if (!ins) throw new ApiError(400, "no_domain", "Add an API or dashboard URL to this environment first");
     if (e.verified_at) return res.json({ verified: true, method: "already", verifiedAt: e.verified_at });
-    const isHttp = ins.file.url.startsWith("http://");
-    const viaDns = await checkDns(ins.domain.split(":")[0], e.verification_token);
-    const viaFile = !viaDns && (!isHttp || deps(req).config.ALLOW_HTTP_VERIFICATION) ? await checkFile(ins.file.url, e.verification_token) : false;
-    if (!viaDns && !viaFile) {
+    const isHttp = ins.file.url.startsWith("http://"), httpRefused = isHttp && !deps(req).config.ALLOW_HTTP_VERIFICATION;
+    // Both checks run together, so a slow sleeping server doesn't add the DNS lookup's time
+    const [file, dnsCheck] = await Promise.all([
+      httpRefused ? Promise.resolve<Check>({ ok: false, detail: `The file check needs https://; ${ins.file.url} is plain http.` }) : checkFile(ins.file.url, e.verification_token),
+      ins.sharedHost ? Promise.resolve<Check>({ ok: false, detail: `${ins.sharedHost} is shared hosting: DNS records can't be added under it, so use the route.` }) : checkDns(ins.domain.split(":")[0], e.verification_token),
+    ]);
+    if (!file.ok && !dnsCheck.ok) {
       return res.status(422).json({
-        error: { code: "not_verified", message: `Couldn't find the verification record. Add the DNS TXT record or serve the file, then try again.${isHttp && !deps(req).config.ALLOW_HTTP_VERIFICATION ? " File verification needs https://." : ""}` },
+        error: { code: "not_verified", message: `Not verified yet. ${file.detail}`, details: { checks: { file: file.detail, dns: dnsCheck.detail } } },
         instructions: ins,
       });
     }
-    const method = viaDns ? "dns" : "file";
+    const method = file.ok ? "file" : "dns";
     const updated = await scoped(req, async (q) => {
       const [u] = await q("update environments set verified_at = now() where id = $1 returning verified_at as \"verifiedAt\"", [e.id]);
       if (!u) throw notFound("Environment");
