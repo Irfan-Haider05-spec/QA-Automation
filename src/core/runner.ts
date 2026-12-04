@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { RunContext } from "./context.js";
 import type { PluginResult, QaPlugin } from "./types.js";
 import { findingSchema } from "./plugin-sdk.js";
@@ -28,12 +29,18 @@ export const DEFAULT_REMEDIATION: Record<string, string> = {
 
 const PLUGIN_TIMEOUT_MS = 20 * 60 * 1000;
 
+/** Whether dir is inside a git checkout: with backend: false, a frontend repository still has code to scan */
+function gitCheckout(dir: string): boolean {
+  try { return execFileSync("git", ["-C", dir, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000 }).trim() === "true"; } catch { return false; }
+}
+
 function requirementGap(p: QaPlugin, ctx: RunContext): string | null {
   for (const need of p.needs ?? []) {
     if (need === "baseUrl" && !ctx.config.target.baseUrl) return "no target URL (set QA_BASE_URL or --base-url)";
     if (need === "accounts" && !Object.keys(ctx.config.accounts).length) return "no QA accounts configured (QA_* credentials missing)";
     if (need === "openapi" && !ctx.openapiPath) return "no OpenAPI spec generated";
     if (need === "backendDir" && ctx.config.backend.none) return "no backend source (backend: false in the config)";
+    if (need === "source" && ctx.config.backend.none && !gitCheckout(ctx.config.backend.dir)) return "no source checkout (backend: false outside a git repository)";
     if (need === "webApps" && !ctx.config.web.apps.some((a) => a.baseUrl)) return "no dashboard URLs configured (QA_ADMIN_WEB_URL / QA_BUSINESS_WEB_URL)";
   }
   return null;

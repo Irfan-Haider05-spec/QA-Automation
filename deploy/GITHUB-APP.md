@@ -4,8 +4,19 @@ With this App registered once by the operator, a developer connects a repository
 dashboard (project → **CI setup** → **Install VeriQ on GitHub** → pick the repo). VeriQ then
 creates the project API key, stores it as the repository secret `QA_PLATFORM_API_KEY`, sets
 the variable `QA_STAGING_URL`, and opens a pull request with `.github/workflows/qa.yml` and
-`qa.config.ts`. Nothing reaches the default branch until someone merges that pull request,
-and files the repository already has are never overwritten.
+`qa.config.ts`. The pull request is cut from and opens into the branch named in **Branch that
+deploys to staging** (`staging` by default), so production only gets the files through the
+team's usual release; a repository without that branch gets it on its default branch (with a
+staging environment chosen, a missing branch is an error instead). Nothing changes until
+someone merges that pull request, and files the branch already has are never overwritten.
+GitHub runs the nightly schedule only from the default branch, so that part starts once the
+workflow reaches it.
+
+For a frontend project (stack *Frontend / web app*) pick every environment whose dashboards
+it deploys (one per host) and name the deploy checks your host posts on each commit
+(default `*staging*`, e.g. Cloudflare's "Workers Builds: <worker>"). No `QA_STAGING_URL` is
+set: the dashboards' URLs are in `qa.config.ts`, and an environment without dashboards is
+refused before anything is written.
 
 Without the App, everything else works as before: the CI setup tab shows the files to copy.
 

@@ -40,13 +40,13 @@ for (const v of ["SUITE", "CONFIG", "BACKEND_DIR", "BASE_URL", "CHANGED_FROM", "
   check(runStep.env[v] !== undefined && runSh.includes(v), `run.sh input ${v} is passed by action.yml`);
 }
 
-/** The Run step's env with ${{ inputs.x }} / ${{ github.workspace }} resolved like GitHub does */
-function stepEnv(inputs: Record<string, string>, workspace: string) {
+/** A step's env (the Run step by default) with ${{ inputs.x }} / ${{ github.workspace }} resolved like GitHub does */
+function stepEnv(inputs: Record<string, string>, workspace: string, step: any = runStep) {
   const vals: Record<string, string> = Object.fromEntries(Object.entries<any>(action.inputs).map(([k, v]) => [k, String(v.default ?? "")]));
   Object.assign(vals, inputs);
   vals["github-token"] = inputs["github-token"] ?? "ghs_fake_token";
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries<string>(runStep.env)) {
+  for (const [k, v] of Object.entries<string>(step.env)) {
     env[k] = String(v).replace(/\$\{\{\s*inputs\.([a-z0-9-]+)\s*\}\}/g, (_, n) => vals[n] ?? "").replace(/\$\{\{\s*github\.workspace\s*\}\}/g, workspace);
   }
   return env;
@@ -72,6 +72,8 @@ function fakeServer(handler: (r: Req, res: http.ServerResponse) => void) {
 const json = (res: http.ServerResponse, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 
 const comments: Array<{ id: number; body: string }> = [{ id: 1, body: "Looks good to me" }];
+/** Check runs per commit, as hosts (Cloudflare, Vercel…) and this workflow post them */
+const checkRuns: Record<string, Array<{ id: number; name: string; status: string; conclusion: string | null; details_url: string }>> = {};
 let statusCode = 201;
 const github = await fakeServer((r, res) => {
   if (r.auth !== "Bearer ghs_fake_token") return json(res, 401, { message: "Bad credentials" });
@@ -80,6 +82,8 @@ const github = await fakeServer((r, res) => {
   const m = /\/issues\/comments\/(\d+)$/.exec(r.url);
   if (r.method === "PATCH" && m) { comments.find((c) => c.id === Number(m[1]))!.body = r.body.body; return json(res, 200, {}); }
   if (r.method === "POST" && /\/statuses\//.test(r.url)) return json(res, statusCode, statusCode < 300 ? {} : { message: "Resource not accessible by integration" });
+  const cr = /^\/repos\/acme\/shop\/commits\/([0-9a-f]+)\/check-runs\?/.exec(r.url);
+  if (r.method === "GET" && cr) { const runs = checkRuns[cr[1]] ?? []; return json(res, 200, { total_count: runs.length, check_runs: runs }); }
   json(res, 404, { message: "Not Found" });
 });
 
@@ -156,6 +160,7 @@ async function runStep_(inputs: Record<string, string>, event: { name: string; p
     GITHUB_SHA: event.sha, GITHUB_REF_NAME: event.headRef ?? "main", GITHUB_HEAD_REF: event.headRef ?? "", GITHUB_BASE_REF: event.baseRef ?? "",
     GITHUB_RUN_ID: "987", GITHUB_SERVER_URL: "https://github.com", GITHUB_API_URL: github.url,
     GITHUB_WORKSPACE: ws, GITHUB_OUTPUT: files.out, GITHUB_STEP_SUMMARY: files.summary, GITHUB_ACTION_PATH: actionDir,
+    ...(process.env.PLAYWRIGHT_BROWSERS_PATH ? { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } : {}),
     ...stepEnv(inputs, ws),
   };
   // Use the host's native Git Bash on Windows; WSL bash cannot open Windows
@@ -265,6 +270,67 @@ try {
     });
     const repos = Object.values<any>(doc.jobs).flatMap((j) => j.steps.map((st: any) => st.uses).filter((u: string) => u && !u.startsWith("./") && !/^actions\/(checkout|setup-node)@/.test(u)));
     check(jobsOk && repos.length === 0, `generated workflow (${name}) gets the action from the server (${repos.join(", ") || "no repository named"})`);
+    const actionlint = process.env.ACTIONLINT;
+    if (actionlint && fs.existsSync(actionlint)) {
+      const f = path.join(genDir, ".github/workflows", `qa-${name}.yml`);
+      fs.writeFileSync(f, y);
+      const lint = spawnSync(actionlint, [f], { encoding: "utf8" });
+      check(lint.status === 0, `generated workflow (${name}) passes actionlint ${lint.stdout.trim()}`);
+    }
+  }
+
+  // 7. A frontend repository: wait for the host's deploy checks, then open the dashboards
+  const waitStep = action.runs.steps.find((st: any) => st.name === "Wait for the deploy checks");
+  check(waitStep?.if === "inputs.wait-for-checks != ''" && action.runs.steps.indexOf(waitStep) < action.runs.steps.indexOf(runStep), "the deploy-checks step runs before the agent, only when wait-for-checks is set");
+  /** The action's "Wait for the deploy checks" step, verbatim, from the bundle */
+  const runWait = async (inputs: Record<string, string>, sha: string) => {
+    const env = { PATH: process.env.PATH!, HOME: process.env.HOME ?? ws, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/shop", GITHUB_SHA: sha, GITHUB_RUN_ID: "987", GITHUB_API_URL: github.url, ...stepEnv(inputs, ws, waitStep) };
+    const started = Date.now();
+    const child = spawn("bash", ["-c", waitStep.run], { cwd: actionDir, env });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d)); child.stderr.on("data", (d) => (out += d));
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    return { code, out, ms: Date.now() - started };
+  };
+  const own = (sha: string) => ({ id: 1, name: "staging", status: "in_progress", conclusion: null, details_url: `https://github.com/acme/shop/actions/runs/987/job/${sha}` });
+  checkRuns["abc1234def"] = [own("a"), { id: 2, name: "Workers Builds: shop-staging", status: "completed", conclusion: "success", details_url: "https://dash.cloudflare.com/b/2" }];
+  const w1 = await runWait({ "wait-for-checks": "*staging*" }, "abc1234def");
+  check(w1.code === 0 && w1.out.includes("Deployed: Workers Builds: shop-staging") && w1.ms >= 14_000, `deploy checks passed: the step waits one confirming poll, never on its own job (exit ${w1.code}, ${Math.round(w1.ms / 1000)}s)`);
+  checkRuns["bad1234def"] = [own("b"), { id: 3, name: "Workers Builds: shop-staging", status: "completed", conclusion: "failure", details_url: "https://dash.cloudflare.com/b/3" }];
+  const w2 = await runWait({ "wait-for-checks": "Workers Builds: *staging*" }, "bad1234def");
+  check(w2.code === 3 && w2.out.includes('::error title=VeriQ: deploy not ready::Deploy check "Workers Builds: shop-staging" ended with failure') && w2.ms < 10_000, "a failed deploy stops the job at once with an error that names the check");
+  checkRuns["0001234def"] = [{ id: 4, name: "Workers Builds: client-admin-frontend", status: "completed", conclusion: "failure", details_url: "https://dash.cloudflare.com/b/4" }];
+  const w3 = await runWait({ "wait-for-checks": "Vercel", "wait-timeout": "1" }, "0001234def");
+  check(w3.code === 3 && w3.out.includes('waiting for deploy checks matching "Vercel" on 0001234. Checks on this commit: Workers Builds: client-admin-frontend.'), "no matching deploy check: the timeout lists the checks that did appear");
+  const w4 = await runWait({ "wait-for-checks": "*staging*", "github-token": "ghs_wrong" }, "abc1234def");
+  check(w4.code === 3 && w4.out.includes('needs "checks: read"'), "a token that can't read checks fails fast with the permission to add");
+
+  // The generated frontend config, run by the action against the fixture dashboard
+  fs.mkdirSync(path.join(ws, "web"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "web/qa.config.ts"), ci.configTs({ projectName: "Shop web", stack: "web-frontend", accounts: [{ name: "merchantA", role: "MERCHANT", environmentId: ENV_ID }], webApps: [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", environmentId: ENV_ID }] }));
+  const runsBefore = platform.log.filter((x) => x.url === "/api/v1/runner/runs").length;
+  const fe = await runStep_({ config: "web/qa.config.ts", suite: "staging", "platform-url": platform.url, "platform-api-key": KEY, "platform-environment": ENV_ID, "platform-accounts": "true", "after-deploy": "true" }, { name: "push", payload: {}, sha: "abc1234def", headRef: "staging" });
+  const feRuns = platform.log.filter((x) => x.url === "/api/v1/runner/runs");
+  const feUp = feRuns.length > runsBefore ? feRuns.at(-1)!.body : null;
+  const byPlugin = Object.fromEntries((feUp?.results ?? []).map((r: any) => [r.plugin, r]));
+  if (!feUp) console.log(fe.stdout.slice(-3000));
+  check(feUp && byPlugin["web-crawl"]?.status === "failed" && byPlugin["web-a11y"] && byPlugin["web-a11y"].status !== "skipped", `frontend staging: logs in and crawls the dashboard (web-crawl ${byPlugin["web-crawl"]?.status}, web-a11y ${byPlugin["web-a11y"]?.status})`);
+  check(feUp && byPlugin["web-crawl"].findings.some((f: any) => /Uncaught JavaScript error/.test(f.title)), "frontend staging: the planted JavaScript error is found");
+  check(feUp?.environmentId === ENV_ID && feUp?.deploymentId && /Test accounts from the platform: merchantA/.test(fe.stdout), "frontend staging: the run is recorded under its environment and deployment, with the platform's accounts");
+  check(/No backend source \(backend: false\)/.test(fe.stdout) && fe.outputs.code === "1", `frontend staging: no backend needed; the gate fails on the planted bugs (code ${fe.outputs.code})`);
+  const fePr = await runStep_({ config: "web/qa.config.ts", suite: "pr", "platform-url": platform.url, "platform-api-key": KEY }, pr);
+  const prUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)!.body;
+  const secrets = prUp.results.find((r: any) => r.plugin === "secrets");
+  check(fePr.outputs.code !== "2" && secrets && secrets.status !== "skipped", `frontend pull request: the secret scan runs on the frontend's code (${secrets?.status}${secrets?.reason ? `: ${secrets.reason}` : ""})`);
+  for (const [name, opts] of [["frontend", { frontend: true, environmentId: null, environmentIds: [ENV_ID, "44444444-4444-4444-8444-444444444444"], stagingBranch: "staging", platformAccounts: true, deployChecks: "Workers Builds: shop-*" }], ["frontend-pr-only", { frontend: true, environmentId: null, stagingBranch: "staging", platformAccounts: true }]] as const) {
+    const y = ci.workflowYaml({ platformUrl: "https://qa.example.com", ...opts });
+    const doc = parse(y);
+    const withs = Object.values<any>(doc.jobs).flatMap((j) => j.steps.filter((st: any) => st.uses === "./.veriq-action").map((st: any) => st.with));
+    check(withs.length && withs.every((w) => Object.keys(w).every((k) => declared.has(k))), `generated workflow (${name}) only uses inputs the action declares`);
+    if (name === "frontend") {
+      const st = doc.jobs.staging;
+      check(st.strategy.matrix.environment.length === 2 && st.env.QA_PLATFORM_ENV === "${{ matrix.environment }}" && doc.permissions.checks === "read" && !doc.env.QA_PLATFORM_ENV, "generated workflow (frontend): one staging job per environment, with checks: read");
+    } else check(!doc.jobs.staging && !doc.permissions.checks, "generated workflow (frontend-pr-only): pull-request checks only");
     const actionlint = process.env.ACTIONLINT;
     if (actionlint && fs.existsSync(actionlint)) {
       const f = path.join(genDir, ".github/workflows", `qa-${name}.yml`);

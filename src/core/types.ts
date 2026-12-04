@@ -99,7 +99,8 @@ export interface QaPlugin {
   layer: Layer;
   description: string;
   /** Requirements the runner checks before calling run() */
-  needs?: Array<"baseUrl" | "accounts" | "backendDir" | "openapi" | "webApps">;
+  /** backendDir: backend source to read routes from; source: any checked-out code (a frontend repository counts) */
+  needs?: Array<"baseUrl" | "accounts" | "backendDir" | "source" | "openapi" | "webApps">;
   /** Return a string to skip with that reason, or null to run */
   skipReason?(ctx: import("./context.js").RunContext): string | null;
   /**

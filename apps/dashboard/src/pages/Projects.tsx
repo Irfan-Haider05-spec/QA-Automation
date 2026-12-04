@@ -8,7 +8,8 @@ import { Button, Empty, ErrorAlert, Field, Input, Loading, Modal, Ribbon, useToa
 
 export const STACKS: Array<[string, string]> = [
   ["node-express", "Node.js / Express"], ["nestjs", "NestJS"], ["fastapi", "Python / FastAPI"], ["django", "Python / Django"],
-  ["laravel", "PHP / Laravel"], ["openapi-only", "Any stack (I have an OpenAPI spec)"], ["other", "Other"],
+  ["laravel", "PHP / Laravel"], ["openapi-only", "Any stack (I have an OpenAPI spec)"],
+  ["web-frontend", "Frontend / web app (React, Vue, Angular…)"], ["other", "Other"],
 ];
 
 export function NewProjectModal({ onClose }: { onClose: () => void }) {

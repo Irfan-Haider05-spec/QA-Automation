@@ -495,9 +495,20 @@ steps and mongo-indexes live mode against the real server.
 - CI downloads the VeriQ action from its own server (`/api/v1/runner/action.tgz`, project
   API key); no action repository or "GitHub Action" field remains.
 - The pilot project's kit and names are gone; examples and guides are neutral.
+- The setup pull request opens into the staging branch from the CI setup tab, not the
+  default (production) branch; a staging environment with a missing branch is an error.
+
+## Chunk 8i: frontend repositories
+
+- Project stack *Frontend / web app*: the generated config has `backend: false` and the
+  picked environments' dashboards; pull requests get the secret scan, staging pushes run one
+  job per environment (dashboard host) that waits for the host's deploy checks
+  (`wait-for-checks`, new action input and `qa wait-checks`) and then crawls the dashboards
+  logged in; nightly adds Lighthouse.
+- The secret scan runs on any git checkout, so `backend: false` repositories get it too.
 
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
 server, APK and key unavailable), the run against the deployed staging, a real GitHub App
-connection and a real GitHub Actions run of the downloaded action, and a full run on
-Windows. The core is not claimed 100% complete.
+connection and a real GitHub Actions run of the downloaded action (including a real
+Cloudflare deploy check), and a full run on Windows. The core is not claimed 100% complete.
 

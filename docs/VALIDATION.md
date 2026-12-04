@@ -1,5 +1,97 @@
 # VeriQ validation and fixes
 
+## Frontend repositories: wait for the host's deploy, then test in a browser — 4 December 2026
+
+**Why:** the pilot connected its frontend repository first (developers push to its staging
+branch all day). The generated files were backend-only: route checks on the PR, and a staging
+job that waits for `/health` to report a restarted process. A frontend push never restarts
+the backend at `QA_STAGING_URL`, so the job waited 20 minutes, failed before testing, and
+nothing reached the dashboard.
+
+**Deploy checks.** `qa wait-checks --checks "<names>"` (action input `wait-for-checks`, step
+"Wait for the deploy checks") reads the check runs on the pushed commit with the job's token
+and waits for those matching the names (comma-separated, `*` wildcards, case-insensitive):
+Cloudflare Workers Builds, Vercel and Netlify post one while they deploy. Check runs of the
+same workflow run are ignored (so `*staging*` never waits on the `staging` job); a name
+without wildcards must appear; all matches must be finished on two polls in a row with the
+same set (a second worker that starts later is not missed); a failed, cancelled or timed-out
+deploy stops at once, and only skipped/neutral checks mean nothing was deployed (error). A
+re-run replaces the earlier run of the same name. HTTP 401/403/404 stop at once and name the
+missing `checks: read` permission; other errors are retried until the timeout, which lists
+the checks that did appear.
+
+**Frontend projects.** New stack `web-frontend` ("Frontend / web app"). The generated
+`qa.config.ts` has `backend: false`, the accounts, and the dashboards of the picked
+environments; suites: pr `secrets`, staging `web-crawl` + `web-a11y`, nightly adds
+`lighthouse`. A verification covers one host, so a frontend can pick several environments
+(one per dashboard host): the staging job becomes a matrix with one job per environment
+(`QA_PLATFORM_ENV` from the matrix, a concurrency group per environment because test accounts
+allow one session), each app is tagged with its environment and the config keeps only the
+running job's apps; an app without its own account logs in with the first account of its own
+environment, and an account name shared by two environments is listed once. The workflow
+gets `checks: read`, `install-browser`, a 30-minute deploy wait and no backend hint on the PR
+job. Connect accepts `environmentIds` (frontend only) and `deployChecks` (validated: letters,
+digits, spaces and `: * ? . , / ( ) @ + # -`, so nothing can break out of the workflow file);
+an environment without dashboards is refused before a key, secret or branch is created; no
+`QA_STAGING_URL` is set. The CI tab shows checkboxes for the environments (those with
+dashboards are picked by default), the deploy-check field with its validation, and what to add
+when a picked environment has no dashboards.
+
+**Secret scan without backend source.** `secrets` now needs `source` (a git checkout) instead
+of `backendDir`, so `backend: false` repositories are scanned; outside a git repository it is
+still skipped.
+
+**Found while testing:** the first wording of the new input's description in `action.yml`
+contained `: `, which made the whole file invalid YAML (the action would not have loaded at
+all); `test:action` failed on it and it was reworded. The generated `wait-for-checks` value is
+double-quoted for the same reason (`Workers Builds: …`).
+
+**Runs:** typecheck of all workspaces; `test/deploy-checks.test.ts` 11/11 (fake GitHub,
+simulated clock); `test:expanded` 229 tests, 220 pass, 7 skipped, 2 fail only because Firefox
+and WebKit are not installed here (unchanged); selftest all passed; `test:action` all passed,
+now also running the action's "Wait for the deploy checks" step from the bundle against a fake
+GitHub (pass with one confirming poll and never on its own job; failed deploy at once; no
+match times out listing the checks; a token without access names `checks: read`), the
+generated frontend config through the action's Run step against the fixture dashboard
+(login with platform accounts, crawl finds the planted JavaScript error, run recorded under
+its environment and deployment, gate code 1; the PR suite's secret scan runs), and actionlint
+1.7.7 on all four generated workflows (API full, API PR-only, frontend matrix, frontend
+PR-only); API 133/133 on PGlite and on PostgreSQL 16 (frontend connect: two environments on
+two hosts, refused bare environment, refused check names, API project limited to one
+environment, key reads each environment's accounts); runner 13/13; dashboard build and e2e
+79 passed, 1 skipped (CI tab checkboxes, check-name validation, generated files; connect sends
+`environmentIds` and `deployChecks`). Mutation checks: without the own-run exclusion,
+without the confirming poll, without the failed-deploy stop, or counting skipped as deployed,
+`deploy-checks.test.ts` fails; with `secrets` back on `backendDir` a planted key in a
+`backend: false` repository is skipped instead of found.
+
+**Not run:** a real GitHub Actions run of the new staging job and a real Cloudflare Workers
+Builds check (the check-run shape and `filter=latest` default are GitHub's documented API).
+
+## The setup pull request goes into staging — 3 December 2026
+
+**Why:** connecting a repository opened the setup pull request from and into the default
+branch (`main`, production on the pilot repository), although the CI setup tab already asks
+for the branch that deploys to staging. Merging it would have put the workflow straight on
+production.
+
+**Fix.** `setUp` takes the staging branch as `baseBranch`: when the repository has it, the
+`veriq/setup` branch is cut from its head, the existing-file check reads that branch, and the
+pull request opens into it. Without it the default branch is used, except when a staging
+environment is chosen (the workflow tests pushes to that branch): then the connect call fails
+with 400 "has no branch named …" before any secret, variable or branch is written, and the new
+key is revoked. The response and the audit entry carry `baseBranch`; the dashboard says which
+branch the pull request goes into. When that is not the default branch, the pull request text
+says so and that GitHub runs the nightly schedule only from the default branch.
+
+**Runs:** typecheck of all workspaces; API 132/132 on PGlite and on PostgreSQL 16 (the fake
+GitHub now has per-branch heads and records which commit each new branch starts from; tests
+cover staging present, staging missing with and without an environment, and files already on
+staging); mutation checks: opening the pull request into the default branch fails 2 tests,
+dropping the missing-branch error fails 1; runner 13/13; dashboard build and e2e 77 passed,
+1 skipped. Not run: a real GitHub repository (the pilot's open pull request was opened by the
+old code; its base can be changed on GitHub).
+
 ## The action comes from the server; an independent product — 3 December 2026
 
 **Why:** a new customer had to know where the VeriQ GitHub Action lives (`owner/repo@ref`,

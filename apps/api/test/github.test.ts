@@ -16,7 +16,10 @@ const APP_ID = "424242", CLIENT_ID = "Iv1.fake", CLIENT_SECRET = "fake-client-se
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
-interface FakeRepo { full: string; installation: number; archived?: boolean; keys: { publicKey: Uint8Array; privateKey: Uint8Array }; secrets: Map<string, string>; variables: Map<string, string>; main: Map<string, string>; branches: Map<string, Map<string, string>>; pulls: Array<{ head: string; base: string; title: string; body: string }> }
+interface FakeRepo { full: string; installation: number; archived?: boolean; keys: { publicKey: Uint8Array; privateKey: Uint8Array }; secrets: Map<string, string>; variables: Map<string, string>; main: Map<string, string>; branches: Map<string, Map<string, string>>; from: Map<string, string>; pulls: Array<{ head: string; base: string; title: string; body: string }> }
+
+/** Each fake branch's head commit */
+const shaOf = (branch: string) => crypto.createHash("sha1").update(branch).digest("hex");
 
 /** A minimal GitHub: only what VeriQ calls, with GitHub's status codes */
 function fakeGitHub() {
@@ -24,7 +27,7 @@ function fakeGitHub() {
   const users = new Map<string, number[]>(); // OAuth code → installations that GitHub account can access
   const seen: string[] = [];
   const repo = (full: string, installation: number, opts: { archived?: boolean } = {}) => {
-    const r: FakeRepo = { full, installation, archived: opts.archived, keys: sodium.crypto_box_keypair(), secrets: new Map(), variables: new Map(), main: new Map(), branches: new Map(), pulls: [] };
+    const r: FakeRepo = { full, installation, archived: opts.archived, keys: sodium.crypto_box_keypair(), secrets: new Map(), variables: new Map(), main: new Map(), branches: new Map(), from: new Map(), pulls: [] };
     repos.set(full, r);
     return r;
   };
@@ -77,12 +80,14 @@ function fakeGitHub() {
     const variable = /^\/actions\/variables\/(\w+)$/.exec(rest);
     if (req.method === "PATCH" && variable) { r.variables.set(variable[1], body.value); return send(204); }
     const content = /^\/contents\/(.+)$/.exec(rest);
-    if (req.method === "GET" && content) return r.main.has(content[1]) ? send(200, { path: content[1] }) : send(404, { message: "Not Found" });
-    if (req.method === "GET" && rest === "/git/ref/heads/main") return send(200, { object: { sha: "a".repeat(40) } });
+    const ref = url.searchParams.get("ref") ?? "main";
+    if (req.method === "GET" && content) return (ref === "main" ? r.main : r.branches.get(ref))?.has(content[1]) ? send(200, { path: content[1] }) : send(404, { message: "Not Found" });
+    const head = /^\/git\/ref\/heads\/(.+)$/.exec(rest);
+    if (req.method === "GET" && head) return head[1] === "main" || r.branches.has(head[1]) ? send(200, { object: { sha: shaOf(head[1]) } }) : send(404, { message: "Not Found" });
     if (req.method === "POST" && rest === "/git/refs") {
       const name = body.ref.replace("refs/heads/", "");
-      if (r.branches.has(name)) return send(422, { message: "Reference already exists" });
-      r.branches.set(name, new Map()); return send(201, { ref: body.ref });
+      if (name === "main" || r.branches.has(name)) return send(422, { message: "Reference already exists" });
+      r.branches.set(name, new Map()); r.from.set(name, body.sha); return send(201, { ref: body.ref });
     }
     if (req.method === "PUT" && content) {
       const b = r.branches.get(body.branch);
@@ -192,11 +197,13 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   }
   assert.equal((await link(u, "code-b", [2002])).complete.status, 200);
   const repo = gh.repo("acct-2002/shop-api", 2002);
+  const staging = new Map<string, string>();
+  repo.branches.set("release/staging", staging);
   const body = { installationId: 2002, repo: "acct-2002/shop-api", environmentId: envId, stagingBranch: "release/staging" };
 
   const res = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
   assert.equal(res.status, 201, JSON.stringify(res.body));
-  assert.deepEqual(res.body, { repo: "acct-2002/shop-api", pullRequestUrl: "https://github.example.test/acct-2002/shop-api/pull/1", added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false });
+  assert.deepEqual(res.body, { repo: "acct-2002/shop-api", baseBranch: "release/staging", pullRequestUrl: "https://github.example.test/acct-2002/shop-api/pull/1", added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false });
 
   // Secret: a real project key that reads this environment's accounts
   const key = repo.secrets.get("QA_PLATFORM_API_KEY")!;
@@ -205,7 +212,7 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   assert.equal(creds.status, 200); assert.deepEqual(creds.body.credentials.map((c: any) => c.name).sort(), ["merchantA", "merchantB"]);
   assert.equal(repo.variables.get("QA_STAGING_URL"), "https://staging.shop.example.test");
 
-  // Files on a new branch, a pull request into the default branch, nothing on main
+  // Files on a new branch cut from staging, a pull request into staging, nothing on main or staging
   const files = repo.branches.get("veriq/setup")!;
   const workflow = files.get(".github/workflows/qa.yml")!, config = files.get("qa.config.ts")!;
   assert.match(workflow, /QA_PLATFORM_URL: https:\/\/api\.veriq\.example\.test/);
@@ -213,9 +220,10 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   assert.ok(workflow.includes('"$QA_PLATFORM_URL/api/v1/runner/action.tgz"') && workflow.includes("secrets.QA_PLATFORM_API_KEY") && !/uses: [\w.-]+\/[\w.-]+@/.test(workflow.replace(/actions\/(checkout|setup-node)@v4/g, "")), "no third-party action repository in the workflow");
   assert.ok(workflow.includes(`QA_PLATFORM_ENV: ${envId}`) && workflow.includes("uses: ./.veriq-action") && workflow.includes('platform-accounts: "true"') && workflow.includes("branches: [release/staging]"));
   assert.ok(config.includes("auto: true") && config.includes('owner: "merchantA", attacker: "merchantB"') && config.includes('project: "Shop API"'));
-  assert.equal(repo.main.size, 0);
-  assert.deepEqual({ head: repo.pulls[0].head, base: repo.pulls[0].base }, { head: "veriq/setup", base: "main" });
+  assert.equal(repo.main.size, 0); assert.equal(staging.size, 0);
+  assert.deepEqual({ head: repo.pulls[0].head, base: repo.pulls[0].base, from: repo.from.get("veriq/setup") }, { head: "veriq/setup", base: "release/staging", from: shaOf("release/staging") });
   assert.ok(repo.pulls[0].body.includes(`https://veriq.example.test/o/${u.orgId}/projects/${u.projectId}`));
+  assert.ok(repo.pulls[0].body.includes("It goes into `release/staging`, not `main`") && repo.pulls[0].body.includes("nightly suite starts once the workflow also reaches `main`"));
   // Tokens never reach logs or responses: only the fake saw them
   assert.ok(!JSON.stringify(res.body).includes("ghs_") && !JSON.stringify(res.body).includes(key));
 
@@ -234,11 +242,11 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   assert.equal((await runnerCreds(key, envId)).status, 401);
   assert.equal((await runnerCreds(newKey, envId)).status, 200);
 
-  // Files the team already has are never overwritten: nothing to add → no pull request
-  repo.main.set(".github/workflows/qa.yml", "team's own"); repo.main.set("qa.config.ts", "team's own");
+  // Files the team already has on staging are never overwritten: nothing to add → no pull request
+  staging.set(".github/workflows/qa.yml", "team's own"); staging.set("qa.config.ts", "team's own");
   const done = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
   assert.equal(done.status, 201);
-  assert.deepEqual({ pr: done.body.pullRequestUrl, already: done.body.alreadyConfigured, skipped: done.body.skipped }, { pr: null, already: true, skipped: [".github/workflows/qa.yml", "qa.config.ts"] });
+  assert.deepEqual({ pr: done.body.pullRequestUrl, already: done.body.alreadyConfigured, skipped: done.body.skipped, base: done.body.baseBranch }, { pr: null, already: true, skipped: [".github/workflows/qa.yml", "qa.config.ts"], base: "release/staging" });
   assert.equal(repo.pulls.length, 2);
 
   // Disconnect: the repository's key stops working
@@ -263,6 +271,12 @@ test("connect fails cleanly: unlinked installation, unreachable or archived repo
   assert.equal((await connect(3003, "acct-3003/old")).status, 409);
   assert.equal((await connect(3003, "not a repo")).status, 400);
   assert.equal((await connect(3003, "acct-3003/x", { stagingBranch: "../main" })).status, 400);
+  // With a staging environment the staging branch must exist: no silent pull request into production
+  const env = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/environments`, { token: u.token, body: { name: "Staging", apiBaseUrl: "https://staging.app.example.test" } });
+  const noBranch = gh.repo("acct-3003/no-staging", 3003);
+  const nb = await connect(3003, "acct-3003/no-staging", { environmentId: env.body.environment.id, stagingBranch: "staging" });
+  assert.equal(nb.status, 400); assert.match(nb.body.error.message, /has no branch named "staging"/);
+  assert.deepEqual({ secrets: noBranch.secrets.size, variables: noBranch.variables.size, pulls: noBranch.pulls.length, branches: noBranch.branches.size }, { secrets: 0, variables: 0, pulls: 0, branches: 0 });
   assert.equal(await activeKeys(), 0);
 
   // PR-only project (no environment): no variable, a workflow without the staging job
@@ -272,10 +286,88 @@ test("connect fails cleanly: unlinked installation, unreachable or archived repo
   assert.equal(repo.variables.size, 0);
   assert.ok(!repo.branches.get("veriq/setup")!.get(".github/workflows/qa.yml")!.includes("staging:"));
   assert.equal(await activeKeys(), 1);
+  // Without a staging branch the pull request goes into the default branch and says nothing about staging
+  assert.deepEqual({ base: ok.body.baseBranch, pr: repo.pulls[0].base, from: repo.from.get("veriq/setup") }, { base: "main", pr: "main", from: shaOf("main") });
+  assert.ok(repo.pulls[0].body.includes("It goes into `main`.") && !repo.pulls[0].body.includes("nightly"));
+  // A repository that has a staging branch gets the pull request there, even for pull-request checks only
+  const withStaging = gh.repo("acct-3003/with-staging", 3003);
+  withStaging.branches.set("staging", new Map());
+  const st = await connect(3003, "acct-3003/with-staging");
+  assert.equal(st.status, 201, JSON.stringify(st.body));
+  assert.deepEqual({ base: st.body.baseBranch, pr: withStaging.pulls[0].base, from: withStaging.from.get("veriq/setup") }, { base: "staging", pr: "staging", from: shaOf("staging") });
+  assert.equal(await activeKeys(), 1);
 
   // A developer can't connect
   const dev = await addMember(api, u, "developer");
   assert.equal((await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: dev.token, body: { installationId: 3003, repo: "acct-3003/fresh", environmentId: null } })).status, 403);
+});
+
+test("a frontend project: dashboards in the config, staging waits for the host's deploy checks, no QA_STAGING_URL", async () => {
+  const u = await signup(api, "gh-web");
+  const project = await api.call("POST", `/orgs/${u.orgId}/projects`, { token: u.token, body: { name: "Shop dashboards", stack: "web-frontend" } });
+  assert.equal(project.status, 201, JSON.stringify(project.body));
+  assert.equal(project.body.project.stack, "web-frontend");
+  const projectId = project.body.project.id as string;
+  const p = (path: string) => `/orgs/${u.orgId}/projects/${projectId}${path}`;
+  assert.equal((await link({ ...u, projectId }, "code-web", [5005])).complete.status, 200);
+  const repo = gh.repo("acct-5005/shop-web", 5005);
+  repo.branches.set("staging", new Map());
+
+  // A staging environment without dashboards: nothing to open, so nothing is set up and no key stays valid
+  const bare = await api.call("POST", p("/environments"), { token: u.token, body: { name: "Bare", apiBaseUrl: "https://bare.shop.example.test" } });
+  const refused = await api.call("POST", p("/github/connect"), { token: u.token, body: { installationId: 5005, repo: "acct-5005/shop-web", environmentId: bare.body.environment.id } });
+  assert.equal(refused.status, 400); assert.match(refused.body.error.message, /Add the staging dashboards to Bare first/);
+  assert.deepEqual({ secrets: repo.secrets.size, pulls: repo.pulls.length }, { secrets: 0, pulls: 0 });
+
+  // One environment per dashboard host (one verification each), each with its own test accounts
+  const mkEnv = async (name: string, webApps: object[], accounts: Array<[string, string]>) => {
+    const e = await api.call("POST", p("/environments"), { token: u.token, body: { name, webApps } });
+    assert.equal(e.status, 201, JSON.stringify(e.body));
+    for (const [n, role] of accounts) assert.equal((await api.call("POST", p(`/environments/${e.body.environment.id}/credentials`), { token: u.token, body: { name: n, role, identifier: `${n}@shop.test`, secret: "pw-123456" } })).status, 201);
+    return e.body.environment.id as string;
+  };
+  const adminEnv = await mkEnv("Staging admin", [{ name: "admin", baseUrl: "https://admin-staging.shop.example.test", loginPath: "/login", account: "admin" }], [["admin", "ADMIN"]]);
+  const bizEnv = await mkEnv("Staging business", [{ name: "business", baseUrl: "https://business-staging.shop.example.test", loginPath: "/auth/login" }], [["owner", "OWNER"], ["admin", "ADMIN"]]);
+  const connectBody = (extra: object) => ({ installationId: 5005, repo: "acct-5005/shop-web", environmentId: null, environmentIds: [adminEnv, bizEnv], ...extra });
+  // Check names end up inside the workflow file: quotes and expressions are refused
+  for (const bad of ["x' || 'y", "${{ secrets.X }}", "a\nb", "a\"b"]) {
+    const r = await api.call("POST", p("/github/connect"), { token: u.token, body: connectBody({ deployChecks: bad }) });
+    assert.equal(r.status, 400, bad);
+  }
+  // An API project tests one environment
+  const apiProject = await api.call("POST", `/orgs/${u.orgId}/projects`, { token: u.token, body: { name: "Shop API", stack: "node-express" } });
+  const two = await api.call("POST", `/orgs/${u.orgId}/projects/${apiProject.body.project.id}/github/connect`, { token: u.token, body: { installationId: 5005, repo: "acct-5005/shop-web", environmentId: null, environmentIds: [adminEnv, bizEnv] } });
+  assert.equal(two.status, 404, "the environments belong to the frontend project");
+  assert.equal(repo.secrets.size, 0);
+
+  const res = await api.call("POST", p("/github/connect"), { token: u.token, body: connectBody({ deployChecks: "Workers Builds: shop-*-staging" }) });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.equal(res.body.baseBranch, "staging");
+  assert.match(repo.secrets.get("QA_PLATFORM_API_KEY")!, /^qak_/);
+  assert.equal(repo.variables.size, 0, "a frontend gets no QA_STAGING_URL: its URLs are the dashboards in qa.config.ts");
+
+  const files = repo.branches.get("veriq/setup")!;
+  const workflow = files.get(".github/workflows/qa.yml")!, config = files.get("qa.config.ts")!;
+  assert.ok(workflow.includes(`wait-for-checks: "\${{ github.event_name == 'push' && 'Workers Builds: shop-*-staging' || '' }}"`), workflow);
+  assert.ok(workflow.includes("  checks: read") && workflow.includes('install-browser: "true"') && workflow.includes('wait-timeout: "1800"') && workflow.includes("branches: [staging]"));
+  // One staging job per environment: runs are recorded under it, and each uses its own accounts
+  assert.ok(workflow.includes(`environment: [${adminEnv}, ${bizEnv}]`) && workflow.includes("QA_PLATFORM_ENV: ${{ matrix.environment }}") && workflow.includes("group: qa-staging-${{ matrix.environment }}"), workflow);
+  assert.ok(!workflow.includes(`QA_PLATFORM_ENV: ${adminEnv}`), "no single environment for the whole workflow");
+  assert.ok(!workflow.includes("wait-for-deploy") && !workflow.includes("base-url") && !workflow.includes("QA_STAGING_URL"), "no backend health wait, no API URL");
+  assert.ok(config.includes("backend: false") && config.includes('staging: ["web-crawl", "web-a11y"]') && config.includes('pr: ["secrets"]'));
+  assert.ok(config.includes(`{ name: "admin", baseUrl: "https://admin-staging.shop.example.test", loginPath: "/login", account: "admin", environment: "${adminEnv}" }`), config);
+  // An app without its own account logs in with the first account of its own environment
+  assert.ok(config.includes(`{ name: "business", baseUrl: "https://business-staging.shop.example.test", loginPath: "/auth/login", account: "owner", environment: "${bizEnv}" }`));
+  assert.ok(config.includes("app.environment === process.env.QA_PLATFORM_ENV"));
+  assert.equal(config.match(/^ {4}admin: \{/gm)?.length, 1, "an account name shared by two environments is listed once");
+  assert.ok(config.includes("owner: { identifier: process.env.QA_OWNER_ID") && !/routesIndex|route-auth|api-smoke|tenantIsolation/.test(config), "accounts kept; nothing about backend routes");
+  // The key reads each environment's accounts
+  const key = repo.secrets.get("QA_PLATFORM_API_KEY")!;
+  assert.deepEqual((await runnerCreds(key, adminEnv)).body.credentials.map((c: any) => c.name), ["admin"]);
+  assert.deepEqual((await runnerCreds(key, bizEnv)).body.credentials.map((c: any) => c.name).sort(), ["admin", "owner"]);
+  const text = repo.pulls[0].body;
+  assert.ok(text.includes("scans every pull request for committed secrets") && text.includes("(`Workers Builds: shop-*-staging`)") && text.includes("opens the dashboards of Staging admin and Staging business") && text.includes("the staging dashboards and the test account each one logs in with"));
+  assert.ok(!text.includes("QA_STAGING_URL") && !text.includes("reads your routes"));
 });
 
 test("uninstall webhook: signature required, installation forgotten everywhere", async () => {

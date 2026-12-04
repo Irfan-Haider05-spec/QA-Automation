@@ -8,7 +8,8 @@
  *
  * Setup: VeriQ writes the CI secret (encrypted with the repository's public key, as GitHub
  * requires: a libsodium sealed box), the variables, then the workflow and config files on a new
- * branch, and opens a pull request. Files that already exist on the default branch are never
+ * branch, and opens a pull request into the team's staging branch (the default branch only when
+ * the repository has no such branch). Files that already exist on that branch are never
  * overwritten. Tokens, keys and secret values are never logged or put in error messages.
  */
 import crypto from "node:crypto";
@@ -26,10 +27,16 @@ export interface SetupRequest {
   secrets: Record<string, string>;
   variables: Record<string, string>;
   title: string;
-  body: string;
+  /** The pull request text, written once the branch it opens into is known */
+  body: (base: SetupBase) => string;
   commitMessage: string;
+  /** Open the pull request into this branch when the repository has it (else the default branch) */
+  baseBranch?: string;
+  /** Fail instead of falling back to the default branch when `baseBranch` is missing */
+  baseRequired?: boolean;
 }
-export interface SetupResult { pullRequestUrl: string | null; branch: string | null; added: string[]; skipped: string[] }
+export interface SetupBase { branch: string; defaultBranch: string }
+export interface SetupResult { pullRequestUrl: string | null; branch: string | null; baseBranch: string; added: string[]; skipped: string[] }
 
 export interface GitHubApp {
   slug: string;
@@ -174,6 +181,22 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
       const t = await installationToken(req.installationId);
       const base = `${api}/repos/${segments(req.repo)}`;
 
+      // 0. The branch the files go into: the team's staging branch when it exists, so
+      //    production (the default branch) only gets them through the team's own release
+      const headOf = async (branch: string) => {
+        const r = await call("GET", `${base}/git/ref/heads/${segments(branch)}`, t, undefined, [404]);
+        if (r.status === 404) return null;
+        const sha = r.data?.object?.sha;
+        if (typeof sha !== "string") throw new GitHubError(502, `GitHub did not return the commit of ${branch}`);
+        return sha;
+      };
+      let baseBranch = repo.defaultBranch, baseSha: string | null = null;
+      if (req.baseBranch && req.baseBranch !== repo.defaultBranch) {
+        baseSha = await headOf(req.baseBranch);
+        if (baseSha) baseBranch = req.baseBranch;
+        else if (req.baseRequired) throw new GitHubError(400, `${req.repo} has no branch named "${req.baseBranch}". Enter the branch that deploys to staging`);
+      }
+
       // 1. CI secret and variables first, so the pull request's own run can already report
       const secretNames = Object.keys(req.secrets);
       if (secretNames.length) {
@@ -187,18 +210,17 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
         if (r.status === 409) await call("PATCH", `${base}/actions/variables/${encodeURIComponent(name)}`, t, { name, value }, [204]);
       }
 
-      // 2. Only files the default branch doesn't have yet: never overwrite the team's own
+      // 2. Only files the base branch doesn't have yet: never overwrite the team's own
       const missing: SetupFile[] = [], skipped: string[] = [];
       for (const f of req.files) {
-        const r = await call("GET", `${base}/contents/${segments(f.path)}?ref=${encodeURIComponent(repo.defaultBranch)}`, t, undefined, [404]);
+        const r = await call("GET", `${base}/contents/${segments(f.path)}?ref=${encodeURIComponent(baseBranch)}`, t, undefined, [404]);
         if (r.status === 404) missing.push(f); else skipped.push(f.path);
       }
-      if (!missing.length) return { pullRequestUrl: null, branch: null, added: [], skipped };
+      if (!missing.length) return { pullRequestUrl: null, branch: null, baseBranch, added: [], skipped };
 
-      // 3. A new branch from the default branch, the files, and the pull request
-      const { data: head } = await call("GET", `${base}/git/ref/heads/${segments(repo.defaultBranch)}`, t);
-      const sha = head?.object?.sha;
-      if (typeof sha !== "string") throw new GitHubError(502, "GitHub did not return the default branch's commit");
+      // 3. A new branch from the base branch, the files, and the pull request into it
+      const sha = baseSha ?? await headOf(baseBranch);
+      if (!sha) throw new GitHubError(502, `GitHub did not return the commit of ${baseBranch}`);
       let branch = "veriq/setup";
       for (let attempt = 0; ; attempt++) {
         const r = await call("POST", `${base}/git/refs`, t, { ref: `refs/heads/${branch}`, sha }, [422]);
@@ -209,8 +231,9 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
       for (const f of missing) {
         await call("PUT", `${base}/contents/${segments(f.path)}`, t, { message: req.commitMessage, content: Buffer.from(f.content, "utf8").toString("base64"), branch });
       }
-      const { data: pr } = await call("POST", `${base}/pulls`, t, { title: req.title, head: branch, base: repo.defaultBranch, body: req.body });
-      return { pullRequestUrl: typeof pr?.html_url === "string" ? pr.html_url : null, branch, added: missing.map((f) => f.path), skipped };
+      const body = req.body({ branch: baseBranch, defaultBranch: repo.defaultBranch });
+      const { data: pr } = await call("POST", `${base}/pulls`, t, { title: req.title, head: branch, base: baseBranch, body });
+      return { pullRequestUrl: typeof pr?.html_url === "string" ? pr.html_url : null, branch, baseBranch, added: missing.map((f) => f.path), skipped };
     },
   };
 }

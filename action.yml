@@ -42,8 +42,11 @@ inputs:
   wait-for-deploy:
     description: Before testing, wait until base-url serves a process that started after this job did
     default: "false"
+  wait-for-checks:
+    description: Before testing, wait until the deploy checks your host posts on this commit (Cloudflare Workers Builds, Vercel, Netlify) have passed. Comma-separated names, * wildcards. The workflow needs the checks read permission
+    default: ""
   wait-timeout:
-    description: Seconds to wait for the deployment
+    description: Seconds to wait for the deployment (wait-for-deploy and wait-for-checks)
     default: "1200"
   health-path:
     description: Health endpoint used by wait-for-deploy
@@ -110,6 +113,16 @@ runs:
       if: inputs.install-schemathesis == 'true'
       shell: bash
       run: pipx install schemathesis
+
+    - name: Wait for the deploy checks
+      if: inputs.wait-for-checks != ''
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        CHECKS: ${{ inputs.wait-for-checks }}
+        WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        QA_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node --import tsx src/cli.ts wait-checks --checks "$CHECKS" --timeout "$WAIT_TIMEOUT"
 
     - name: Wait for the deployment
       if: inputs.wait-for-deploy == 'true'

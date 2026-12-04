@@ -49,7 +49,7 @@ function trackedFiles(dir: string): string[] {
 export const secretsPlugin: QaPlugin = {
   name: "secrets",
   layer: "static",
-  needs: ["backendDir"],
+  needs: ["source"],
   description: "Committed credentials and .env files",
   async run(ctx) {
     const dir = ctx.config.backend.dir;

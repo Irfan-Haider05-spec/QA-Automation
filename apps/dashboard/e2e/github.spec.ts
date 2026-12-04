@@ -81,7 +81,7 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   await page.route("**/api/v1/orgs/*/projects/*/github/connect", async (r) => {
     connectBody = r.request().postDataJSON();
     connection = { repo: connectBody.repo, installationId: 77, pullRequestUrl: "https://github.com/acme/orders-api/pull/12", connectedAt: new Date().toISOString() };
-    await json(r, { repo: connectBody.repo, pullRequestUrl: connection.pullRequestUrl, added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false }, 201);
+    await json(r, { repo: connectBody.repo, baseBranch: connectBody.stagingBranch, pullRequestUrl: connection.pullRequestUrl, added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false }, 201);
   });
 
   await login(page, owner.email);
@@ -89,11 +89,12 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   const panel = page.getByTestId("connect-github");
   await expect(panel.getByRole("heading", { name: "Connect GitHub repo" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Or set it up by hand" })).toBeVisible();
-  // The operator's action is prefilled, so the developer has nothing to type
   // Nothing to fill in before connecting: the workflow gets the action from this server
   await expect(page.getByLabel("GitHub Action", { exact: true })).toHaveCount(0);
   await expect(page.getByTestId("file-.github/workflows/qa.yml")).toContainText("uses: ./.veriq-action");
   await expect(panel).toContainText("QA_STAGING_URL");
+  // The pull request goes into the staging branch, not production
+  await expect(panel).toContainText("opens a pull request with the two files below into staging");
 
   // GitHub round trip: install → callback → back on this tab
   // (the page is already on the CI tab, so wait for the callback's request, not just the URL)
@@ -110,6 +111,7 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   await toast(page, "Setup pull request opened");
   expect(connectBody).toEqual({ installationId: 77, repo: "acme/orders-api", environmentId: envId, stagingBranch: "staging" });
   await expect(panel.getByRole("status")).toContainText("Secret and variable set on acme/orders-api");
+  await expect(panel.getByRole("status")).toContainText("Review and merge the setup pull request into staging");
   await expect(panel.getByRole("link", { name: "Review and merge the setup pull request" })).toHaveAttribute("href", "https://github.com/acme/orders-api/pull/12");
   await expect(panel).toContainText("Connected to acme/orders-api");
 
@@ -148,4 +150,40 @@ test("the callback explains a missing sign-in code instead of failing silently",
   await expect(page.getByRole("heading", { name: "Connecting GitHub" })).toBeVisible();
   await expect(page.locator(".alert.error")).toContainText("Request user authorization (OAuth) during installation");
   await expect(page).toHaveURL(/\/github\/callback$/);
+});
+
+test("a frontend project connects every picked environment with its deploy checks", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const auth = { authorization: `Bearer ${owner.token}` };
+  const project = (await (await request.post(`${API}/orgs/${owner.orgId}/projects`, { headers: auth, data: { name: "Orders dashboards", stack: "web-frontend" } })).json()).project;
+  const mkEnv = async (name: string, host: string) =>
+    (await (await request.post(`${API}/orgs/${owner.orgId}/projects/${project.id}/environments`, { headers: auth, data: { name, webApps: [{ name: name.split(" ")[1], baseUrl: `https://${host}`, loginPath: "/login" }] } })).json()).environment.id as string;
+  const adminEnv = await mkEnv("Staging admin", "admin-staging.acme.test");
+  const bizEnv = await mkEnv("Staging business", "business-staging.acme.test");
+  let connectBody: any;
+  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", githubUrl: "https://github.com", installations: [{ installationId: 88, account: "acme", accountType: "Organization", createdAt: new Date().toISOString() }] }));
+  await page.route("**/api/v1/orgs/*/github/installations/88/repos", (r) => json(r, { repos: [{ fullName: "acme/orders-web", private: true, defaultBranch: "main", archived: false }] }));
+  await page.route("**/api/v1/orgs/*/projects/*/github", (r) => json(r, { connection: null }));
+  await page.route("**/api/v1/orgs/*/projects/*/github/connect", async (r) => {
+    connectBody = r.request().postDataJSON();
+    await json(r, { repo: connectBody.repo, baseBranch: "staging", pullRequestUrl: "https://github.com/acme/orders-web/pull/3", added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false }, 201);
+  });
+
+  await login(page, owner.email);
+  await page.goto(`/o/${owner.orgId}/projects/${project.id}/ci`);
+  const panel = page.getByTestId("connect-github");
+  // A frontend's URLs are its dashboards: no QA_STAGING_URL variable
+  await expect(panel).toContainText("opens a pull request with the two files below into staging");
+  await expect(panel).not.toContainText("QA_STAGING_URL");
+  await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*-staging");
+  await panel.getByLabel("Repository").selectOption("acme/orders-web");
+  // An invalid check name keeps the button off until it is fixed
+  await page.getByLabel("Deploy checks to wait for").fill('a"b');
+  await expect(panel.getByRole("button", { name: "Open setup pull request" })).toBeDisabled();
+  await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*-staging");
+  await panel.getByRole("button", { name: "Open setup pull request" }).click();
+  await expect(panel.getByRole("status")).toContainText("Secret set on acme/orders-web");
+  await expect(panel.getByRole("status")).toContainText("Review and merge the setup pull request into staging");
+  expect(connectBody).toEqual({ installationId: 88, repo: "acme/orders-web", environmentId: adminEnv, environmentIds: [adminEnv, bizEnv], stagingBranch: "staging", deployChecks: "Workers Builds: orders-*-staging" });
+  expect(errors).toEqual([]);
 });

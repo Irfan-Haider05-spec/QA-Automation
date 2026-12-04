@@ -12,7 +12,7 @@ import type { Query } from "../../db/index.js";
 
 export const ProjectsRouter = Router({ mergeParams: true });
 
-const STACKS = ["node-express", "nestjs", "fastapi", "django", "laravel", "openapi-only", "other"] as const;
+const STACKS = ["node-express", "nestjs", "fastapi", "django", "laravel", "openapi-only", "web-frontend", "other"] as const;
 const zProjectBody = z.object({
   name: zName,
   clientId: z.string().uuid().nullable().optional(),

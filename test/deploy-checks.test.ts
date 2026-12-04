@@ -1,0 +1,139 @@
+/**
+ * Waiting for a host's deploy checks (qa wait-checks): the staging job of a frontend waits until
+ * Cloudflare/Vercel/Netlify report the pushed commit deployed, never on its own jobs, and stops
+ * at once when the deploy failed.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseChecks, waitForChecks, type CheckRun } from '../src/core/deploy-checks.js';
+
+const SHA = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+const RUN = '987654';
+const own = (id: number, status = 'in_progress'): CheckRun => ({ id, name: 'staging', status, conclusion: null, details_url: `https://github.com/acme/web/actions/runs/${RUN}/job/1` });
+const cf = (id: number, name: string, status: string, conclusion: string | null = null): CheckRun => ({ id, name, status, conclusion, details_url: 'https://dash.cloudflare.com/x' });
+
+/** A fake GitHub that answers poll N with polls[N] (the last one repeats); records each request */
+function fakeGitHub(polls: Array<CheckRun[] | number>) {
+  let i = 0;
+  const calls: Array<{ url: string; auth: string | null }> = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, auth: new Headers(init?.headers).get('authorization') });
+    const page = Number(new URL(url).searchParams.get('page'));
+    const answer = polls[Math.min(i, polls.length - 1)];
+    if (page === 1) i++;
+    if (typeof answer === 'number') return new Response('{"message":"nope"}', { status: answer });
+    const slice = answer.slice((page - 1) * 100, page * 100);
+    return new Response(JSON.stringify({ total_count: answer.length, check_runs: slice }), { status: 200 });
+  }) as typeof fetch;
+  return { fetchImpl, calls, polls: () => i };
+}
+
+function run(polls: Array<CheckRun[] | number>, checks: string, timeoutMs = 600_000) {
+  const gh = fakeGitHub(polls);
+  let t = 0;
+  const lines: string[] = [];
+  const result = waitForChecks({
+    checks, repo: 'acme/web', sha: SHA, token: 'ghs_test', runId: RUN, timeoutMs, pollMs: 15_000,
+    fetch: gh.fetchImpl, sleep: async (ms) => { t += ms; }, now: () => t, log: (l) => lines.push(l),
+  });
+  return { result, gh, lines, elapsed: () => t };
+}
+
+test('waits while the deploy builds, then passes once it has finished twice in a row', async () => {
+  const { result, gh, lines } = run([
+    [own(1)],
+    [own(1), cf(10, 'Workers Builds: web-staging', 'queued')],
+    [own(1), cf(10, 'Workers Builds: web-staging', 'in_progress')],
+    [own(1), cf(10, 'Workers Builds: web-staging', 'completed', 'success')],
+  ], 'Workers Builds: *staging*');
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.message, 'Deployed: Workers Builds: web-staging');
+  assert.equal(gh.polls(), 5, 'one extra poll confirms nothing else started');
+  assert.equal(gh.calls[0].auth, 'Bearer ghs_test');
+  assert.match(gh.calls[0].url, /^https:\/\/api\.github\.com\/repos\/acme\/web\/commits\/a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2\/check-runs\?per_page=100&page=1$/);
+  assert.ok(lines.some((l) => l.includes('Workers Builds: web-staging (in_progress)')));
+});
+
+test('a pattern that also matches this workflow\'s own job never waits on it', async () => {
+  // "*staging*" matches the job named "staging", which is still running while it waits
+  const r = await run([[own(1), cf(10, 'Workers Builds: web-staging', 'completed', 'success')]], '*staging*').result;
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(r.matched.map((m) => m.name), ['Workers Builds: web-staging']);
+});
+
+test('a failed or cancelled deploy stops the wait at once', async () => {
+  for (const conclusion of ['failure', 'cancelled', 'timed_out']) {
+    const { result, gh } = run([[cf(10, 'Workers Builds: web-staging', 'completed', conclusion), cf(11, 'Workers Builds: api-staging', 'in_progress')]], '*staging*');
+    const r = await result;
+    assert.equal(r.ok, false);
+    assert.equal(r.message, `Deploy check "Workers Builds: web-staging" ended with ${conclusion}: not testing the previous deploy.`);
+    assert.equal(gh.polls(), 1);
+  }
+});
+
+test('a re-run that passes replaces the failed run of the same check', async () => {
+  const r = await run([[cf(10, 'Vercel', 'completed', 'failure'), cf(12, 'Vercel', 'completed', 'success')]], 'Vercel').result;
+  assert.equal(r.ok, true, r.message);
+});
+
+test('skipped checks mean nothing was deployed; a mix tests what was deployed', async () => {
+  const skipped = await run([[cf(10, 'Workers Builds: a-staging', 'completed', 'skipped'), cf(11, 'Workers Builds: b-staging', 'completed', 'neutral')]], '*staging*').result;
+  assert.equal(skipped.ok, false);
+  assert.match(skipped.message, /^Deploy checks finished without deploying \(Workers Builds: a-staging: skipped, Workers Builds: b-staging: neutral\)/);
+  const mixed = await run([[cf(10, 'Workers Builds: a-staging', 'completed', 'success'), cf(11, 'Workers Builds: b-staging', 'completed', 'skipped')]], '*staging*').result;
+  assert.equal(mixed.ok, true);
+  assert.equal(mixed.message, 'Deployed: Workers Builds: a-staging (not deployed: Workers Builds: b-staging)');
+});
+
+test('a second deploy that starts after the first finished is waited for too', async () => {
+  const { result, gh } = run([
+    [cf(10, 'Workers Builds: admin-staging', 'completed', 'success')],
+    [cf(10, 'Workers Builds: admin-staging', 'completed', 'success'), cf(11, 'Workers Builds: business-staging', 'queued')],
+    [cf(10, 'Workers Builds: admin-staging', 'completed', 'success'), cf(11, 'Workers Builds: business-staging', 'completed', 'success')],
+  ], 'Workers Builds: *staging*');
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.message, 'Deployed: Workers Builds: admin-staging, Workers Builds: business-staging');
+  assert.equal(gh.polls(), 4);
+});
+
+test('an exact name must appear even when other matches are done', async () => {
+  const { result, elapsed } = run([[cf(10, 'Netlify: admin', 'completed', 'success')]], 'Netlify: admin, Netlify: business', 120_000);
+  const r = await result;
+  assert.equal(r.ok, false);
+  assert.match(r.message, /^Timed out after 120s waiting for deploy checks matching "Netlify: admin, Netlify: business" on a1b2c3d\. Checks on this commit: Netlify: admin\.$/);
+  assert.ok(elapsed() <= 120_000);
+});
+
+test('nothing matching ever appears: the timeout names the checks that did', async () => {
+  const r = await run([[own(1), cf(10, 'Workers Builds: client-admin-frontend', 'completed', 'failure')]], 'Vercel*', 60_000).result;
+  assert.equal(r.ok, false);
+  assert.equal(r.message, 'Timed out after 60s waiting for deploy checks matching "Vercel*" on a1b2c3d. Checks on this commit: Workers Builds: client-admin-frontend.');
+});
+
+test('missing permission fails fast with the fix; a server error is retried', async () => {
+  const denied = await run([403], '*staging*').result;
+  assert.equal(denied.ok, false);
+  assert.equal(denied.message, 'GitHub refused to list the checks of a1b2c3d (HTTP 403). The workflow needs "checks: read" in its permissions.');
+  const { result, lines } = run([502, [cf(10, 'Workers Builds: web-staging', 'completed', 'success')]], '*staging*');
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.ok(lines.some((l) => l.includes("Couldn't read the checks yet (HTTP 502)")));
+});
+
+test('more than 100 checks on a commit are read page by page', async () => {
+  const many = Array.from({ length: 140 }, (_, n) => cf(100 + n, `Lint ${n}`, 'completed', 'success'));
+  many.push(cf(500, 'Workers Builds: web-staging', 'completed', 'success'));
+  const { result, gh } = run([many], '*staging*');
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.ok(gh.calls.some((c) => c.url.endsWith('&page=2')));
+});
+
+test('check names are validated before any request', async () => {
+  assert.throws(() => parseChecks(' , '), /Name at least one deploy check/);
+  assert.deepEqual(parseChecks('Vercel, Workers Builds: *staging*'), { patterns: ['Vercel', 'Workers Builds: *staging*'], required: ['Vercel'] });
+  await assert.rejects(waitForChecks({ checks: 'x', repo: 'not a repo', sha: SHA, token: 't', timeoutMs: 1000 }), /Not a repository/);
+  await assert.rejects(waitForChecks({ checks: 'x', repo: 'a/b', sha: 'main', token: 't', timeoutMs: 1000 }), /Not a commit/);
+});

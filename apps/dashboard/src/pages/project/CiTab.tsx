@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { Link, useOutletContext, useParams } from "react-router-dom";
-import { useApiKeys, useCredentials, useDeployments, useEnvironments, useGitHub } from "../../api/queries";
-import { PLATFORM_URL } from "../../api/client";
-import type { Project } from "../../api/types";
+import { keys, useApiKeys, useDeployments, useEnvironments, useGitHub } from "../../api/queries";
+import { api, PLATFORM_URL } from "../../api/client";
+import type { Credential, Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
-import { configTs, workflowYaml } from "../../lib/ci";
+import { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isFrontend, workflowYaml } from "../../lib/ci";
 import { Button, Empty, ErrorAlert, Field, Input, Loading, RunStatusLabel, When } from "../../components/ui";
 import { ConnectGitHub } from "./ConnectGitHub";
 
@@ -72,23 +73,53 @@ export function CiTab() {
   // null = not chosen yet (pick the first environment); "" = the user chose pull requests only
   const [picked, setPicked] = useState<string | null>(null);
   const [branch, setBranch] = useState("staging");
+  const [deployChecks, setDeployChecks] = useState(DEFAULT_DEPLOY_CHECKS);
+  const frontend = isFrontend(project.stack);
+  const checksValid = DEPLOY_CHECKS_RE.test(deployChecks.trim());
   const github = useGitHub(orgId);
+  // Frontend: one environment per dashboard host, all tested (by default every one with dashboards)
+  const [pickedMany, setPickedMany] = useState<string[] | null>(null);
   const envId = picked ?? envs.data?.[0]?.id ?? "";
   const setEnvId = (v: string) => setPicked(v);
-  const env = envs.data?.find((e) => e.id === envId) ?? null;
-  const creds = useCredentials(orgId, projectId, envId, !!envId);
+  const selected = frontend
+    ? (envs.data ?? []).filter((e) => (pickedMany ? pickedMany.includes(e.id) : e.webApps.length > 0))
+    : (envs.data ?? []).filter((e) => e.id === envId);
+  const env = selected[0] ?? null;
+  const toggle = (id: string, on: boolean) => setPickedMany((cur) => {
+    const now = cur ?? selected.map((e) => e.id);
+    return on ? [...now, id] : now.filter((x) => x !== id);
+  });
+  // Test-account names of every selected environment, for the generated config
+  const credQueries = useQueries({
+    queries: selected.map((e) => ({
+      queryKey: keys.creds(orgId, projectId, e.id),
+      queryFn: () => api<{ credentials: Credential[] }>("GET", `/orgs/${orgId}/projects/${projectId}/environments/${e.id}/credentials`).then((r) => r.credentials),
+    })),
+  });
+  const credsKey = credQueries.map((q) => q.dataUpdatedAt).join(",");
   const activeKeys = (keysQ.data ?? []).filter((k) => !k.revokedAt);
   const platformAccounts = activeKeys.some((k) => k.scopes.includes("credentials:read"));
   const base = `/o/${orgId}/projects/${projectId}`;
 
+  const selectedIds = selected.map((e) => e.id).join(",");
   const workflow = useMemo(
-    () => workflowYaml({ platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging", platformAccounts }),
-    [env, branch, platformAccounts],
+    () => workflowYaml({
+      platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, environmentIds: frontend ? selected.map((e) => e.id) : undefined,
+      stagingBranch: branch.trim() || "staging", platformAccounts, frontend, deployChecks: checksValid ? deployChecks : DEFAULT_DEPLOY_CHECKS,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedIds, branch, platformAccounts, frontend, deployChecks, checksValid],
   );
   const config = useMemo(
-    () => configTs({ projectName: project.name, stack: project.stack, accounts: envId && creds.data ? creds.data.map((c) => ({ name: c.name, role: c.role })) : [] }),
-    [project.name, project.stack, creds.data, envId],
+    () => configTs({
+      projectName: project.name, stack: project.stack,
+      accounts: selected.flatMap((e, i) => (credQueries[i]?.data ?? []).map((c) => ({ name: c.name, role: c.role, environmentId: e.id }))),
+      webApps: frontend ? selected.flatMap((e) => e.webApps.map((w) => ({ ...w, environmentId: e.id }))) : undefined,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [project.name, project.stack, selectedIds, credsKey, frontend],
   );
+  const bare = frontend ? selected.filter((e) => !e.webApps.length) : [];
 
   if (envs.isLoading) return <Loading />;
   if (envs.error) return <ErrorAlert error={envs.error} />;
@@ -99,20 +130,47 @@ export function CiTab() {
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
           <p className="muted">Every pull request gets a comment and a "QA gate" check; every staging deploy is tested and recorded here.</p>
           <div className="form-grid">
-            <Field label="Staging environment" hint="Leave empty for pull-request checks only">
-              {(id) => (
-                <select id={id} className="input" value={envId} onChange={(e) => setEnvId(e.target.value)}>
-                  <option value="">None (pull requests only)</option>
-                  {envs.data!.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                </select>
-              )}
-            </Field>
-            <Field label="Branch that deploys to staging" hint="A push to it runs the staging check">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!env} />}</Field>
+            {frontend ? (
+              <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend style={{ padding: 0 }}>Staging environments</legend>
+                {envs.data!.map((e) => (
+                  <label key={e.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <input type="checkbox" checked={selected.some((x) => x.id === e.id)} onChange={(ev) => toggle(e.id, ev.target.checked)} />
+                    <span>{e.name}{e.webApps.length ? <span className="muted small"> · {e.webApps.map((w) => w.name).join(", ")}</span> : <span className="muted small"> · no dashboards</span>}</span>
+                  </label>
+                ))}
+                <span className="hint">One per dashboard host; each gets its own staging job. None = pull-request checks only.</span>
+              </fieldset>
+            ) : (
+              <Field label="Staging environment" hint="Leave empty for pull-request checks only">
+                {(id) => (
+                  <select id={id} className="input" value={envId} onChange={(e) => setEnvId(e.target.value)}>
+                    <option value="">None (pull requests only)</option>
+                    {envs.data!.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                  </select>
+                )}
+              </Field>
+            )}
+            <Field label="Branch that deploys to staging" hint="A push to it runs the staging check. The setup pull request opens into it.">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!env} />}</Field>
+            {frontend && (
+              <Field
+                label="Deploy checks to wait for"
+                hint="The check your host adds to each commit while it deploys staging, e.g. Cloudflare's “Workers Builds: <worker>”, Vercel or Netlify. * matches anything; separate several with commas."
+                error={checksValid ? undefined : "Use letters, digits, spaces and : * ? . , / ( ) @ + # - only"}
+              >
+                {(id) => <Input id={id} value={deployChecks} onChange={(e) => setDeployChecks(e.target.value)} disabled={!env} />}
+              </Field>
+            )}
           </div>
+          {bare.length > 0 && (
+            <div className="alert" role="alert">
+              Add the staging dashboards to <b>{bare.map((e) => e.name).join(" and ")}</b> on the <Link to={`${base}/environments`}>Environments</Link> tab (web apps: URL, login page, test account), or untick {bare.length > 1 ? "them" : "it"}. The staging job opens them in a browser.
+            </div>
+          )}
           {!envs.data!.length && <p className="muted small">No environments yet. <Link to={`${base}/environments`}>Add staging</Link> to also test deploys.</p>}
         </div>
       </section>
-      <ConnectGitHub project={project} env={env} branch={branch} />
+      <ConnectGitHub project={project} env={env} environments={frontend ? selected : undefined} branch={branch} deployChecks={frontend ? (checksValid ? deployChecks.trim() : null) : undefined} />
       <section className="panel" aria-labelledby="ci-manual-h">
         <div className="panel-head"><h2 id="ci-manual-h">{github.data?.enabled ? "Or set it up by hand" : "Set it up"}</h2></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
@@ -121,7 +179,7 @@ export function CiTab() {
               {activeKeys.length ? <>Use an API key from <Link to={`${base}/api-keys`}>API keys</Link> ({activeKeys.length} active).</> : <><Link to={`${base}/api-keys`}>Create an API key</Link> for this project.</>}{" "}
               Add it to the repository as the secret <code>QA_PLATFORM_API_KEY</code> (Settings → Secrets and variables → Actions).
             </li>
-            {env && <li>Add the repository variable <code>QA_STAGING_URL</code>{env.apiBaseUrl && <> = <code>{env.apiBaseUrl}</code></>}.</li>}
+            {env && !frontend && <li>Add the repository variable <code>QA_STAGING_URL</code>{env.apiBaseUrl && <> = <code>{env.apiBaseUrl}</code></>}.</li>}
             <li>Commit the two files below to the repository.</li>
           </ol>
           {!platformAccounts && env && (

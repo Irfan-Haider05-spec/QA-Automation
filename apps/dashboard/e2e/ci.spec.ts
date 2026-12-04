@@ -163,3 +163,60 @@ test("developers can't create password-reading keys; viewers don't see CI setup"
   await expect(viewer.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "CI setup" })).toHaveCount(0);
   await vctx.close();
 });
+
+test("a frontend project: one staging job per dashboard host, waiting for the host's deploy checks", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const auth = { authorization: `Bearer ${owner.token}` };
+  const project = (await (await request.post(`${API}/orgs/${owner.orgId}/projects`, { headers: auth, data: { name: "Orders dashboards", stack: "web-frontend" } })).json()).project;
+  const mkEnv = async (name: string, webApps: object[], account?: string) => {
+    const e = (await (await request.post(`${API}/orgs/${owner.orgId}/projects/${project.id}/environments`, { headers: auth, data: { name, webApps } })).json()).environment;
+    if (account) await request.post(`${API}/orgs/${owner.orgId}/projects/${project.id}/environments/${e.id}/credentials`, { headers: auth, data: { name: account, role: "ADMIN", identifier: `${account}@x.test`, secret: "pw-secret-1" } });
+    return e.id as string;
+  };
+  const adminEnv = await mkEnv("Staging admin", [{ name: "admin", baseUrl: "https://admin-staging.acme.test", loginPath: "/login" }], "admin");
+  const bizEnv = await mkEnv("Staging business", [{ name: "business", baseUrl: "https://business-staging.acme.test", loginPath: "/auth/login" }], "owner");
+  await mkEnv("Staging API", []);
+
+  await login(page, owner.email);
+  await page.goto(`/o/${owner.orgId}/projects/${project.id}/ci`);
+  // Environments with dashboards are picked; the API-only one is not
+  await expect(page.getByRole("checkbox", { name: /Staging admin/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /Staging business/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /Staging API/ })).not.toBeChecked();
+  await expect(page.locator(".steps")).not.toContainText("QA_STAGING_URL");
+
+  const wf = page.getByTestId("file-.github/workflows/qa.yml");
+  await expect(wf).toContainText(`environment: [${adminEnv}, ${bizEnv}]`);
+  await expect(wf).toContainText("QA_PLATFORM_ENV: ${{ matrix.environment }}");
+  await expect(wf).toContainText(`wait-for-checks: "\${{ github.event_name == 'push' && '*staging*' || '' }}"`);
+  await expect(wf).toContainText("checks: read");
+  await expect(wf).toContainText('install-browser: "true"');
+  await expect(wf).not.toContainText("wait-for-deploy");
+  await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*");
+  await expect(wf).toContainText("'Workers Builds: orders-*'");
+  // Anything that could break out of the workflow file is refused, and the file keeps a safe value
+  await page.getByLabel("Deploy checks to wait for").fill("x' || 'y");
+  await expect(page.getByRole("alert").filter({ hasText: "Use letters, digits" })).toBeVisible();
+  await expect(wf).toContainText("'*staging*'");
+  await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*");
+
+  const cfg = page.getByTestId("file-qa.config.ts");
+  await expect(cfg).toContainText("backend: false");
+  await expect(cfg).toContainText(`{ name: "admin", baseUrl: "https://admin-staging.acme.test", loginPath: "/login", account: "admin", environment: "${adminEnv}" }`);
+  await expect(cfg).toContainText(`{ name: "business", baseUrl: "https://business-staging.acme.test", loginPath: "/auth/login", account: "owner", environment: "${bizEnv}" }`);
+  await expect(cfg).toContainText('staging: ["web-crawl", "web-a11y"]');
+
+  // An environment without dashboards would test nothing: the tab says what to add
+  await page.getByRole("checkbox", { name: /Staging API/ }).check();
+  await expect(page.getByRole("alert").filter({ hasText: "Add the staging dashboards to" })).toContainText("Staging API");
+  await page.getByRole("checkbox", { name: /Staging API/ }).uncheck();
+  // None ticked: pull-request checks only
+  await page.getByRole("checkbox", { name: /Staging admin/ }).uncheck();
+  await page.getByRole("checkbox", { name: /Staging business/ }).uncheck();
+  await expect(wf).not.toContainText("staging:");
+  await expect(wf).not.toContainText("checks: read");
+
+  const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(a11y.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+  expect(errors).toEqual([]);
+});

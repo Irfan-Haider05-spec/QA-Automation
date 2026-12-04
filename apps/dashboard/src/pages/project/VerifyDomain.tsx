@@ -25,7 +25,7 @@ const FRAMEWORKS: Array<{ id: Framework; label: string; where: string }> = [
 ];
 
 const fromStack = (stack?: string): Framework =>
-  stack === "nestjs" ? "nest" : stack === "fastapi" ? "fastapi" : stack === "django" ? "django" : stack === "laravel" ? "laravel" : stack === "openapi-only" ? "static" : "express";
+  stack === "nestjs" ? "nest" : stack === "fastapi" ? "fastapi" : stack === "django" ? "django" : stack === "laravel" ? "laravel" : stack === "openapi-only" || stack === "web-frontend" ? "static" : "express";
 
 export function verificationSnippet(fw: Framework, code: string): string {
   const path = "/.well-known/qa-verification.txt";

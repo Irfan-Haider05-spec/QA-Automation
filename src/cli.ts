@@ -19,6 +19,7 @@ import { fetchAccounts, reportDeployment, uploadRun, uploadArtifacts, type Uploa
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
+import { waitForChecks } from "./core/deploy-checks.js";
 import { discoverRoutes } from "./discovery/express-routes.js";
 import { importRoutes } from "./discovery/import.js";
 import { loadPlugins } from "./core/plugin-sdk.js";
@@ -57,6 +58,7 @@ const { values: opt, positionals } = parseArgs({
     path: { type: "string", default: "/health" },
     timeout: { type: "string", default: "900" },
     fresh: { type: "boolean", default: false },
+    checks: { type: "string" },
     file: { type: "string" },
     from: { type: "string" },
     to: { type: "string" },
@@ -315,6 +317,24 @@ async function cmdWaitFor() {
   return 3;
 }
 
+/** Wait until the deploy checks a host posts on the pushed commit (Cloudflare, Vercel, Netlify…) have finished. */
+async function cmdWaitChecks() {
+  if (!opt.checks) throw new Error("--checks is required: the deploy check names or patterns to wait for");
+  if (!/^\d{1,6}$/.test(String(opt.timeout)) || Number(opt.timeout) < 1) throw new Error("--timeout must be a whole number of seconds (1 or more)");
+  const repo = process.env.GITHUB_REPOSITORY, sha = process.env.GITHUB_SHA;
+  const token = process.env.QA_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+  if (!repo || !sha || !token) throw new Error("wait-checks runs in GitHub Actions: it needs GITHUB_REPOSITORY, GITHUB_SHA and a token (QA_GITHUB_TOKEN or GITHUB_TOKEN)");
+  log.info(`Waiting for deploy checks matching "${opt.checks}" on ${sha.slice(0, 7)}, up to ${opt.timeout}s`);
+  const result = await waitForChecks({
+    checks: opt.checks, repo, sha, token, apiUrl: process.env.GITHUB_API_URL, runId: process.env.GITHUB_RUN_ID,
+    timeoutMs: Number(opt.timeout) * 1000, log: (line) => log.info(line),
+  });
+  if (result.ok) { log.info(result.message); return 0; }
+  if (process.env.GITHUB_ACTIONS === "true") console.log(`::error title=VeriQ: deploy not ready::${result.message}`);
+  else log.warn(result.message);
+  return 3;
+}
+
 function cmdPlugins() {
   for (const p of PLUGINS) console.log(`${p.name.padEnd(18)} ${p.layer.padEnd(7)} ${p.description}${p.needs?.length ? `  [needs: ${p.needs.join(", ")}]` : ""}`);
   return 0;
@@ -398,6 +418,8 @@ const USAGE = `qa: plugin-first QA agent.
   qa run --suite pr|staging|nightly|local [options]   run a suite and write reports
   qa discover                                          write routes.json + openapi.json
   qa wait-for --url <base> [--fresh]                   wait until a deploy is live
+  qa wait-checks --checks "Workers Builds: *staging*"  in GitHub Actions: wait until the host's deploy checks
+                                                       on this commit have passed (comma-separated, * wildcards)
   qa run --only web-crawl,web-visual --update-visual   approve current dashboard screenshots
   qa run --suite staging --upload                      also send the run to the QA platform
                                                        (QA_PLATFORM_URL, QA_PLATFORM_API_KEY, optional QA_PLATFORM_ENV)
@@ -493,7 +515,7 @@ function cmdUptimeExport() {
   return 0;
 }
 
-const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
+const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
 const fn = opt.help ? help : commands[cmd];
 if (!fn) {
   console.error(`Unknown command "${cmd}". Try: qa help`);

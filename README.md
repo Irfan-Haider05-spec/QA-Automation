@@ -156,10 +156,21 @@ On a pull request it tests only the routes the PR touches, posts one PR comment 
 updates on every push, puts annotations on the changed lines, sets a **QA gate** commit
 status linking to the run on the platform, and fails the job when the gate fails. After a
 staging deploy (`after-deploy: true`, `wait-for-deploy: true`, `base-url: …`) it waits for
-the new build, reports the deployment and links the run to it. With `platform-accounts: true`
+the new build, reports the deployment and links the run to it. A frontend has no health
+endpoint that restarts, so its staging job waits for the deploy checks its host posts on the
+commit instead (`wait-for-checks: "Workers Builds: *staging*"`, comma-separated, `*` wildcards;
+Cloudflare Workers Builds, Vercel, Netlify…): it never waits on its own jobs, stops at once
+when the deploy failed or was skipped, and needs `checks: read`. With `platform-accounts: true`
 the test-account logins come from the platform's vault instead of CI secrets.
 
-The workflow needs `permissions: { contents: read, pull-requests: write, statuses: write }`.
+**Frontend projects** (stack *Frontend / web app*): the generated `qa.config.ts` has
+`backend: false` and lists the staging dashboards of the picked environments (one environment
+per dashboard host, since a verification covers one host). Pull requests get the secret scan;
+each push to the staging branch runs one job per environment that waits for the deploy checks,
+then logs in and crawls the dashboards (`web-crawl`, `web-a11y`); nightly adds Lighthouse.
+
+The workflow needs `permissions: { contents: read, pull-requests: write, statuses: write }`
+(plus `checks: read` with `wait-for-checks`).
 All inputs and outputs are in `action.yml`; a complete workflow is in
 `workflows/qa-platform.example.yml`, and the dashboard's **CI setup** tab generates it with
 your project's IDs plus a starter `qa.config.ts` (a plain object, no imports needed), or opens
@@ -286,7 +297,7 @@ Fix the critical findings before you baseline. Don't baseline them.
 - `globalPaths`: files whose change means "test every route".
 - `suites`: which plugins run in which trigger.
 - `gate.failOn`: lowest severity that fails the gate (default `high`).
-- `backend: false`: a project without backend source (only dashboards or mobile apps); the source checks are skipped.
+- `backend: false`: a project without backend source (only dashboards or mobile apps); the checks that read backend routes are skipped. The secret scan still runs when the config sits in a git checkout (a frontend repository).
 - `socket`, `load`, `zap`, `lighthouse`, `flows`, `mobile`: settings of those plugins (see the comments in `src/core/config.ts`).
 
 ## Safety rules built in

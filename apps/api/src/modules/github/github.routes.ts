@@ -9,7 +9,7 @@
  */
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { configTs, workflowYaml, type Role } from "@qa/shared";
+import { configTs, DEPLOY_CHECKS_RE, isFrontend, workflowYaml, type Role } from "@qa/shared";
 import { auth } from "../../middleware/auth.js";
 import { ApiError, badRequest, forbidden, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps, loadEnvironment, loadProject, scoped } from "../../lib/context.js";
@@ -163,7 +163,11 @@ const zConnect = z.object({
   installationId: zInstallation,
   repo: z.string().trim().regex(REPO_RE, "must look like owner/name"),
   environmentId: z.string().uuid().nullable(),
+  /** Frontend projects: one environment per dashboard host, each tested by its own staging job */
+  environmentIds: z.array(z.string().uuid()).min(1).max(5).optional(),
   stagingBranch: zRef.default("staging"),
+  /** Frontend projects: the deploy checks the host posts on each commit (Cloudflare, Vercel, Netlify…) */
+  deployChecks: z.string().trim().regex(DEPLOY_CHECKS_RE, "may use letters, digits, spaces and : * ? . , / ( ) @ + # - only").optional(),
 }).strict();
 
 const PROJECT_GITHUB = `github_repo as "repo", github_installation_id::text as "installationId", github_pr_url as "pullRequestUrl", github_connected_at as "connectedAt"`;
@@ -189,13 +193,22 @@ GitHubProjectRouter.post(
   validate({ body: zConnect }),
   handle(async (req, res) => {
     const github = app(req), config = deps(req).config, body = req.body as z.infer<typeof zConnect>;
-    const { project, env, accounts } = await scoped(req, async (q) => {
+    const ids = [...new Set(body.environmentIds ?? (body.environmentId ? [body.environmentId] : []))];
+    const { project, envs, accounts } = await scoped(req, async (q) => {
       const project = await loadProject(q, req, req.params.projectId);
       await orgInstallation(q, body.installationId);
-      const env = body.environmentId ? await loadEnvironment(q, req, req.params.projectId, body.environmentId) : null;
-      const accounts = env ? await q<{ name: string; role: string }>("select name, role from credentials where environment_id = $1 order by created_at", [env.id]) : [];
-      return { project: project as typeof project & { stack: string }, env, accounts };
+      const envs = [];
+      for (const id of ids) envs.push(await loadEnvironment(q, req, req.params.projectId, id));
+      const accounts = envs.length ? await q<{ name: string; role: string; environmentId: string }>(
+        `select name, role, environment_id as "environmentId" from credentials where environment_id = any($1::uuid[]) order by array_position($1::uuid[], environment_id), created_at`, [envs.map((e) => e.id)]) : [];
+      return { project: project as typeof project & { stack: string }, envs, accounts };
     });
+    const frontend = isFrontend(project.stack);
+    if (!frontend && envs.length > 1) throw badRequest("Only a frontend project tests several environments; pick one");
+    // A frontend is tested by opening its dashboards: without them the staging job would test nothing
+    const bare = frontend ? envs.find((e) => !(e.web_apps ?? []).length) : undefined;
+    if (bare) throw badRequest(`Add the staging dashboards to ${bare.name} first (Environments tab → web apps): the staging job opens them in a browser`);
+    const env = envs[0] ?? null;
     try { await github.repository(body.installationId, body.repo); } catch (e) { throw fromGitHub(e); }
 
     const k = newApiKey(), keyName = `GitHub ${body.repo}`.slice(0, 120), scopes = ["runs:write", "credentials:read"];
@@ -209,8 +222,8 @@ GitHubProjectRouter.post(
 
     const platformUrl = config.PUBLIC_API_URL ?? `${req.protocol}://${req.get("host")}`;
     const files = [
-      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, stagingBranch: body.stagingBranch, platformAccounts: true }) },
-      { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts }) },
+      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, environmentIds: frontend ? envs.map((e) => e.id) : undefined, stagingBranch: body.stagingBranch, platformAccounts: true, frontend, deployChecks: body.deployChecks }) },
+      { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts, webApps: frontend ? envs.flatMap((e) => (e.web_apps ?? []).map((w: any) => ({ ...w, environmentId: e.id }))) : undefined }) },
     ];
     const dashboard = config.APP_URL ? `${config.APP_URL}/o/${req.member!.orgId}/projects/${project.id}` : null;
     let result;
@@ -220,18 +233,27 @@ GitHubProjectRouter.post(
         repo: body.repo,
         files,
         secrets: { QA_PLATFORM_API_KEY: k.key },
-        variables: env?.api_base_url ? { QA_STAGING_URL: env.api_base_url } : {},
+        // A frontend's staging URLs are its dashboards, written into qa.config.ts
+        variables: env?.api_base_url && !frontend ? { QA_STAGING_URL: env.api_base_url } : {},
         title: "Set up VeriQ QA checks",
         commitMessage: "Set up VeriQ QA checks",
-        body: [
-          `This pull request adds VeriQ to **${project.name}**.`,
+        baseBranch: body.stagingBranch,
+        // With a staging environment the workflow tests pushes to that branch, so it must exist
+        baseRequired: !!env,
+        body: (base) => [
+          `This pull request adds VeriQ to **${project.name}**. It goes into \`${base.branch}\`${base.branch === base.defaultBranch ? "" : `, not \`${base.defaultBranch}\`; your usual release takes it on from there`}.`,
           ``,
-          `- \`.github/workflows/qa.yml\`: checks every pull request${env ? `, tests each deploy of \`${body.stagingBranch}\` and runs a nightly suite against ${env.name}` : ""}.`,
-          `- \`qa.config.ts\`: VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in.`,
+          ...(frontend ? [
+            `- \`.github/workflows/qa.yml\`: scans every pull request for committed secrets${env ? `; after each push to \`${body.stagingBranch}\` it waits until your host's deploy checks (\`${body.deployChecks || "*staging*"}\`) have passed, then opens the dashboards of ${envs.map((e) => e.name).join(" and ")} logged in (JavaScript errors, failed API calls, blank or slow pages, accessibility); nightly it adds Lighthouse` : ""}.`,
+            `- \`qa.config.ts\`: the staging dashboards and the test account each one logs in with.`,
+          ] : [
+            `- \`.github/workflows/qa.yml\`: checks every pull request${env ? `, tests each deploy of \`${body.stagingBranch}\` and runs a nightly suite against ${env.name}` : ""}.`,
+            `- \`qa.config.ts\`: VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in.`,
+          ]),
           ``,
-          `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.`,
+          `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url && !frontend ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.`,
           ``,
-          `Merge this pull request to turn the checks on.${dashboard ? ` Results: ${dashboard}` : ""}`,
+          `Merge this pull request to turn the checks on.${env && base.branch !== base.defaultBranch ? ` The nightly suite starts once the workflow also reaches \`${base.defaultBranch}\`: GitHub runs scheduled workflows only from the default branch.` : ""}${dashboard ? ` Results: ${dashboard}` : ""}`,
         ].join("\n"),
       });
     } catch (e) {
@@ -246,9 +268,9 @@ GitHubProjectRouter.post(
       await q("update projects set github_repo = $2, github_installation_id = $3, github_pr_url = $4, github_connected_at = now(), github_api_key_id = $5 where id = $1", [
         project.id, body.repo, body.installationId, result.pullRequestUrl, keyId,
       ]);
-      await audit(q, req, "github.connected", "project", project.id, { repo: body.repo, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped });
+      await audit(q, req, "github.connected", "project", project.id, { repo: body.repo, baseBranch: result.baseBranch, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped });
     });
-    res.status(201).json({ repo: body.repo, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped, alreadyConfigured: !result.pullRequestUrl });
+    res.status(201).json({ repo: body.repo, baseBranch: result.baseBranch, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped, alreadyConfigured: !result.pullRequestUrl });
   }),
 );
 

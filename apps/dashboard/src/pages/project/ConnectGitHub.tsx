@@ -12,7 +12,8 @@ import type { Environment, GitHubConnectResult, GitHubInstallation, Project } fr
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, ErrorAlert, Field, When, useToast } from "../../components/ui";
 
-export function ConnectGitHub({ project, env, branch }: { project: Project; env: Environment | null; branch: string }) {
+/** environments, deployChecks: frontend projects only (one environment per dashboard host; deployChecks null while invalid) */
+export function ConnectGitHub({ project, env, environments, branch, deployChecks }: { project: Project; env: Environment | null; environments?: Environment[]; branch: string; deployChecks?: string | null }) {
   const { orgId, role } = useCurrentOrg();
   const toast = useToast();
   const manage = role === "owner" || role === "admin";
@@ -32,8 +33,15 @@ export function ConnectGitHub({ project, env, branch }: { project: Project; env:
 
   const start = useAction((mode: "install" | "link") =>
     api<{ installUrl: string; authorizeUrl: string }>("POST", `/orgs/${orgId}/github/start`, { projectId: project.id }).then((r) => { location.assign(mode === "install" ? r.installUrl : r.authorizeUrl); }));
+  const frontend = deployChecks !== undefined;
+  // A frontend's staging URLs go into qa.config.ts; only an API project gets QA_STAGING_URL
+  const variable = !!env?.apiBaseUrl && !frontend;
   const connect = useAction(
-    () => api<GitHubConnectResult>("POST", `/orgs/${orgId}/projects/${project.id}/github/connect`, { installationId: chosen, repo, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging" }),
+    () => api<GitHubConnectResult>("POST", `/orgs/${orgId}/projects/${project.id}/github/connect`, {
+      installationId: chosen, repo, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging",
+      ...(frontend && environments?.length ? { environmentIds: environments.map((e) => e.id) } : {}),
+      ...(frontend && deployChecks ? { deployChecks } : {}),
+    }),
     [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id), keys.project(orgId, project.id)],
   );
   const disconnect = useAction(() => api("DELETE", `/orgs/${orgId}/projects/${project.id}/github`), [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id)]);
@@ -52,9 +60,9 @@ export function ConnectGitHub({ project, env, branch }: { project: Project; env:
         {result ? (
           <div className="alert ok" role="status">
             {result.pullRequestUrl ? (
-              <>Secret{env?.apiBaseUrl ? " and variable" : ""} set on <b>{result.repo}</b>. <a href={result.pullRequestUrl} target="_blank" rel="noreferrer">Review and merge the setup pull request</a> to turn the checks on.</>
+              <>Secret{variable ? " and variable" : ""} set on <b>{result.repo}</b>. <a href={result.pullRequestUrl} target="_blank" rel="noreferrer">Review and merge the setup pull request</a> into <b className="mono">{result.baseBranch}</b> to turn the checks on.</>
             ) : (
-              <><b>{result.repo}</b> already has {result.skipped.join(" and ")}, so no pull request was needed. The secret{env?.apiBaseUrl ? " and variable were" : " was"} updated.</>
+              <><b>{result.repo}</b> already has {result.skipped.join(" and ")}, so no pull request was needed. The secret{variable ? " and variable were" : " was"} updated.</>
             )}
           </div>
         ) : null}
@@ -79,7 +87,7 @@ export function ConnectGitHub({ project, env, branch }: { project: Project; env:
           <>
             <p className="muted">
               VeriQ creates the API key, saves it as the repository secret <code>QA_PLATFORM_API_KEY</code>
-              {env?.apiBaseUrl && <>, sets <code>QA_STAGING_URL</code></>} and opens a pull request with the two files below. You review and merge; there is nothing to copy.
+              {variable && <>, sets <code>QA_STAGING_URL</code></>} and opens a pull request with the two files below into <b className="mono">{branch.trim() || "staging"}</b> (or the default branch if the repository has no such branch). You review and merge; there is nothing to copy.
             </p>
             {!installations.length ? (
               <div className="btn-row">
@@ -108,7 +116,7 @@ export function ConnectGitHub({ project, env, branch }: { project: Project; env:
                 <ErrorAlert error={repos.error} />
                 <ErrorAlert error={connect.error} />
                 <div className="btn-row">
-                  <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo}>Open setup pull request</Button>
+                  <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo || deployChecks === null}>Open setup pull request</Button>
                   {again && <Button type="button" onClick={() => setAgain(false)}>Cancel</Button>}
                 </div>
               </form>

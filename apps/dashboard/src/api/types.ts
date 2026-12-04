@@ -17,7 +17,7 @@ export interface GitHubInstallation { installationId: number; account: string; a
 export interface GitHubStatus { enabled: boolean; slug: string | null; githubUrl: string; installations: GitHubInstallation[] }
 export interface GitHubRepo { fullName: string; private: boolean; defaultBranch: string; archived: boolean }
 export interface GitHubConnection { repo: string; installationId: number | null; pullRequestUrl: string | null; connectedAt: string }
-export interface GitHubConnectResult { repo: string; pullRequestUrl: string | null; added: string[]; skipped: string[]; alreadyConfigured: boolean }
+export interface GitHubConnectResult { repo: string; baseBranch: string; pullRequestUrl: string | null; added: string[]; skipped: string[]; alreadyConfigured: boolean }
 export interface WebApp { name: string; baseUrl: string; loginPath: string; account?: string }
 export interface Environment {
   id: string; projectId: string; name: string; apiBaseUrl: string | null; webApps: WebApp[]; disposable: boolean;
