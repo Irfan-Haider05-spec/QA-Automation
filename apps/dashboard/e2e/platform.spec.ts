@@ -4,7 +4,7 @@
  * Tests run in order and share state (one fresh in-memory database per run).
  */
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { dialog, loginUi, orgIdFromUrl, PASSWORD, sampleRun, signupUi, startTargetSite, toast, uploadRun, watchErrors } from "./helpers";
+import { API, dialog, loginUi, orgIdFromUrl, PASSWORD, sampleRun, signupUi, startTargetSite, toast, uploadRun, watchErrors } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -212,12 +212,16 @@ test("environments: create with a dashboard and write tests allowed", async () =
   await d.getByRole("button", { name: "Add dashboard" }).click();
   await d.getByLabel("Name", { exact: true }).nth(1).fill("admin");
   await d.getByLabel("URL", { exact: true }).fill("http://127.0.0.1:4199/admin");
+  // No accounts exist before the environment does: the form says where they are added
+  await expect(d.getByLabel("Logs in as")).toHaveValue("");
+  await expect(d).toContainText("Test accounts are added once the environment exists");
   await d.getByLabel(/Disposable database/).check();
   await d.getByRole("button", { name: "Create environment" }).click();
   await toast(page, 'Environment "staging" created');
   const env = page.getByRole("region", { name: "Environment staging" });
   await expect(env).toContainText("Disposable: write tests allowed");
   await expect(env).toContainText("http://127.0.0.1:4199/admin");
+  await expect(env).toContainText("as the first test account");
   await expect(env).toContainText("Domain not verified");
   envId = (await env.locator("text=Environment ID").locator("span.mono").textContent())!.trim();
   expect(envId).toMatch(/^[0-9a-f-]{36}$/);
@@ -313,6 +317,28 @@ test("test accounts: add, edit without revealing the password, delete", async ()
   await dialog(page).getByRole("button", { name: "Add account" }).click();
   await expect(dialog(page)).toBeVisible();
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
+});
+
+test("dashboards: pick which test account each one logs in with", async ({ request }) => {
+  const env = page.getByRole("region", { name: "Environment staging" });
+  await env.getByRole("button", { name: "Edit" }).first().click();
+  const d = dialog(page);
+  await expect(d).not.toContainText("Test accounts are added once");
+  await d.getByLabel("Logs in as").selectOption("merchantA");
+  await d.getByRole("button", { name: "Save environment" }).click();
+  await toast(page, "Environment saved");
+  await expect(env).toContainText("as merchantA");
+  // Stored on the environment, so the generated config logs this dashboard in with merchantA
+  const token = await page.evaluate(() => JSON.parse(localStorage.getItem("qa.session")!).accessToken as string);
+  const stored = (await (await request.get(`${API}/orgs/${orgId}/projects/${projectId}/environments`, { headers: { authorization: `Bearer ${token}` } })).json()).environments;
+  expect(stored.find((e: any) => e.id === envId).webApps[0].account).toBe("merchantA");
+  // Back to the default
+  await env.getByRole("button", { name: "Edit" }).first().click();
+  await expect(dialog(page).getByLabel("Logs in as")).toHaveValue("merchantA");
+  await dialog(page).getByLabel("Logs in as").selectOption("");
+  await dialog(page).getByRole("button", { name: "Save environment" }).click();
+  await toast(page, "Environment saved");
+  await expect(env).toContainText("as the first test account");
 });
 
 // ── API keys and run upload ──────────────────────────────────────────────────

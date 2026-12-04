@@ -15,9 +15,15 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
   const toast = useToast();
   const [f, setF] = useState({ name: env?.name ?? "", apiBaseUrl: env?.apiBaseUrl ?? "", disposable: env?.disposable ?? false });
   const [apps, setApps] = useState<WebApp[]>(env?.webApps?.length ? env.webApps : []);
+  // The test accounts a dashboard can log in with (they are added once the environment exists)
+  const creds = useCredentials(orgId, projectId, env?.id ?? "", !!env);
+  const accountNames = (creds.data ?? []).map((c) => c.name);
   const save = useAction(
     () => {
-      const body = { name: f.name.trim(), apiBaseUrl: f.apiBaseUrl.trim() || null, webApps: apps.filter((a) => a.name || a.baseUrl).map((a) => ({ ...a, name: a.name.trim(), baseUrl: a.baseUrl.trim(), loginPath: a.loginPath.trim() || "/login" })), ...(can("environments.setDisposable") ? { disposable: f.disposable } : {}) };
+      const webApps = apps.filter((a) => a.name || a.baseUrl).map(({ account, ...a }) => ({
+        ...a, name: a.name.trim(), baseUrl: a.baseUrl.trim(), loginPath: a.loginPath.trim() || "/login", ...(account ? { account } : {}),
+      }));
+      const body = { name: f.name.trim(), apiBaseUrl: f.apiBaseUrl.trim() || null, webApps, ...(can("environments.setDisposable") ? { disposable: f.disposable } : {}) };
       return env ? api("PATCH", `/orgs/${orgId}/projects/${projectId}/environments/${env.id}`, body) : api("POST", `/orgs/${orgId}/projects/${projectId}/environments`, body);
     },
     [keys.envs(orgId, projectId), keys.project(orgId, projectId)],
@@ -36,14 +42,28 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
           <legend style={{ fontWeight: 500, color: "var(--ink-2)", fontSize: 13.5, marginBottom: 6 }}>Dashboards</legend>
           {apps.map((a, i) => (
-            <div key={i} className="form-grid" style={{ gridTemplateColumns: "1fr 2fr 1fr auto", alignItems: "end" }}>
+            <div key={i} className="form-grid" style={{ gridTemplateColumns: "1fr 2fr 1fr 1.2fr auto", alignItems: "end" }}>
               <Field label="Name">{(id) => <Input id={id} value={a.name} onChange={(e) => setApp(i, "name", e.target.value)} placeholder="admin" pattern="[A-Za-z0-9_\-]+" title="Letters, digits, - and _" />}</Field>
               <Field label="URL">{(id) => <Input id={id} type="url" value={a.baseUrl} onChange={(e) => setApp(i, "baseUrl", e.target.value)} placeholder="https://staging.example.com/admin" />}</Field>
               <Field label="Login path">{(id) => <Input id={id} value={a.loginPath} onChange={(e) => setApp(i, "loginPath", e.target.value)} />}</Field>
+              <Field label="Logs in as">
+                {(id) => (
+                  <select id={id} className="input" value={a.account ?? ""} onChange={(e) => setApp(i, "account", e.target.value)}>
+                    <option value="">First test account</option>
+                    {accountNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                    {a.account && !accountNames.includes(a.account) && <option value={a.account}>{a.account} (not found)</option>}
+                  </select>
+                )}
+              </Field>
               <Button type="button" variant="ghost" onClick={() => setApps(apps.filter((_, j) => j !== i))} aria-label={`Remove dashboard ${a.name || i + 1}`}>Remove</Button>
             </div>
           ))}
           <div><Button type="button" size="sm" onClick={() => setApps([...apps, blankApp()])}>Add dashboard</Button></div>
+          {apps.length > 0 && !accountNames.length && (
+            <p className="muted small">
+              {env ? "This environment has no test accounts yet." : "Test accounts are added once the environment exists."} Add them under <b>Test accounts</b> on its card, then edit the environment to pick which one each dashboard logs in with. Until then, a dashboard uses the first test account.
+            </p>
+          )}
         </fieldset>
         {can("environments.setDisposable") ? (
           <label className="check">
@@ -179,7 +199,7 @@ export function EnvironmentsTab() {
             <div className="panel-body">
               {env.webApps.length > 0 && (
                 <dl className="kv">
-                  {env.webApps.map((a) => <Fragment key={a.name}><dt>{a.name}</dt><dd className="mono small">{a.baseUrl} <span className="muted">(login {a.loginPath})</span></dd></Fragment>)}
+                  {env.webApps.map((a) => <Fragment key={a.name}><dt>{a.name}</dt><dd className="mono small">{a.baseUrl} <span className="muted">(login {a.loginPath}, as {a.account ?? "the first test account"})</span></dd></Fragment>)}
                 </dl>
               )}
               <VerifyPanel env={env} />

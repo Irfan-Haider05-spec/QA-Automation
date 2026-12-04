@@ -68,6 +68,14 @@ without the confirming poll, without the failed-deploy stop, or counting skipped
 **Not run:** a real GitHub Actions run of the new staging job and a real Cloudflare Workers
 Builds check (the check-run shape and `filter=latest` default are GitHub's documented API).
 
+**Follow-up, same day: which account a dashboard logs in with.** The API already stored an
+`account` per dashboard, but the environment form had no field for it, so every dashboard
+used the first test account without saying so. The form now has **Logs in as** on each
+dashboard (the environment's test accounts, or "First test account"); a new environment
+explains that accounts are added on its card once it exists; an account that was deleted
+shows as "(not found)"; the card says which account each dashboard uses. Runs: dashboard
+e2e 80 passed, 1 skipped (new: pick an account, stored on the environment, back to the default).
+
 ## The setup pull request goes into staging — 3 December 2026
 
 **Why:** connecting a repository opened the setup pull request from and into the default
