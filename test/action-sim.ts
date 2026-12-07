@@ -112,6 +112,18 @@ spawnSync("tar", ["-xzf", path.join(root, "dist/veriq-action.tgz"), "-C", action
 const installCmd = action.runs.steps.find((st: any) => st.name === "Install QA agent").run as string;
 const install = spawnSync("bash", ["-c", installCmd], { cwd: actionDir, encoding: "utf8" });
 check(install.status === 0 && fs.existsSync(path.join(actionDir, "node_modules/tsx")), `the bundle installs with the action's own step ${install.status ? install.stderr.slice(-300) : ""}`);
+// The action's "Install Chromium" step, verbatim but with --dry-run (no download here). The
+// filtered npm ci above links no playwright bin, and `npx playwright` failed on GitHub's runner
+// ("playwright: not found"; this machine's npm resolves it anyway), so the step must not use npx.
+const chromiumStep = action.runs.steps.find((st: any) => st.name === "Install Chromium");
+check(chromiumStep?.["working-directory"] === "${{ github.action_path }}", "Chromium is installed from the action's own folder");
+check(!fs.existsSync(path.join(actionDir, "node_modules/.bin/playwright")) && !/\bnpx\b|node_modules\/\.bin/.test(chromiumStep.run), "the Chromium step runs playwright's own CLI, not a bin link the filtered install does not create");
+// A runner's PATH: node, npm and npx, but no globally installed playwright (this machine has some)
+const runnerBin = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-runner-bin-"));
+const nodeDir = path.dirname(process.execPath);
+for (const tool of ["node", "npm", "npx"]) fs.symlinkSync(path.join(nodeDir, tool), path.join(runnerBin, tool));
+const chromium = spawnSync("bash", ["-c", `${chromiumStep.run} --dry-run`], { cwd: actionDir, encoding: "utf8", env: { HOME: process.env.HOME ?? actionDir, PATH: `${runnerBin}:/usr/bin:/bin` } });
+check(chromium.status === 0 && /chromium/i.test(chromium.stdout), `the action's Chromium install command runs in the bundle ${chromium.status ? (chromium.stderr || chromium.stdout).slice(-300) : ""}`);
 
 // ── the customer's repository ────────────────────────────────────────────────
 const ws = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-action-ws-"));

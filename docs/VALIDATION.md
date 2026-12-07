@@ -1,5 +1,26 @@
 # VeriQ validation and fixes
 
+## The staging job's Chromium install failed on GitHub — 7 December 2026
+
+**Seen on the pilot's first frontend staging run:** "Install Chromium" ran
+`npx playwright install --with-deps chromium` and stopped with `sh: 1: playwright: not found`
+(exit 127), so nothing was tested. The action installs its dependencies with a
+workspace-filtered `npm ci --omit=dev -w @qa/shared --include-workspace-root`; reproduced from
+the bundle, that install puts `node_modules/playwright` in place but links no
+`node_modules/.bin/playwright` (only `playwright-core`), and the runner's `npx` then fails.
+This machine's npm 10.9.9 still resolved it (and several global `playwright` binaries are on
+its PATH), which is why `test:action` did not catch it: it never ran this step.
+
+**Fix:** the step runs the package's own CLI, `node node_modules/playwright/cli.js install
+--with-deps chromium`, which needs no bin link or npx. `test:action` now runs the step from the
+bundle as installed by the action's own install step, with `--dry-run` (no download) and a
+runner-like PATH (node, npm and npx only), and checks that it uses no npx or `.bin` link; with
+the old command that check fails.
+
+**Runs:** `test:action` all passed (actionlint 1.7.7 on the generated workflows);
+`apps/api/test/action-bundle.test.ts` passed. Not run: the real download on GitHub's runner
+(the platform serves the action, so the fix reaches CI once the server is rebuilt).
+
 ## Frontend repositories: wait for the host's deploy, then test in a browser — 4 December 2026
 
 **Why:** the pilot connected its frontend repository first (developers push to its staging
