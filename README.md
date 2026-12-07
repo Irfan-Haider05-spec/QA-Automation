@@ -160,7 +160,10 @@ the new build, reports the deployment and links the run to it. A frontend has no
 endpoint that restarts, so its staging job waits for the deploy checks its host posts on the
 commit instead (`wait-for-checks: "Workers Builds: *staging*"`, comma-separated, `*` wildcards;
 Cloudflare Workers Builds, Vercel, Netlify…): it never waits on its own jobs, stops at once
-when the deploy failed or was skipped, and needs `checks: read`. With `platform-accounts: true`
+when the deploy failed or was skipped, and needs `checks: read`. A push that changes only
+VeriQ's own files (the workflow, `qa.config.ts`, `qa-known-issues.json`), such as the merge of
+the setup pull request, does not wait for a new deploy: it tests what is deployed now, so the
+first run covers the code that is already live (a backend still waits for a healthy server). With `platform-accounts: true`
 the test-account logins come from the platform's vault instead of CI secrets.
 
 **Frontend projects** (stack *Frontend / web app*): the generated `qa.config.ts` has

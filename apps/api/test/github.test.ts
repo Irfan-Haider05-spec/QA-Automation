@@ -224,6 +224,7 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   assert.deepEqual({ head: repo.pulls[0].head, base: repo.pulls[0].base, from: repo.from.get("veriq/setup") }, { head: "veriq/setup", base: "release/staging", from: shaOf("release/staging") });
   assert.ok(repo.pulls[0].body.includes(`https://veriq.example.test/o/${u.orgId}/projects/${u.projectId}`));
   assert.ok(repo.pulls[0].body.includes("It goes into `release/staging`, not `main`") && repo.pulls[0].body.includes("nightly suite starts once the workflow also reaches `main`"));
+  assert.ok(repo.pulls[0].body.includes("The merge runs the first check right away on what is deployed now"), "the first run is announced");
   // Tokens never reach logs or responses: only the fake saw them
   assert.ok(!JSON.stringify(res.body).includes("ghs_") && !JSON.stringify(res.body).includes(key));
 
@@ -288,7 +289,7 @@ test("connect fails cleanly: unlinked installation, unreachable or archived repo
   assert.equal(await activeKeys(), 1);
   // Without a staging branch the pull request goes into the default branch and says nothing about staging
   assert.deepEqual({ base: ok.body.baseBranch, pr: repo.pulls[0].base, from: repo.from.get("veriq/setup") }, { base: "main", pr: "main", from: shaOf("main") });
-  assert.ok(repo.pulls[0].body.includes("It goes into `main`.") && !repo.pulls[0].body.includes("nightly"));
+  assert.ok(repo.pulls[0].body.includes("It goes into `main`.") && !repo.pulls[0].body.includes("nightly") && !repo.pulls[0].body.includes("first check right away"), "no staging job, no first-run promise");
   // A repository that has a staging branch gets the pull request there, even for pull-request checks only
   const withStaging = gh.repo("acct-3003/with-staging", 3003);
   withStaging.branches.set("staging", new Map());

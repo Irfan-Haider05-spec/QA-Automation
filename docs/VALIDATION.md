@@ -1,5 +1,34 @@
 # VeriQ validation and fixes
 
+## The first run tests the code that is already deployed — 7 December 2026
+
+**Why:** after connecting, the first run came from merging the setup pull request, a push to
+the staging branch, so it waited for that commit's deploy. On the pilot that deploy failed
+(Cloudflare's business build), so nothing was tested although the live code had not changed.
+A team adopting VeriQ wants the first run on what is live, then a run per push.
+
+**Fix:** a new action step, "Check what the push changed" (`qa push-changes`), asks GitHub's
+compare API which files the push changed (`github.event.before`…`GITHUB_SHA`, the job's token).
+When they are only VeriQ's own files (the workflow file named by `GITHUB_WORKFLOW_REF`, the
+`config` input, `qa-known-issues.json`), it outputs `app-changed=false`: the deploy-check wait
+is skipped and a backend's wait drops `--fresh` (healthy is enough), so the job tests what is
+deployed now. Any doubt counts as an app change and waits as before: a new branch (zero
+`before`), an API or network error, no files or 300+ files listed, or a rename out of an app
+path. The setup pull request now says that its merge runs the first check right away.
+
+**Runs:** `test/push-changes.test.ts` 6/6; mutation checks (always "changed", or every file
+counted as VeriQ's) fail it. `test:action` all passed, now running the step from the bundle
+against a fake compare API (setup merge → `app-changed=false` and the message; app push →
+`true`; unknown compare → `true`) and checking that both wait steps depend on its output; API
+github tests 7/7 (the PR text announces the first run only with a staging job). Full suites:
+typecheck of all workspaces; `test:expanded` 235 tests, 226 pass, 7 skipped, 2 fail only because
+Firefox and WebKit are not installed here (unchanged); selftest all passed; API 133/133 on
+PGlite and on PostgreSQL 16; runner 13/13.
+
+The pilot confirmed the cause: its Cloudflare Workers build only when app paths change (build
+watch paths), so the setup merge never got a deploy to wait for. Cloudflare creates no check run
+for a Worker whose watch paths skip a build.
+
 ## The staging job's Chromium install failed on GitHub — 7 December 2026
 
 **Seen on the pilot's first frontend staging run:** "Install Chromium" ran

@@ -506,6 +506,8 @@ steps and mongo-indexes live mode against the real server.
   (`wait-for-checks`, new action input and `qa wait-checks`) and then crawls the dashboards
   logged in; nightly adds Lighthouse.
 - The secret scan runs on any git checkout, so `backend: false` repositories get it too.
+- A staging push that changes only VeriQ's own files (the setup merge) tests what is deployed
+  now instead of waiting for a new deploy, so connecting gives a first run on the live code.
 
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
 server, APK and key unavailable), the run against the deployed staging, a real GitHub App

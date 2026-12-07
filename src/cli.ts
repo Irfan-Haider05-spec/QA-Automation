@@ -20,6 +20,7 @@ import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
 import { waitForChecks } from "./core/deploy-checks.js";
+import { pushChanges, veriqFiles } from "./core/push-changes.js";
 import { discoverRoutes } from "./discovery/express-routes.js";
 import { importRoutes } from "./discovery/import.js";
 import { loadPlugins } from "./core/plugin-sdk.js";
@@ -59,6 +60,8 @@ const { values: opt, positionals } = parseArgs({
     timeout: { type: "string", default: "900" },
     fresh: { type: "boolean", default: false },
     checks: { type: "string" },
+    before: { type: "string" },
+    "config-file": { type: "string" },
     file: { type: "string" },
     from: { type: "string" },
     to: { type: "string" },
@@ -335,6 +338,22 @@ async function cmdWaitChecks() {
   return 3;
 }
 
+/** In GitHub Actions: did this push change the app, or only VeriQ's own files (then nothing new to deploy)? */
+async function cmdPushChanges() {
+  const repo = process.env.GITHUB_REPOSITORY, sha = process.env.GITHUB_SHA;
+  const token = process.env.QA_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+  if (!repo || !sha || !token) throw new Error("push-changes runs in GitHub Actions: it needs GITHUB_REPOSITORY, GITHUB_SHA and a token (QA_GITHUB_TOKEN or GITHUB_TOKEN)");
+  const result = await pushChanges({
+    repo, sha, token, before: opt.before ?? "", apiUrl: process.env.GITHUB_API_URL,
+    ownFiles: veriqFiles({ workflowRef: process.env.GITHUB_WORKFLOW_REF, repo, config: opt["config-file"] }),
+  });
+  log.info(result.appChanged
+    ? `This push changed the app (${result.reason}): waiting for its deploy`
+    : `This push changed ${result.reason.replace(/ changed \(/, " (")}: testing what is deployed now, without waiting for a new deploy`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `app-changed=${result.appChanged}\n`);
+  return 0;
+}
+
 function cmdPlugins() {
   for (const p of PLUGINS) console.log(`${p.name.padEnd(18)} ${p.layer.padEnd(7)} ${p.description}${p.needs?.length ? `  [needs: ${p.needs.join(", ")}]` : ""}`);
   return 0;
@@ -515,7 +534,7 @@ function cmdUptimeExport() {
   return 0;
 }
 
-const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
+const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, "push-changes": cmdPushChanges, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
 const fn = opt.help ? help : commands[cmd];
 if (!fn) {
   console.error(`Unknown command "${cmd}". Try: qa help`);

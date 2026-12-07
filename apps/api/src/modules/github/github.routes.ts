@@ -253,7 +253,7 @@ GitHubProjectRouter.post(
           ``,
           `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url && !frontend ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.`,
           ``,
-          `Merge this pull request to turn the checks on.${env && base.branch !== base.defaultBranch ? ` The nightly suite starts once the workflow also reaches \`${base.defaultBranch}\`: GitHub runs scheduled workflows only from the default branch.` : ""}${dashboard ? ` Results: ${dashboard}` : ""}`,
+          `Merge this pull request to turn the checks on.${env && base.branch === body.stagingBranch ? ` The merge runs the first check right away on what is deployed now (it changes only VeriQ's files, so there is no new deploy to wait for); after that, each push to \`${body.stagingBranch}\` is tested once it is deployed.` : ""}${env && base.branch !== base.defaultBranch ? ` The nightly suite starts once the workflow also reaches \`${base.defaultBranch}\`: GitHub runs scheduled workflows only from the default branch.` : ""}${dashboard ? ` Results: ${dashboard}` : ""}`,
         ].join("\n"),
       });
     } catch (e) {

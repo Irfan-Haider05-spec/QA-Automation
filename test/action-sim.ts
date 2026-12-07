@@ -74,6 +74,8 @@ const json = (res: http.ServerResponse, status: number, body: unknown) => { res.
 const comments: Array<{ id: number; body: string }> = [{ id: 1, body: "Looks good to me" }];
 /** Check runs per commit, as hosts (Cloudflare, Vercel…) and this workflow post them */
 const checkRuns: Record<string, Array<{ id: number; name: string; status: string; conclusion: string | null; details_url: string }>> = {};
+/** Files changed between two commits (GitHub's compare API) */
+const compares: Record<string, string[]> = {};
 let statusCode = 201;
 const github = await fakeServer((r, res) => {
   if (r.auth !== "Bearer ghs_fake_token") return json(res, 401, { message: "Bad credentials" });
@@ -82,6 +84,8 @@ const github = await fakeServer((r, res) => {
   const m = /\/issues\/comments\/(\d+)$/.exec(r.url);
   if (r.method === "PATCH" && m) { comments.find((c) => c.id === Number(m[1]))!.body = r.body.body; return json(res, 200, {}); }
   if (r.method === "POST" && /\/statuses\//.test(r.url)) return json(res, statusCode, statusCode < 300 ? {} : { message: "Resource not accessible by integration" });
+  const cmp = /^\/repos\/acme\/shop\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/.exec(r.url);
+  if (r.method === "GET" && cmp) return compares[`${cmp[1]}...${cmp[2]}`] ? json(res, 200, { files: compares[`${cmp[1]}...${cmp[2]}`].map((filename) => ({ filename })) }) : json(res, 404, { message: "Not Found" });
   const cr = /^\/repos\/acme\/shop\/commits\/([0-9a-f]+)\/check-runs\?/.exec(r.url);
   if (r.method === "GET" && cr) { const runs = checkRuns[cr[1]] ?? []; return json(res, 200, { total_count: runs.length, check_runs: runs }); }
   json(res, 404, { message: "Not Found" });
@@ -293,7 +297,7 @@ try {
 
   // 7. A frontend repository: wait for the host's deploy checks, then open the dashboards
   const waitStep = action.runs.steps.find((st: any) => st.name === "Wait for the deploy checks");
-  check(waitStep?.if === "inputs.wait-for-checks != ''" && action.runs.steps.indexOf(waitStep) < action.runs.steps.indexOf(runStep), "the deploy-checks step runs before the agent, only when wait-for-checks is set");
+  check(waitStep?.if.startsWith("inputs.wait-for-checks != ''") && action.runs.steps.indexOf(waitStep) < action.runs.steps.indexOf(runStep), "the deploy-checks step runs before the agent, only when wait-for-checks is set");
   /** The action's "Wait for the deploy checks" step, verbatim, from the bundle */
   const runWait = async (inputs: Record<string, string>, sha: string) => {
     const env = { PATH: process.env.PATH!, HOME: process.env.HOME ?? ws, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/shop", GITHUB_SHA: sha, GITHUB_RUN_ID: "987", GITHUB_API_URL: github.url, ...stepEnv(inputs, ws, waitStep) };
@@ -316,6 +320,33 @@ try {
   check(w3.code === 3 && w3.out.includes('waiting for deploy checks matching "Vercel" on 0001234. Checks on this commit: Workers Builds: client-admin-frontend.'), "no matching deploy check: the timeout lists the checks that did appear");
   const w4 = await runWait({ "wait-for-checks": "*staging*", "github-token": "ghs_wrong" }, "abc1234def");
   check(w4.code === 3 && w4.out.includes('needs "checks: read"'), "a token that can't read checks fails fast with the permission to add");
+
+  // The setup merge changes only VeriQ's files: the first run tests what is deployed now
+  const pushStep = action.runs.steps.find((st: any) => st.id === "push");
+  const waitChecksIf = waitStep.if as string, waitDeploy = action.runs.steps.find((st: any) => st.name === "Wait for the deployment");
+  check(pushStep && /github.event_name == 'push'/.test(pushStep.if) && action.runs.steps.indexOf(pushStep) < action.runs.steps.indexOf(waitStep)
+    && waitChecksIf.includes("steps.push.outputs.app-changed != 'false'") && waitDeploy.env.FRESH === "${{ steps.push.outputs.app-changed == 'false' && '' || '--fresh' }}" && /\$FRESH/.test(waitDeploy.run),
+    "the waits depend on what the push changed: no deploy-check wait and no fresh-process wait when only VeriQ's files changed");
+  const runPush = async (before: string, sha: string) => {
+    const out = path.join(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-push-")), "out");
+    fs.writeFileSync(out, "");
+    const env = { PATH: process.env.PATH!, HOME: process.env.HOME ?? ws, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/shop", GITHUB_SHA: sha, GITHUB_OUTPUT: out,
+      GITHUB_WORKFLOW_REF: "acme/shop/.github/workflows/qa.yml@refs/heads/staging", GITHUB_API_URL: github.url,
+      ...stepEnv({ "github-token": "ghs_fake_token" }, ws, { env: { ...pushStep.env, BEFORE: before } }) };
+    const child = spawn("bash", ["-c", pushStep.run], { cwd: actionDir, env });
+    let log = "";
+    child.stdout.on("data", (d) => (log += d)); child.stderr.on("data", (d) => (log += d));
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    return { code, log, output: fs.readFileSync(out, "utf8") };
+  };
+  compares["aaa1111...abc1234def"] = [".github/workflows/qa.yml", "qa.config.ts"];
+  const setupMerge = await runPush("aaa1111", "abc1234def");
+  check(setupMerge.code === 0 && setupMerge.output === "app-changed=false\n" && setupMerge.log.includes("only VeriQ's files (.github/workflows/qa.yml, qa.config.ts): testing what is deployed now"), `the setup merge tests what is deployed now (${setupMerge.output.trim() || setupMerge.log.slice(-200)})`);
+  compares["aaa2222...abc1234def"] = ["qa.config.ts", "src/app.ts"];
+  const appPush = await runPush("aaa2222", "abc1234def");
+  check(appPush.code === 0 && appPush.output === "app-changed=true\n" && appPush.log.includes("waiting for its deploy"), "a push that changes the app waits for its deploy");
+  const unknown = await runPush("aaa3333", "abc1234def");
+  check(unknown.code === 0 && unknown.output === "app-changed=true\n" && unknown.log.includes("HTTP 404"), "when GitHub can't say what changed, the job waits for the deploy");
 
   // The generated frontend config, run by the action against the fixture dashboard
   fs.mkdirSync(path.join(ws, "web"), { recursive: true });

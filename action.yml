@@ -115,8 +115,20 @@ runs:
       shell: bash
       run: pipx install schemathesis
 
+    # The setup merge changes only VeriQ's own files: test what is deployed now instead of waiting
+    - name: Check what the push changed
+      id: push
+      if: github.event_name == 'push' && (inputs.wait-for-checks != '' || inputs.wait-for-deploy == 'true')
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        BEFORE: ${{ github.event.before }}
+        CONFIG: ${{ inputs.config }}
+        QA_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node --import tsx src/cli.ts push-changes --before "$BEFORE" --config-file "$CONFIG"
+
     - name: Wait for the deploy checks
-      if: inputs.wait-for-checks != ''
+      if: inputs.wait-for-checks != '' && steps.push.outputs.app-changed != 'false'
       shell: bash
       working-directory: ${{ github.action_path }}
       env:
@@ -133,9 +145,11 @@ runs:
         BASE_URL: ${{ inputs.base-url }}
         HEALTH_PATH: ${{ inputs.health-path }}
         WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        # Only VeriQ's files changed: no new build to wait for, just a healthy server
+        FRESH: ${{ steps.push.outputs.app-changed == 'false' && '' || '--fresh' }}
       run: |
         if [ -z "$BASE_URL" ]; then echo "::error title=QA Agent::wait-for-deploy needs base-url"; exit 2; fi
-        node --import tsx src/cli.ts wait-for --url "$BASE_URL" --path "$HEALTH_PATH" --fresh --timeout "$WAIT_TIMEOUT"
+        node --import tsx src/cli.ts wait-for --url "$BASE_URL" --path "$HEALTH_PATH" $FRESH --timeout "$WAIT_TIMEOUT"
 
     - name: Run QA agent
       id: qa

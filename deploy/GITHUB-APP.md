@@ -18,6 +18,10 @@ it deploys (one per host) and name the deploy checks your host posts on each com
 set: the dashboards' URLs are in `qa.config.ts`, and an environment without dashboards is
 refused before anything is written.
 
+Merging the setup pull request runs the first check at once on what is deployed: that push
+changes only VeriQ's files, so the job does not wait for a new deploy. Every later push to the
+staging branch that changes the app waits for its deploy as before.
+
 Without the App, everything else works as before: the CI setup tab shows the files to copy.
 
 The examples use the split setup (dashboard `https://qa.example.com`, API
