@@ -109,14 +109,16 @@ function DeleteAccount() {
 
 export function AccountPage() {
   return (
-    <div className="page" style={{ maxWidth: 760 }}>
+    <div className="page">
       <div className="page-head"><div><h1>Your account</h1></div></div>
-      <Profile />
-      <Password />
-      <MfaSettings />
-      <SsoSettings />
-      <RevokeSessions />
-      <DeleteAccount />
+      <div className="settings">
+        <Profile />
+        <Password />
+        <MfaSettings />
+        <SsoSettings />
+        <RevokeSessions />
+        <DeleteAccount />
+      </div>
     </div>
   );
 }

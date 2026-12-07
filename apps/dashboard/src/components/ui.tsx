@@ -102,7 +102,8 @@ export function CopyField({ value, label }: { value: string; label: string }) {
 
 // ── Modal ────────────────────────────────────────────────────────────────────
 
-export function Modal({ title, description, onClose, children, footer }: { title: string; description?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+/** wide: for forms with rows of several fields (e.g. an environment's dashboards) */
+export function Modal({ title, description, onClose, children, footer, wide }: { title: string; description?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // onClose is usually an inline arrow; keep the latest in a ref so focus is
@@ -119,7 +120,7 @@ export function Modal({ title, description, onClose, children, footer }: { title
   }, []);
   return (
     <div className="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
+      <div className={wide ? "modal modal-wide" : "modal"} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
         <header>
           <h2 id={titleId}>{title}</h2>
           {description && <p className="muted">{description}</p>}

@@ -31,6 +31,7 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
   const setApp = (i: number, k: keyof WebApp, v: string) => setApps(apps.map((a, j) => (j === i ? { ...a, [k]: v } : a)));
   return (
     <Modal
+      wide
       title={env ? `Edit ${env.name}` : "New environment"}
       description="Where tests run. All URLs of one environment must be on the same host, so one domain check covers them."
       onClose={onClose}
@@ -42,20 +43,24 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
           <legend style={{ fontWeight: 500, color: "var(--ink-2)", fontSize: 13.5, marginBottom: 6 }}>Dashboards</legend>
           {apps.map((a, i) => (
-            <div key={i} className="form-grid" style={{ gridTemplateColumns: "1fr 2fr 1fr 1.2fr auto", alignItems: "end" }}>
-              <Field label="Name">{(id) => <Input id={id} value={a.name} onChange={(e) => setApp(i, "name", e.target.value)} placeholder="admin" pattern="[A-Za-z0-9_\-]+" title="Letters, digits, - and _" />}</Field>
-              <Field label="URL">{(id) => <Input id={id} type="url" value={a.baseUrl} onChange={(e) => setApp(i, "baseUrl", e.target.value)} placeholder="https://staging.example.com/admin" />}</Field>
-              <Field label="Login path">{(id) => <Input id={id} value={a.loginPath} onChange={(e) => setApp(i, "loginPath", e.target.value)} />}</Field>
-              <Field label="Logs in as">
-                {(id) => (
-                  <select id={id} className="input" value={a.account ?? ""} onChange={(e) => setApp(i, "account", e.target.value)}>
-                    <option value="">First test account</option>
-                    {accountNames.map((n) => <option key={n} value={n}>{n}</option>)}
-                    {a.account && !accountNames.includes(a.account) && <option value={a.account}>{a.account} (not found)</option>}
-                  </select>
-                )}
-              </Field>
-              <Button type="button" variant="ghost" onClick={() => setApps(apps.filter((_, j) => j !== i))} aria-label={`Remove dashboard ${a.name || i + 1}`}>Remove</Button>
+            <div key={i} className="dash-app">
+              <div className="where">
+                <Field label="Name">{(id) => <Input id={id} value={a.name} onChange={(e) => setApp(i, "name", e.target.value)} placeholder="admin" pattern="[A-Za-z0-9_\-]+" title="Letters, digits, - and _" />}</Field>
+                <Field label="URL">{(id) => <Input id={id} type="url" value={a.baseUrl} onChange={(e) => setApp(i, "baseUrl", e.target.value)} placeholder="https://staging.example.com/admin" />}</Field>
+              </div>
+              <div className="login">
+                <Field label="Login path">{(id) => <Input id={id} value={a.loginPath} onChange={(e) => setApp(i, "loginPath", e.target.value)} />}</Field>
+                <Field label="Logs in as">
+                  {(id) => (
+                    <select id={id} className="input" value={a.account ?? ""} onChange={(e) => setApp(i, "account", e.target.value)}>
+                      <option value="">First test account</option>
+                      {accountNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                      {a.account && !accountNames.includes(a.account) && <option value={a.account}>{a.account} (not found)</option>}
+                    </select>
+                  )}
+                </Field>
+                <Button type="button" variant="ghost" onClick={() => setApps(apps.filter((_, j) => j !== i))} aria-label={`Remove dashboard ${a.name || i + 1}`}>Remove</Button>
+              </div>
             </div>
           ))}
           <div><Button type="button" size="sm" onClick={() => setApps([...apps, blankApp()])}>Add dashboard</Button></div>

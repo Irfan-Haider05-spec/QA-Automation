@@ -76,6 +76,16 @@ explains that accounts are added on its card once it exists; an account that was
 shows as "(not found)"; the card says which account each dashboard uses. Runs: dashboard
 e2e 80 passed, 1 skipped (new: pick an account, stored on the environment, back to the default).
 
+**Follow-up, 7 December 2026: layout.** Screenshots of every dashboard page (1440 px, dark)
+showed three settings pages squeezed into one narrow column (Account and organization
+Settings centred at 760 px, Project settings at 720 px on the left half), and the
+environment form's dashboard row cut the URL and the account picker ("First t…"). Settings
+pages now lay their panels out in two columns that share the page width (one column below
+1000 px); each dashboard of an environment is a box with its name and URL on the first line
+and login page, account and Remove on the second, in a wider (760 px) dialog, stacking on a
+phone. Runs: dashboard e2e 81 passed, 1 skipped (new layout test: two columns on each settings
+page, one on a phone; it fails when the settings grid is put back to one column).
+
 ## The setup pull request goes into staging — 3 December 2026
 
 **Why:** connecting a repository opened the setup pull request from and into the default

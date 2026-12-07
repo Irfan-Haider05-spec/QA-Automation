@@ -23,7 +23,7 @@ export function ProjectSettingsTab() {
   const edit = can("projects.update");
   const dirty = f.name !== project.name || f.clientId !== (project.clientId ?? "") || f.repoUrl !== (project.repoUrl ?? "") || f.stack !== project.stack;
   return (
-    <div style={{ display: "grid", gap: 16, maxWidth: 720 }}>
+    <div className="settings">
       <section className="panel" aria-labelledby="ps-h">
         <div className="panel-head"><h2 id="ps-h">Project details</h2></div>
         <form className="panel-body form" onSubmit={async (e) => { e.preventDefault(); if (await save.mutateAsync(undefined).then(() => true).catch(() => false)) toast("Project saved"); }}>

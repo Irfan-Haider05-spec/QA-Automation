@@ -65,11 +65,11 @@ export function OrgSettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const del = useAction(() => api("DELETE", `/orgs/${orgId}`));
   return (
-    <div className="page" style={{ maxWidth: 760 }}>
+    <div className="page">
       <div className="page-head"><div><h1>Settings</h1></div></div>
-      <BillingSettings />
       {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} /> : (
-        <>
+        <div className="settings">
+          <BillingSettings />
           <RenameOrg name={q.data!.name} />
           <NewOrg />
           {can("org.delete") && (
@@ -82,7 +82,7 @@ export function OrgSettingsPage() {
             </section>
           )}
           {deleting && <DeleteOrgConfirm name={q.data!.name} onConfirm={async () => { await del.mutateAsync(undefined); localStorage.removeItem("qa.lastOrg"); await reload(); nav("/", { replace: true }); }} onClose={() => setDeleting(false)} />}
-        </>
+        </div>
       )}
     </div>
   );

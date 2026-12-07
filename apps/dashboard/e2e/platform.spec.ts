@@ -341,6 +341,34 @@ test("dashboards: pick which test account each one logs in with", async ({ reque
   await expect(env).toContainText("as the first test account");
 });
 
+test("layout: settings use the full width; an environment's dashboards stay readable", async () => {
+  // Panels in two columns on a wide screen, one column on a phone
+  const columns = async () => {
+    const boxes = await page.locator(".settings > .panel").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; }));
+    return { count: boxes.length, xs: new Set(boxes.map((b) => b.x)).size, narrowest: Math.min(...boxes.map((b) => b.w)) };
+  };
+  for (const url of [`/o/${orgId}/account`, `/o/${orgId}/settings`, `/o/${orgId}/projects/${projectId}/settings`]) {
+    await page.goto(url);
+    await expect(page.locator(".settings > .panel").nth(1)).toBeVisible();
+    const wide = await columns();
+    expect(wide.xs, `${url}: two columns`).toBe(2);
+    expect(wide.narrowest, `${url}: panels share the page width`).toBeGreaterThan(400);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect((await columns()).xs, `${url}: one column on a phone`).toBe(1);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+
+  // The environment form: each dashboard's URL gets room, its login settings sit on a second line
+  await page.goto(`/o/${orgId}/projects/${projectId}/environments`);
+  await page.getByRole("region", { name: "Environment staging" }).getByRole("button", { name: "Edit" }).first().click();
+  const d = dialog(page);
+  const url = (await d.getByLabel("URL", { exact: true }).boundingBox())!, login = (await d.getByLabel("Logs in as").boundingBox())!;
+  expect(url.width).toBeGreaterThan(400);
+  expect(login.y).toBeGreaterThan(url.y + url.height);
+  expect(login.width).toBeGreaterThan(200);
+  await d.getByRole("button", { name: "Cancel" }).click();
+});
+
 // ── API keys and run upload ──────────────────────────────────────────────────
 
 test("api keys: create shows the key once; it uploads runs", async ({ request }) => {
