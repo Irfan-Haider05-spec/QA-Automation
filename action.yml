@@ -189,7 +189,7 @@ runs:
       run: |
         case "$CODE" in
           1) echo "::error title=QA gate failed::New findings at or above the gate level. See the job summary or the qa-report artifact." ;;
-          3) echo "::error title=QA target unreachable::The backend under test didn't answer its health check." ;;
+          3) echo "::error title=QA couldn't test the environment::The target didn't answer, or a test account couldn't log in. This is a setup problem, not a code finding: see the 'Run QA agent' step log." ;;
           *) echo "::error title=QA Agent error::The agent stopped with exit code ${CODE:-unknown} (configuration or usage problem). See the 'Run QA agent' step log." ;;
         esac
         exit 1

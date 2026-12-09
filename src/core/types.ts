@@ -40,6 +40,12 @@ export interface Evidence {
   log?: string;
   /** Screenshot or diff image, relative to the report folder */
   image?: string;
+  /** Pages of a dashboard the problem appears on (paths, ids replaced by :id) */
+  pages?: string[];
+  /** Elements on those pages that show it: CSS selector, the element's markup, the page */
+  elements?: Array<{ selector: string; html?: string; page?: string }>;
+  /** Reference page for the rule that was broken */
+  docsUrl?: string;
 }
 
 export interface Finding {

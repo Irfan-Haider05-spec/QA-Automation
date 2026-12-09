@@ -233,6 +233,11 @@ async function cmdRun() {
     results = triage(results, loadKnownIssues(knownFile));
   }
   const g = gate(results, config.gate.failOn);
+  // The code could not be tested (a test account couldn't log in…): an environment problem, not code findings
+  if (!envError && g.setup.length) {
+    envError = g.setup.map((f) => f.title).join("; ").slice(0, 1000);
+    log.warn(`The environment could not be tested: ${envError}`);
+  }
   const gh = githubContext();
   const summary: RunSummary = {
     project: config.project, suite, target: ctx.http ? config.target.baseUrl : envError ? "unreachable" : undefined,

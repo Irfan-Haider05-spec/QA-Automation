@@ -204,7 +204,11 @@ hosted run couldn't run, per project. Every channel has a "Send test" button and
 message history with retries. **Reports** (organization → Reports): pass rate, runs per
 day, open/fixed/returned issues for a client or a project over any period; download as
 PDF (print layout), export issues as CSV, or send the client an expiring share link that
-opens without an account and contains no request details.
+opens without an account and contains no request details. The pass rate counts only runs
+that tested the code: a run that couldn't test the environment (the target didn't answer,
+a test account couldn't log in) is a setup problem, shown apart under Runs → *Couldn't
+test*, opening no issue. The report lists the checks that ran and, for each open issue,
+which check found it, where it is (pages and elements, or file and line) and how to fix it.
 
 **Acceptance (UAT)** (project → Acceptance): a release is a list of acceptance criteria
 (a user story or rule, optional Given/When/Then steps, a linked scenario and a run as

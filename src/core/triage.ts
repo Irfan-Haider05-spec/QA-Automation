@@ -75,10 +75,17 @@ export function triage(results: PluginResult[], known: KnownIssue[]) {
   return results;
 }
 
+/**
+ * Findings of category "env" are problems with the test setup, not with the code: a test
+ * account that couldn't log in, a request that got no answer. At the gate level they make the
+ * run an environment problem (`setup`) instead of blocking findings: the code was not tested.
+ */
 export function gate(results: PluginResult[], failOn: Severity) {
   const all = results.flatMap((r) => r.findings);
-  const blocking = all.filter((f) => !f.known && !f.flaky && severityRank(f.severity) <= severityRank(failOn));
-  return { all, blocking, errors: results.filter((r) => r.status === "errored"), newFindings: all.filter((f) => !f.known) };
+  const atGate = all.filter((f) => !f.known && !f.flaky && severityRank(f.severity) <= severityRank(failOn));
+  const blocking = atGate.filter((f) => f.category !== "env");
+  const setup = atGate.filter((f) => f.category === "env");
+  return { all, blocking, setup, errors: results.filter((r) => r.status === "errored"), newFindings: all.filter((f) => !f.known) };
 }
 
 /** Write every current finding into the known-issues file (used once when adopting the agent) */

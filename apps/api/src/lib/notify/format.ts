@@ -4,7 +4,7 @@ import type { NotifyPayload } from "./events.js";
 const TITLE: Record<NotifyPayload["event"], string> = {
   "run.failed": "QA gate failed",
   "run.recovered": "QA gate passing again",
-  "run.env_error": "QA couldn't reach the environment",
+  "run.env_error": "QA couldn't test the environment",
   "issue.regression": "Fixed issues came back",
   "job.error": "Hosted QA run couldn't run",
 };

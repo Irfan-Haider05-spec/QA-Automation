@@ -49,7 +49,7 @@ test("client report: totals, per-project rows, open and fixed issues, days", asy
   assert.equal(rep.org.name, "Northwind Digital");
   assert.equal(rep.scope.name, "Contoso");
   assert.deepEqual(rep.totals, {
-    projects: 2, runs: 3, passed: 1, failed: 2, envErrors: 0, passRate: 33,
+    projects: 2, runs: 3, tested: 3, passed: 1, failed: 2, envErrors: 0, passRate: 33,
     openIssues: 1, openBySeverity: { critical: 0, high: 0, medium: 1, low: 0, info: 0 },
     newIssues: 4, fixedIssues: 2, regressions: 0,
   });

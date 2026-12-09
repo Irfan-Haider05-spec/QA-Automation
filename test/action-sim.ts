@@ -103,6 +103,8 @@ const platform = await fakeServer((r, res) => {
       { name: "merchantA", role: "MERCHANT", identifier: "merchant-a@qa.test", device: "merchant", secret: "QaPass#1" },
       { name: "merchantB", role: "MERCHANT", identifier: "merchant-b@qa.test", device: "merchant", secret: "QaPass#2" },
       { name: "admin", role: "SUPER_ADMIN", identifier: "admin@qa.test", device: "admin", secret: "QaPass#4" },
+      // A test account whose password is out of date: its dashboard can't be logged in to
+      { name: "stale", role: "MERCHANT", identifier: "merchant-a@qa.test", device: "merchant", secret: "OldPass#0" },
     ] });
   }
   if (r.method === "POST" && r.url === "/api/v1/runner/deployments") return json(res, 201, { deployment: { id: "22222222-2222-4222-8222-222222222222" } });
@@ -369,6 +371,17 @@ try {
   check(feUp?.environmentId === ENV_ID && feUp?.deploymentId && /Test accounts from the platform: merchantA/.test(fe.stdout), "frontend staging: the run is recorded under its environment and deployment, with the platform's accounts");
   check(/No backend source \(backend: false\)/.test(fe.stdout) && fe.outputs.code === "1", `frontend staging: no backend needed; the gate fails on the planted bugs (code ${fe.outputs.code})`);
   check(fe.stdout.includes(`Dashboards from the platform: business (http://127.0.0.1:${FIXTURE_PORT}/web/login.html, as merchantA)`) && !fe.stdout.includes("old-web"), "frontend staging: the dashboard URL and login page come from the platform environment, not the stale file");
+  // A test account that can't log in is a setup problem: the run couldn't test the environment
+  // (exit 3, env_error on the platform), not code findings that open issues
+  envWebApps = [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", account: "stale" }];
+  const stale = await runStep_({ config: "web/qa.config.ts", suite: "staging", "platform-url": platform.url, "platform-api-key": KEY, "platform-environment": ENV_ID, "platform-accounts": "true", "after-deploy": "true" }, { name: "push", payload: {}, sha: "abc1234def", headRef: "staging" });
+  const staleUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)!.body;
+  check(stale.outputs.code === "3" && /could not log in as "stale" at http:\/\/127\.0\.0\.1:\d+\/web\/login\.html: still on the login page after submitting; the login request POST http:\/\/127\.0\.0\.1:\d+\/api\/v1\/auth\/login answered 400 \(page says: ".*Invalid credentials"\)/.test(stale.stdout) && /The environment could not be tested: Could not log in to the business dashboard/.test(stale.stdout), `stale account: the log says why the login failed and the run exits 3 (code ${stale.outputs.code})`);
+  check(/^Could not log in to the business dashboard: still on the login page/.test(staleUp.gate.envError ?? "") && staleUp.gate.blocking === 0 && staleUp.gate.passed === false, "stale account: uploaded as an environment problem with no blocking code findings");
+  check(stale.stdout.includes("::error title=QA high%3A Could not log in to the business dashboard") && /::Could not log in to the business dashboard: still on the login page/.test(stale.stdout), "stale account: the annotation's message, which the job log shows, starts with the reason");
+  check(stale.stdout.includes("::add-mask::OldPass#0") && stale.stdout.split("OldPass#0").length === 2, "stale account: the password is only ever masked, never printed");
+  check(fs.readFileSync(path.join(root, "action.yml"), "utf8").includes(`3) echo "::error title=QA couldn't test the environment::`), "the Quality gate step names exit 3 a setup problem, not a code finding");
+  envWebApps = [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", account: "merchantA" }];
   const fePr = await runStep_({ config: "web/qa.config.ts", suite: "pr", "platform-url": platform.url, "platform-api-key": KEY }, pr);
   const prUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)!.body;
   const secrets = prUp.results.find((r: any) => r.plugin === "secrets");

@@ -85,10 +85,16 @@ export interface Delivery { id: string; event: NotifyEvent; status: "queued" | "
 type SevCounts = Record<Severity, number>;
 export interface Report {
   version: 1; org: { name: string }; scope: { type: "project" | "client"; id: string; name: string }; period: { from: string; to: string }; generatedAt: string;
-  totals: { projects: number; runs: number; passed: number; failed: number; envErrors: number; passRate: number | null; openIssues: number; openBySeverity: SevCounts; newIssues: number; fixedIssues: number; regressions: number };
+  /** tested: runs that reached the environment (absent in share links made before it was added) */
+  totals: { projects: number; runs: number; tested?: number; passed: number; failed: number; envErrors: number; passRate: number | null; openIssues: number; openBySeverity: SevCounts; newIssues: number; fixedIssues: number; regressions: number };
   days: Array<{ date: string; passed: number; failed: number; envError: number }>;
   projects: Array<{ id: string; name: string; clientName: string | null; runs: number; passed: number; passRate: number | null; lastRun: { status: RunStatus; at: string } | null; open: SevCounts; accepted: number; newInPeriod: number; fixedInPeriod: number; regressions: number }>;
-  openIssues: Array<{ project: string; title: string; severity: Severity; target: string; status: "open" | "accepted"; acceptedUntil: string | null; acceptedReason: string | null; firstSeenAt: string; occurrences: number }>;
+  /** The checks that ran in the period (absent in older share links) */
+  checks?: Array<{ plugin: string; name: string; how: string; kind: "live" | "source"; ran: number; skipped: number }>;
+  openIssues: Array<{
+    project: string; title: string; severity: Severity; target: string; status: "open" | "accepted"; acceptedUntil: string | null; acceptedReason: string | null; firstSeenAt: string; occurrences: number;
+    check?: string; where?: { pages: string[]; elements: string[]; file: string | null; fix: string | null };
+  }>;
   fixedIssues: Array<{ project: string; title: string; severity: Severity; target: string; fixedAt: string }>;
 }
 export interface ReportShare { id: string; scopeType: "project" | "client"; scopeId: string; scopeName: string; from: string; to: string; expiresAt: string; revokedAt: string | null; viewCount: number; lastViewedAt: string | null; createdAt: string; createdBy: string | null }

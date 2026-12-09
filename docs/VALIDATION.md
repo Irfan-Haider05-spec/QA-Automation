@@ -1,5 +1,88 @@
 # VeriQ validation and fixes
 
+## Setup problems apart from code issues; issues that explain themselves — 9 December 2026
+
+**Seen on the pilot** (once Bot Fight Mode was off, both dashboards logged in and the runs
+passed with 5 accessibility issues):
+- The Runs tab, the Issues tab and Reports were full of "Could not log in…" entries from the
+  setup period. They were counted as failed runs and as issues.
+- The report's 17% was 2 passing runs out of 12, and 10 of the 12 had never tested the code.
+- The issues didn't say what they were, where they were or how they were found.
+
+**Changes:**
+- Engine:
+  - Findings of category `env` (a test account that couldn't log in, a request without an
+    answer) at the gate level are setup problems. They no longer block as code findings.
+  - Such a run is an environment problem: `gate.envError` holds the reasons and the exit
+    code is 3. The log says "The environment could not be tested: …". The Quality gate step
+    calls it a setup problem, not a code finding.
+  - Annotation messages, which the job log shows, now start with the title, so the reason is
+    in the log.
+- Accessibility findings carry:
+  - the pages (paths) and up to 3 elements, each with its selector and markup (one line, at
+    most 300 characters, field values and test-account secrets removed);
+  - axe's fix text as a sentence plus the rule's link (`remediation`);
+  - a "Where:" detail line.
+
+  Fingerprints are unchanged, so existing issues keep matching.
+- API:
+  - Findings of category `env` are stored on the run but open no issue, and they can't mark
+    a real issue fixed.
+  - The report's pass rate is passed ÷ runs that tested the code; env_error runs are counted
+    apart.
+  - The report also lists the checks that ran in the period (only runs that tested) with a
+    plain description of each.
+  - For each open issue the report gives the check that found it, its pages, its element
+    selectors or file:line, and its fix text. It never includes URLs, markup, requests or
+    responses.
+- Migration 018 brings earlier runs in line:
+  - A failed run whose only gate-level findings were setup problems, with no errored check,
+    becomes env_error with those reasons.
+  - Issues of category `env` that nobody worked on (no comment, assignee, accept/ignore
+    decision or tracker sync) are deleted; their findings stay on the runs and the runs'
+    "new issues" counts are lowered to match. Issues someone worked on are left as they are.
+- Shared: a catalogue `CHECKS` in `@qa/shared` holds each check's name and, in plain words,
+  how it finds problems. The dashboard and the report use it.
+- Dashboard:
+  - Runs: *Test runs* (default) and *Couldn't test*, the latter with what stopped each run.
+  - Run detail: a setup-problem banner; findings show their check by name and "Setup problem"
+    instead of an issue.
+  - Issue panel: Where (pages, elements with markup), How to fix (links clickable), How it
+    was found.
+  - Issue list: the check's name on each row.
+  - Report: what the percentage is based on, "What was tested", and Where/How to fix under
+    each open issue. The CSV gains Check, Pages and How to fix columns.
+  - Status `env_error` reads "Couldn't test" everywhere.
+
+**Runs:**
+- New API `setup-problems.test.ts`: 4/4.
+  - Cases: a login-failed run is env_error with no issue; a setup problem next to a real
+    finding; the report (pass rate 100% = 1 tested run, with 2 couldn't-test runs not
+    counted; checks; where/fix; no URL, markup or setup text); migration 018 on data stored
+    the old way (the run reclassified, the untouched issue deleted, the commented one kept,
+    the finding kept, a real failure untouched).
+  - Mutations caught: issues opened for env findings (3 tests fail); the old pass rate;
+    deleting commented issues; markup instead of selectors in the report.
+- New engine `test/setup-problems.test.ts`: 3/3 (gate, element markup, fix text).
+  - Mutations caught: env findings blocking again; field values kept in markup.
+- selftest checks that the fixture's image-alt issue lists its page, its `<img>` markup and
+  axe's fix text.
+- `test:action`: new stale-account scenario. A platform account whose password is out of
+  date gives:
+  - exit 3, and a log line naming the login request and its status;
+  - an upload with `gate.envError` and blocking 0;
+  - an annotation whose message starts with the reason;
+  - the password only ever masked.
+- New dashboard e2e `setup-problems.spec.ts`: 3/3 (Runs split, run detail, the issue panel's
+  Where/How to fix/How it was found, the report's basis text, checks and where/fix). The new
+  screens were also checked in screenshots.
+- Full suites:
+  - Typecheck (engine, API, runner, dashboard): clean.
+  - `test:expanded`: 239 of 248 pass; the 2 failures are the Firefox/WebKit gap above.
+  - selftest and `test:action`: all passed.
+  - API: 138/138 on PGlite and on PostgreSQL 16. Runner: 13/13.
+  - Dashboard e2e: 84 passed and 1 skipped (the opt-in screenshot spec).
+
 ## A failed dashboard login says why — 9 December 2026
 
 **Seen on the pilot:** both dashboards (admin, business) reported "Could not log in" on runs
@@ -17,7 +100,10 @@ another host (the staging API), and Cloudflare's bot check runs on the page.
   Cloudflare's bot check.
 - A request the browser gets no answer to (CORS, unreachable API) is named as such.
 - Cloudflare's "Just a moment…" page instead of the app is reported as the bot check, with
-  what to allow.
+  what to allow. On the pilot this is the reason: GitHub's runner gets the challenge, while a
+  normal browser loads the page with no challenge or Turnstile widget. Bot Fight Mode (Free
+  plan) ignores WAF skip rules, so the hint names turning it off or an IP Access rule for a
+  fixed runner IP.
 - The reason is also written to the run log
   (`admin: could not log in as "test-admin" at …: <reason>`).
 

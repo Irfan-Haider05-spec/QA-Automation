@@ -9,15 +9,42 @@ import { gitLinks } from "../../lib/ci";
 import { Trigger } from "./RunsTab";
 import { NotFoundPage } from "../NotFound";
 import { ApiError } from "../../api/client";
+import { checkInfo } from "@qa/shared";
+import { Linked } from "../../components/ReportView";
 
 const SEVS: Severity[] = ["critical", "high", "medium", "low", "info"];
 
 const PLUGIN_LABEL = { passed: "Passed", failed: "Failed", skipped: "Skipped", errored: "Errored" } as const;
 
+/** How the check that found a problem works, in plain words */
+export function FoundBy({ plugin }: { plugin: string }) {
+  const c = checkInfo(plugin);
+  return (
+    <div className="found-by">
+      <h3>How it was found</h3>
+      <p className="small"><b>{c.name}</b> <span className="muted">({c.kind === "source" ? "reads the code" : "tests the deployed app"})</span>. {c.how}</p>
+    </div>
+  );
+}
+
 export function Evidence({ e }: { e: Record<string, any> | null }) {
   if (!e) return null;
+  const elements: Array<{ selector: string; html?: string; page?: string }> = Array.isArray(e.elements) ? e.elements : [];
   return (
     <div style={{ display: "grid", gap: 8 }}>
+      {Array.isArray(e.pages) && e.pages.length > 0 && (
+        <div>
+          <h3>Where</h3>
+          <p className="small">On {e.pages.length} page{e.pages.length === 1 ? "" : "s"}: <span className="mono">{e.pages.slice(0, 12).join(", ")}{e.pages.length > 12 ? " …" : ""}</span></p>
+          {elements.map((el, i) => (
+            <div key={i} className="small" style={{ marginTop: 6 }}>
+              <div>Element{el.page ? <> on <span className="mono">{el.page}</span></> : null}: <span className="mono">{el.selector}</span></div>
+              {el.html && <pre className="code" tabIndex={0} aria-label="Element markup">{el.html}</pre>}
+            </div>
+          ))}
+        </div>
+      )}
+      {e.veriq?.remediation && <div><h3>How to fix</h3><p className="small"><Linked text={e.veriq.remediation} /></p></div>}
       <dl className="kv">
         {e.veriq?.confidence && <><dt>Confidence</dt><dd>{e.veriq.confidence}</dd></>}
         {Array.isArray(e.veriq?.cwe) && e.veriq.cwe.length > 0 && <><dt>Standards</dt><dd>{e.veriq.cwe.join(", ")}</dd></>}
@@ -27,7 +54,6 @@ export function Evidence({ e }: { e: Record<string, any> | null }) {
         {e.file && <><dt>Source</dt><dd className="mono">{e.file}{e.line ? `:${e.line}` : ""}</dd></>}
         {e.image && <><dt>Screenshot</dt><dd className="muted">In the CI report artifact ({e.image})</dd></>}
       </dl>
-      {e.veriq?.remediation && <p><strong>Suggested action:</strong> {e.veriq.remediation}</p>}
       {e.curl && <pre className="code" tabIndex={0} aria-label="Reproduce with curl">{e.curl}</pre>}
       {e.responseSnippet && <pre className="code" tabIndex={0} aria-label="Response">{e.responseSnippet}</pre>}
       {e.log && <pre className="code" tabIndex={0} aria-label="Log">{e.log}</pre>}
@@ -48,8 +74,8 @@ function FindingRow({ f, issueHref }: { f: Finding; issueHref: string | null }) 
           </button>
           <div className="mono muted small">{f.target}</div>
         </td>
-        <td className="muted small nowrap">{f.plugin}</td>
-        <td className="nowrap">{f.issueStatus ? <IssueStatusLabel status={f.issueStatus} /> : null}{f.known && <span className="tag" style={{ marginLeft: 6 }}>baseline</span>}</td>
+        <td className="muted small nowrap" title={f.plugin}>{checkInfo(f.plugin).name}</td>
+        <td className="nowrap">{f.category === "env" ? <span className="tag" title="A problem with the test setup, not the code: no issue is opened">Setup problem</span> : f.issueStatus ? <IssueStatusLabel status={f.issueStatus} /> : null}{f.known && <span className="tag" style={{ marginLeft: 6 }}>baseline</span>}</td>
       </tr>
       {open && (
         <tr>
@@ -58,6 +84,7 @@ function FindingRow({ f, issueHref }: { f: Finding; issueHref: string | null }) 
             <div style={{ display: "grid", gap: 10, padding: "4px 0" }}>
               {f.detail && <p style={{ whiteSpace: "pre-line" }}>{f.detail}</p>}
               <Evidence e={f.evidence} />
+              <FoundBy plugin={f.plugin} />
               <div className="small muted">Fingerprint <span className="mono">{f.fingerprint}</span>{issueHref && <> · <Link to={issueHref}>Open issue</Link></>}</div>
             </div>
           </td>
@@ -92,7 +119,7 @@ export function RunDetailPage() {
             </p>
           </div>
         </div>
-        {r.envError && <div className="alert warn"><b>Environment problem:</b> {r.envError}. Live checks were skipped, so this run says nothing about the code.</div>}
+        {r.envError && <div className="alert warn"><b>Couldn't test the environment:</b> {r.envError}. This is a setup problem, not a code finding: it opens no issue and doesn't count in the pass rate.</div>}
         {r.evidenceStatus === "pending" && <div className="alert warn"><b>Evidence is pending:</b> The runner has not confirmed that evidence files were attached.</div>}
         {r.evidenceStatus === "failed" && <div className="alert warn"><b>Evidence upload failed:</b> {r.evidenceError ?? "Evidence files could not be attached to this run."}</div>}
         <dl className="kv">
@@ -114,11 +141,11 @@ export function RunDetailPage() {
         <div className="panel-head"><h2>Checks</h2></div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Plugin</th><th>Result</th><th className="num">Findings</th><th>Time</th><th>Notes</th></tr></thead>
+            <thead><tr><th>Check</th><th>Result</th><th className="num">Findings</th><th>Time</th><th>Notes</th></tr></thead>
             <tbody>
               {r.plugins.map((p) => (
                 <tr key={p.plugin}>
-                  <td className="mono">{p.plugin}</td>
+                  <td>{checkInfo(p.plugin).name} <span className="mono muted small">{p.plugin}</span></td>
                   <td><span className={`status ${p.status === "passed" ? "passed" : p.status === "failed" ? "failed" : p.status === "errored" ? "env_error" : ""}`}>{PLUGIN_LABEL[p.status]}</span></td>
                   <td className="num">{p.findingCount}</td>
                   <td className="nowrap">{fmtDuration(p.durationMs)}</td>
@@ -145,7 +172,7 @@ export function RunDetailPage() {
         ) : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th><span className="sr-only">Severity edge</span></th><th>Severity</th><th>Finding</th><th>Plugin</th><th>Issue</th></tr></thead>
+              <thead><tr><th><span className="sr-only">Severity edge</span></th><th>Severity</th><th>Finding</th><th>Check</th><th>Issue</th></tr></thead>
               <tbody>{findings.map((f) => <FindingRow key={f.id} f={f} issueHref={f.issueId ? `${base}/issues/${f.issueId}` : null} />)}</tbody>
             </table>
           </div>

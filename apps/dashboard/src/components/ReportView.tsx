@@ -51,7 +51,7 @@ function DailyChart({ days }: { days: Report["days"] }) {
         <span className="legend" aria-hidden="true">
           <span><i className="sw pass" />Passed (above the line)</span>
           <span><i className="sw fail" />Failed (below)</span>
-          <span><i className="sw env" />Couldn't reach the environment</span>
+          <span><i className="sw env" />Couldn't test the environment</span>
         </span>
       </figcaption>
       <div className="chart-box" ref={box}>
@@ -95,12 +95,17 @@ function DailyChart({ days }: { days: Report["days"] }) {
       <details className="no-print">
         <summary>Show as a table</summary>
         <table className="table compact">
-          <thead><tr><th>Day</th><th className="num">Passed</th><th className="num">Failed</th><th className="num">Couldn't reach</th></tr></thead>
+          <thead><tr><th>Day</th><th className="num">Passed</th><th className="num">Failed</th><th className="num">Couldn't test</th></tr></thead>
           <tbody>{days.filter((d) => d.passed + d.failed + d.envError > 0).map((d) => <tr key={d.date}><td>{fmtDay(d.date)}</td><td className="num">{d.passed}</td><td className="num">{d.failed}</td><td className="num">{d.envError}</td></tr>)}</tbody>
         </table>
       </details>
     </figure>
   );
+}
+
+/** Plain text with its https links made clickable (a check's fix text names the rule's page) */
+export function Linked({ text }: { text: string }) {
+  return <>{text.split(/(https:\/\/[^\s<>"]+)/).map((part, i) => (i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part))}</>;
 }
 
 export function ReportView({ report: r }: { report: Report }) {
@@ -116,7 +121,10 @@ export function ReportView({ report: r }: { report: Report }) {
       <section className="report-lead" aria-label="Summary">
         <div className="lead-main">
           <span className="lead-num" data-testid="pass-rate">{t.passRate === null ? "No runs" : `${t.passRate}%`}</span>
-          <span className="lead-label">{t.passRate === null ? "in this period" : `of ${t.runs} test runs passed the quality gate`}</span>
+          <span className="lead-label">{t.passRate === null ? (t.runs ? "no run could test the environment" : "in this period") : `of ${t.tested ?? t.runs} test runs passed the quality gate`}</span>
+          <span className="small muted" data-testid="pass-basis">
+            A run passes when it finds no new issue at the blocking level.{t.envErrors > 0 && ` ${t.envErrors} run${t.envErrors === 1 ? "" : "s"} couldn't test the environment (setup problems such as a test account that couldn't log in) and ${t.envErrors === 1 ? "isn't" : "aren't"} counted.`}
+          </span>
         </div>
         <dl className="lead-facts">
           <div><dt>Open issues</dt><dd>{t.openIssues}</dd></div>
@@ -145,9 +153,27 @@ export function ReportView({ report: r }: { report: Report }) {
                   <td>{p.name}</td>
                   <td className="num">{p.runs}</td>
                   <td className="num">{p.passRate === null ? "–" : `${p.passRate}%`}</td>
-                  <td>{p.lastRun ? <span className={`status ${p.lastRun.status}`}>{p.lastRun.status === "passed" ? "Passed" : p.lastRun.status === "failed" ? "Failed" : "Couldn't reach"}</span> : <span className="muted">No runs</span>}</td>
+                  <td>{p.lastRun ? <span className={`status ${p.lastRun.status}`}>{p.lastRun.status === "passed" ? "Passed" : p.lastRun.status === "failed" ? "Failed" : "Couldn't test"}</span> : <span className="muted">No runs</span>}</td>
                   <td className="num">{SEV.reduce((a, s) => a + p.open[s], 0)}</td>
                   <td className="num">{p.fixedInPeriod}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </section>
+      )}
+
+      {!!r.checks?.length && (
+        <section aria-labelledby="rc-h">
+          <h2 id="rc-h">What was tested</h2>
+          <div className="table-wrap"><table className="table compact">
+            <thead><tr><th>Check</th><th>How it works</th><th className="num">Runs</th></tr></thead>
+            <tbody>
+              {r.checks.map((c) => (
+                <tr key={c.plugin}>
+                  <td className="nowrap">{c.name}<div className="small muted">{c.kind === "source" ? "Reads the code" : "Tests the deployed app"}</div></td>
+                  <td className="small">{c.how}</td>
+                  <td className="num">{c.ran}{c.skipped > 0 && <div className="small muted">{c.skipped} skipped</div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -166,7 +192,11 @@ export function ReportView({ report: r }: { report: Report }) {
                   <td><SeverityLabel s={i.severity} /></td>
                   <td>
                     <div>{i.title}</div>
-                    <div className="mono small muted">{i.target}</div>
+                    <div className="small muted">{i.check && <>{i.check} · </>}<span className="mono">{i.target}</span></div>
+                    {i.where && (i.where.pages.length > 0 || i.where.file) && (
+                      <div className="small"><b>Where:</b> {i.where.file ? <span className="mono">{i.where.file}</span> : <>on <span className="mono">{i.where.pages.join(", ")}</span></>}{i.where.elements.length > 0 && <>; element <span className="mono">{i.where.elements.join(" · ")}</span></>}</div>
+                    )}
+                    {i.where?.fix && <div className="small"><b>How to fix:</b> <Linked text={i.where.fix} /></div>}
                     {i.status === "accepted" && <div className="small">Accepted for now{i.acceptedUntil ? ` until ${fmtDay(i.acceptedUntil)}` : ""}{i.acceptedReason ? `: ${i.acceptedReason}` : ""}</div>}
                   </td>
                   {r.projects.length > 1 && <td>{i.project}</td>}
@@ -198,7 +228,7 @@ export function ReportView({ report: r }: { report: Report }) {
       )}
 
       <footer className="report-foot muted small">
-        Generated {new Date(r.generatedAt).toLocaleString()} by automated API and dashboard checks. Issues are counted once however often a check finds them.
+        Generated {new Date(r.generatedAt).toLocaleString()} by automated API and dashboard checks. Issues are counted once however often a check finds them. Setup problems (a run that couldn't test the environment) are not issues.
       </footer>
     </article>
   );
@@ -212,8 +242,8 @@ export function reportCsv(r: Report): string {
     const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
     return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
-  const rows: Array<Array<string | number | null>> = [["Status", "Severity", "Project", "Issue", "Where", "Since or fixed", "Note"]];
-  for (const i of r.openIssues) rows.push([i.status === "accepted" ? "Accepted" : "Open", i.severity, i.project, i.title, i.target, i.firstSeenAt.slice(0, 10), i.acceptedReason]);
-  for (const i of r.fixedIssues) rows.push(["Fixed", i.severity, i.project, i.title, i.target, i.fixedAt.slice(0, 10), null]);
+  const rows: Array<Array<string | number | null>> = [["Status", "Severity", "Project", "Issue", "Where", "Since or fixed", "Note", "Check", "Pages", "How to fix"]];
+  for (const i of r.openIssues) rows.push([i.status === "accepted" ? "Accepted" : "Open", i.severity, i.project, i.title, i.target, i.firstSeenAt.slice(0, 10), i.acceptedReason, i.check ?? null, i.where?.file ?? i.where?.pages.join(" ") ?? null, i.where?.fix ?? null]);
+  for (const i of r.fixedIssues) rows.push(["Fixed", i.severity, i.project, i.title, i.target, i.fixedAt.slice(0, 10), null, null, null, null]);
   return rows.map((row) => row.map(esc).join(",")).join("\r\n") + "\r\n";
 }

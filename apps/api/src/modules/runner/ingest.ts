@@ -8,6 +8,8 @@
  * - An open issue is marked fixed only by a run with full route coverage in which
  *   its plugin actually ran and did not report it. Partial (diff-selected) PR runs
  *   and skipped/errored plugins never close issues.
+ * - Setup problems (category "env": a test account that couldn't log in, a request that got
+ *   no answer) are kept on the run but open no issue: they say nothing about the code.
  */
 import type { RunUpload } from "@qa/shared";
 import type { Query } from "../../db/index.js";
@@ -66,9 +68,9 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
       seen.add(f.fingerprint);
       findingCount++;
       const evidence = { ...f.evidence, veriq: { confidence: f.confidence, cwe: f.cwe, owasp: f.owasp, remediation: f.remediation, flaky: f.flaky ?? false } };
-      if (f.flaky) {
-        // Keep transient failures visible without opening/reopening issues. Their
-        // fingerprints remain seen so a flaky run cannot mark a real issue fixed.
+      if (f.flaky || f.category === "env") {
+        // Keep transient failures and setup problems visible on the run without opening or
+        // reopening issues. Their fingerprints remain seen so such a run cannot mark a real issue fixed.
         await q("insert into findings (org_id, run_id, plugin, severity, category, title, detail, target, fingerprint, evidence, known) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, false)",
           [runId, f.plugin, f.severity, f.category, f.title, f.detail ?? null, f.target, f.fingerprint, JSON.stringify(evidence)]);
         continue;

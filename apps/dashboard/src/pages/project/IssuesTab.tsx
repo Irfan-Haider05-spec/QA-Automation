@@ -5,7 +5,8 @@ import { keys, useAction, useIssue, useIssues, useMembers } from "../../api/quer
 import type { IssueDetail, Severity } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Empty, ErrorAlert, Field, IssueStatusLabel, Loading, SeverityLabel, useToast, When } from "../../components/ui";
-import { Evidence } from "./RunDetail";
+import { Evidence, FoundBy } from "./RunDetail";
+import { checkInfo } from "@qa/shared";
 import { IssueDiscussion } from "./Collaboration";
 
 const STATUSES: Array<[string, string]> = [["open", "Open"], ["known", "Accepted"], ["ignored", "Ignored"], ["fixed", "Fixed"], ["all", "All"]];
@@ -84,8 +85,16 @@ function IssuePanel({ issueId }: { issueId: string }) {
             <div className="mono small muted">{q.data!.target}</div>
           </div>
           {q.data!.statusReason && <div className="alert">{q.data!.statusReason}{q.data!.statusUntil && <> · until {q.data!.statusUntil}</>}</div>}
+          {/* What was found, where, how to fix it and how VeriQ found it, from the latest run that saw it */}
+          {q.data!.history[0] && (
+            <div style={{ display: "grid", gap: 8 }}>
+              {q.data!.history[0].detail && !q.data!.history[0].evidence?.pages && <p className="small" style={{ whiteSpace: "pre-line" }}>{q.data!.history[0].detail}</p>}
+              <Evidence e={q.data!.history[0].evidence} />
+            </div>
+          )}
+          <FoundBy plugin={q.data!.plugin} />
           <dl className="kv">
-            <dt>Plugin</dt><dd className="mono">{q.data!.plugin}</dd>
+            <dt>Check</dt><dd>{checkInfo(q.data!.plugin).name} <span className="mono muted small">{q.data!.plugin}</span></dd>
             <dt>Seen</dt><dd>{q.data!.occurrences} time{q.data!.occurrences === 1 ? "" : "s"}</dd>
             <dt>First seen</dt><dd><When at={q.data!.firstSeenAt} /></dd>
             <dt>Last seen</dt><dd><When at={q.data!.lastSeenAt} /></dd>
@@ -96,9 +105,6 @@ function IssuePanel({ issueId }: { issueId: string }) {
           <IssueDiscussion key={issueId} issueId={issueId} />
           {q.data!.history[0] && (
             <div style={{ display: "grid", gap: 8 }}>
-              <h3>Latest evidence</h3>
-              {q.data!.history[0].detail && <p className="small" style={{ whiteSpace: "pre-line" }}>{q.data!.history[0].detail}</p>}
-              <Evidence e={q.data!.history[0].evidence} />
               <h3 style={{ marginTop: 6 }}>Seen in runs</h3>
               <ul style={{ margin: 0, paddingLeft: 18 }}>
                 {q.data!.history.map((h) => <li key={h.id}><Link to={`${base}/runs/${h.runId}`}><When at={h.runAt} /></Link> <span className="muted small">· {h.suite}</span></li>)}
@@ -145,7 +151,7 @@ export function IssuesTab() {
                     <td className={`edge ${i.severity}`}><span /></td>
                     <td>
                       <Link to={`${base}/issues/${i.id}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 600, color: "var(--ink)" }}>{i.title}</Link>
-                      <div className="small muted"><span className={`sev ${i.severity}`} style={{ fontWeight: 500 }}>{i.severity}</span> · <span className="mono">{i.target}</span>{i.assigneeName && <> · {i.assigneeName}</>}</div>
+                      <div className="small muted"><span className={`sev ${i.severity}`} style={{ fontWeight: 500 }}>{i.severity}</span> · {checkInfo(i.plugin).name} · <span className="mono">{i.target}</span>{i.assigneeName && <> · {i.assigneeName}</>}</div>
                     </td>
                     <td className="nowrap"><IssueStatusLabel status={i.status} /></td>
                     <td className="num">{i.occurrences}</td>

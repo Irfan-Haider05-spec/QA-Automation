@@ -102,7 +102,8 @@ function annotation(f: Finding, failOn: Severity, opts: { backendDir: string; wo
       if (f.evidence.line) props.splice(1, 0, `line=${f.evidence.line}`);
     }
   }
-  const msg = [f.target, f.detail, f.fingerprint ? `fingerprint ${f.fingerprint} (${f.plugin})` : f.plugin].filter(Boolean).join("\n");
+  // The job log shows only the message (the title is on the annotation), so it starts with the title
+  const msg = [f.title, f.target, f.detail, f.fingerprint ? `fingerprint ${f.fingerprint} (${f.plugin})` : f.plugin].filter(Boolean).join("\n");
   return `::${level} ${props.join(",")}::${escData(msg)}`;
 }
 

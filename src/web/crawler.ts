@@ -15,9 +15,14 @@ import type { RunContext } from "../core/context.js";
 import type { WebAppConfig } from "../core/config.js";
 import { discoverSpaRoutes } from "../discovery/spa-routes.js";
 import { chromiumLaunchOptions } from "./browser-options.js";
+import { redactText } from "../core/redact.js";
 
 export interface NetworkIssue { method: string; url: string; status?: number; failure?: string; kind: "api" | "asset" | "document" }
-export interface AxeViolation { id: string; impact: string | null; help: string; helpUrl: string; nodes: string[] }
+/** One axe-core rule broken on a page, with up to three of the elements that break it */
+export interface AxeViolation {
+  id: string; impact: string | null; help: string; helpUrl: string;
+  nodes: Array<{ selector: string; html: string; fix: string }>;
+}
 
 export interface PageResult {
   app: string;
@@ -63,6 +68,12 @@ export function getCrawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResul
   return run.get(app.name)!;
 }
 
+/** An element's markup for evidence: one line, at most 300 characters, no field values or test-account secrets */
+export function elementMarkup(html: string, secrets: string[]): string {
+  const oneLine = html.replace(/\s+/g, " ").replace(/\svalue=("[^"]*"|'[^']*')/gi, ' value="…"');
+  return redactText(oneLine, secrets).slice(0, 300);
+}
+
 /** Cloudflare's "Just a moment…" / "Verify you are human" page instead of the app */
 async function botCheck(page: Page): Promise<boolean> {
   const title = await page.title().catch(() => "");
@@ -70,7 +81,8 @@ async function botCheck(page: Page): Promise<boolean> {
   return (await page.locator('#challenge-form, #challenge-running, iframe[src*="challenges.cloudflare.com"]').count().catch(() => 0)) > 0;
 }
 
-const BOT_CHECK = "Cloudflare's bot check stopped the browser before the app loaded. Let VeriQ's runner through for this staging host (a WAF skip rule, or Bot Fight Mode off), then run again";
+// Bot Fight Mode (Free plan) ignores WAF skip rules; an IP Access "Allow" rule or Super Bot Fight Mode with a skip rule works
+const BOT_CHECK = "Cloudflare's bot check stopped the browser before the app loaded. Cloudflare's Security Events show which feature challenged it. Bot Fight Mode ignores WAF skip rules: turn it off, or allow the runner's fixed IP with an IP Access rule, then run again";
 
 /**
  * Log in through the app's own form. On failure the reason says what went wrong as far as the
@@ -137,6 +149,7 @@ async function crawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResult> {
   const origin = new URL(app.baseUrl!).origin;
   const basePath = new URL(app.baseUrl!).pathname.replace(/\/$/, "");
   const result: CrawlResult = { app, loggedIn: false, pages: [], discoveredFromSource: 0 };
+  const secrets = Object.values(ctx.config.accounts).flatMap((x) => [x.password, x.apiKey, x.accessToken].filter((v): v is string => !!v));
 
   let browser: Browser | undefined;
   try {
@@ -229,7 +242,11 @@ async function crawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResult> {
           try {
             const { default: AxeBuilder } = await import("@axe-core/playwright");
             const r = await new AxeBuilder({ page: page as any }).withTags(["wcag2a", "wcag2aa"]).analyze();
-            cur.axe = r.violations.map((v) => ({ id: v.id, impact: v.impact ?? null, help: v.help, helpUrl: v.helpUrl, nodes: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) }));
+            cur.axe = r.violations.map((v) => ({
+              id: v.id, impact: v.impact ?? null, help: v.help, helpUrl: v.helpUrl,
+              // The element's own markup (no children's text beyond 300 characters) and axe's "Fix any of the following" text
+              nodes: v.nodes.slice(0, 3).map((n) => ({ selector: n.target.join(" "), html: elementMarkup(n.html, secrets), fix: (n.failureSummary ?? "").trim() })),
+            }));
           } catch (e: any) {
             ctx.log.debug(`axe failed on ${p}: ${e?.message}`);
           }

@@ -52,7 +52,7 @@ export function Empty({ title, children, action }: { title: string; children?: R
 
 // ── Status language ──────────────────────────────────────────────────────────
 
-const RUN_LABEL: Record<RunStatus, string> = { passed: "Passed", failed: "Failed", env_error: "Environment problem" };
+const RUN_LABEL: Record<RunStatus, string> = { passed: "Passed", failed: "Failed", env_error: "Couldn't test" };
 export const RunStatusLabel = ({ status }: { status: RunStatus }) => <span className={`status ${status}`}>{RUN_LABEL[status]}</span>;
 const ISSUE_LABEL: Record<IssueStatus, string> = { open: "Open", known: "Accepted", ignored: "Ignored", fixed: "Fixed" };
 export const IssueStatusLabel = ({ status }: { status: IssueStatus }) => <span className={`status ${status}`}>{ISSUE_LABEL[status]}</span>;

@@ -21,6 +21,8 @@ export function RunsTab() {
   const { projectId = "" } = useParams();
   const q = useRuns(orgId, projectId);
   const [runNow, setRunNow] = useState(false);
+  // Runs that couldn't test the environment (a test account couldn't log in, the target didn't answer) are setup problems, kept apart
+  const [view, setView] = useState<"tests" | "setup">("tests");
   const base = `/o/${orgId}/projects/${projectId}`;
   const head = (
     <>
@@ -46,14 +48,54 @@ export function RunsTab() {
         </div>
       </div>
     );
+  const setup = q.data!.filter((r) => r.status === "env_error");
+  const tests = q.data!.filter((r) => r.status !== "env_error");
+  const filter = (
+    <div className="seg" role="group" aria-label="Show runs">
+      <button aria-pressed={view === "tests"} onClick={() => setView("tests")}>Test runs <span className="muted">{tests.length}</span></button>
+      <button aria-pressed={view === "setup"} onClick={() => setView("setup")}>Couldn't test <span className="muted">{setup.length}</span></button>
+    </div>
+  );
+  if (view === "setup")
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
+        {head}
+        <div className="panel">
+          <div className="panel-head">{filter}</div>
+          {!setup.length ? <Empty title="No setup problems">Every recent run reached the environment and tested it.</Empty> : (
+            <>
+              <p className="panel-body muted small" style={{ margin: 0 }}>These runs didn't test the code: the target didn't answer or a test account couldn't log in. They open no issues and don't count in the pass rate.</p>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Result</th><th>Trigger</th><th>What stopped it</th><th>When</th></tr></thead>
+                  <tbody>
+                    {setup.map((r) => (
+                      <tr key={r.id}>
+                        <td><Link to={`${base}/runs/${r.id}`} aria-label={`Open run from ${r.createdAt}`}><RunStatusLabel status={r.status} /></Link></td>
+                        <td className="nowrap"><Trigger r={r} /></td>
+                        <td className="small">{r.envError ?? "The environment couldn't be tested"}</td>
+                        <td className="nowrap"><When at={r.createdAt} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
     {head}
-    <div className="panel table-wrap">
+    <div className="panel">
+    <div className="panel-head">{filter}</div>
+    {!tests.length ? <Empty title="No test runs yet">Every recent run stopped on a setup problem; see <b>Couldn't test</b>.</Empty> : (
+    <div className="table-wrap">
       <table className="table">
         <thead><tr><th>Result</th><th>Trigger</th><th>Suite</th><th>Coverage</th><th className="num">New</th><th className="num">Fixed</th><th className="num">Blocking</th><th>Duration</th><th>When</th></tr></thead>
         <tbody>
-          {q.data!.map((r) => (
+          {tests.map((r) => (
             <tr key={r.id}>
               <td><Link to={`${base}/runs/${r.id}`} aria-label={`Open run from ${r.createdAt}`}><RunStatusLabel status={r.status} /></Link></td>
               <td className="nowrap"><Trigger r={r} /></td>
@@ -68,6 +110,8 @@ export function RunsTab() {
           ))}
         </tbody>
       </table>
+    </div>
+    )}
     </div>
     </div>
   );

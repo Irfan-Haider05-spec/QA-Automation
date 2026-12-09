@@ -348,6 +348,12 @@ async function main() {
       console.log(`${bad ? "FAIL" : "PASS"}  no false positive ${plugin} @ ${target}${bad ? ` (got: ${bad.title})` : ""}`);
       if (bad) failed++;
     }
+    // An accessibility issue says where it is (pages, the element and its markup) and how to fix it
+    const alt = findings.find((f) => f.plugin === "web-a11y" && f.target === "business a11y:image-alt");
+    const altOk = !!alt && alt.evidence?.pages?.includes("/settings.html") && alt.evidence.elements?.some((e: any) => e.page === "/settings.html" && /^<img /.test(e.html ?? "") && e.selector)
+      && /^Fix any of the following: Element does not have an alt attribute; aria-label attribute does not exist or is empty; .+\. Rule image-alt: /.test(alt.remediation ?? "") && /Rule image-alt: https:\/\/dequeuniversity\.com\//.test(alt.remediation) && /^Where: the business dashboard, on \d+ of \d+ page\(s\) checked/.test(alt.detail ?? "");
+    console.log(`${altOk ? "PASS" : "FAIL"}  accessibility issue lists its pages, element markup and fix`);
+    if (!altOk) { failed++; console.log(JSON.stringify(alt, null, 2)); }
     const errored = report.results.filter((r: any) => r.status === "errored");
     for (const e of errored) { console.log(`FAIL  plugin errored: ${e.plugin}: ${e.reason}`); failed++; }
     if (run.status !== 1) { console.log(`FAIL  gate should fail on the fixture (exit ${run.status})`); failed++; }

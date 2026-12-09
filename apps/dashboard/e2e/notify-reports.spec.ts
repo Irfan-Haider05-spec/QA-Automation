@@ -211,7 +211,7 @@ test("reports: client report with chart, table view, CSV and print", async ({ re
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Issues as CSV" }).click()]);
   expect(download.suggestedFilename()).toMatch(/^Contoso-issues-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/);
   const csv = Buffer.concat(await (await download.createReadStream()).toArray()).toString("utf8");
-  expect(csv.split("\r\n")[0]).toBe("Status,Severity,Project,Issue,Where,Since or fixed,Note");
+  expect(csv.split("\r\n")[0]).toBe("Status,Severity,Project,Issue,Where,Since or fixed,Note,Check,Pages,How to fix");
   expect(csv).toContain("Fixed,critical,Contoso Shop");
 
   await page.evaluate(() => { (window as any).__printed = 0; window.print = () => { (window as any).__printed++; }; });

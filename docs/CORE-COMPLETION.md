@@ -511,6 +511,13 @@ steps and mongo-indexes live mode against the real server.
 - A CI run tied to an environment takes the dashboards (URL, login page, account) from the
   platform environment (`GET /runner/environments/:id`), so changing a dashboard in VeriQ
   needs no edit to `qa.config.ts`.
+- A failed dashboard login names its cause: the login request's status, a CORS refusal, or
+  Cloudflare's bot check.
+- Setup problems are not code issues. A run that couldn't log in is env_error (exit 3) and
+  opens no issue. Runs show such runs apart under *Couldn't test*. The pass rate counts only
+  runs that tested the code, and migration 018 brings earlier runs in line.
+- Issues and reports say how each issue was found (a plain description per check), where it
+  is (accessibility: pages, element selector and markup) and how to fix it.
 
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
 server, APK and key unavailable), the run against the deployed staging, a real GitHub App
