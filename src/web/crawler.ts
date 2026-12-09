@@ -63,31 +63,67 @@ export function getCrawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResul
   return run.get(app.name)!;
 }
 
+/** Cloudflare's "Just a moment…" / "Verify you are human" page instead of the app */
+async function botCheck(page: Page): Promise<boolean> {
+  const title = await page.title().catch(() => "");
+  if (/^just a moment/i.test(title)) return true;
+  return (await page.locator('#challenge-form, #challenge-running, iframe[src*="challenges.cloudflare.com"]').count().catch(() => 0)) > 0;
+}
+
+const BOT_CHECK = "Cloudflare's bot check stopped the browser before the app loaded. Let VeriQ's runner through for this staging host (a WAF skip rule, or Bot Fight Mode off), then run again";
+
+/**
+ * Log in through the app's own form. On failure the reason says what went wrong as far as the
+ * browser can tell: the form, Cloudflare's bot check, or what the app's login request answered
+ * (method, URL without query and status only; never the request body).
+ */
 export async function login(page: Page, app: WebAppConfig, ctx: RunContext): Promise<string | undefined> {
   const acc = ctx.config.accounts[app.account];
   if (!acc) return `account "${app.account}" is not configured`;
-  await page.goto(app.baseUrl + app.loginPath, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
-  const sel = app.selectors ?? {};
-  const idField = page.locator(sel.identifier ?? 'input[type="email"], input[name*="email" i], input[name*="identifier" i], input[name*="phone" i], input[name*="user" i], input[type="text"]').first();
-  const pwField = page.locator(sel.password ?? 'input[type="password"]').first();
+  const calls: string[] = [];
+  const onResponse = (r: import("playwright").Response) => {
+    const req = r.request();
+    if (!["fetch", "xhr"].includes(req.resourceType()) || r.status() < 400) return;
+    const cf = r.headers()["cf-mitigated"] ? ", blocked by Cloudflare's bot check" : "";
+    calls.push(`${req.method()} ${r.url().split("?")[0]} answered ${r.status()}${cf}`);
+  };
+  const onFailed = (req: import("playwright").Request) => {
+    const why = req.failure()?.errorText ?? "failed";
+    if (!["fetch", "xhr"].includes(req.resourceType()) || /ERR_ABORTED|NS_BINDING_ABORTED/.test(why)) return;
+    calls.push(`${req.method()} ${req.url().split("?")[0]} got no answer (${why}: a CORS refusal or an unreachable API)`);
+  };
+  page.on("response", onResponse);
+  page.on("requestfailed", onFailed);
   try {
-    await idField.fill(acc.identifier!, { timeout: 10000 });
-    await pwField.fill(acc.password!, { timeout: 10000 });
-  } catch {
-    return "login form fields not found (set web.apps[].selectors in qa.config.ts)";
+    await page.goto(app.baseUrl + app.loginPath, { waitUntil: "domcontentloaded", timeout: 30000 });
+    await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+    if (await botCheck(page)) return BOT_CHECK;
+    const sel = app.selectors ?? {};
+    const idField = page.locator(sel.identifier ?? 'input[type="email"], input[name*="email" i], input[name*="identifier" i], input[name*="phone" i], input[name*="user" i], input[type="text"]').first();
+    const pwField = page.locator(sel.password ?? 'input[type="password"]').first();
+    try {
+      await idField.fill(acc.identifier!, { timeout: 10000 });
+      await pwField.fill(acc.password!, { timeout: 10000 });
+    } catch {
+      return "login form fields not found (set web.apps[].selectors in qa.config.ts)";
+    }
+    const submit = page.locator(sel.submit ?? 'button[type="submit"], input[type="submit"], button:has-text("Log in"), button:has-text("Login"), button:has-text("Sign in")').first();
+    await submit.click({ timeout: 10000 }).catch(() => pwField.press("Enter"));
+    const loginUrl = app.baseUrl + app.loginPath;
+    try {
+      await page.waitForURL((u) => !u.toString().startsWith(loginUrl), { timeout: 20000 });
+    } catch {
+      if (await botCheck(page)) return BOT_CHECK;
+      const said = calls.length ? `; the login request ${calls[0]}` : "; no request from the page failed (wrong selectors, or the app stayed on this URL)";
+      const msg = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 160);
+      return `still on the login page after submitting${said}${msg ? ` (page says: "${msg}")` : ""}`;
+    }
+    await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+    return undefined;
+  } finally {
+    page.off("response", onResponse);
+    page.off("requestfailed", onFailed);
   }
-  const submit = page.locator(sel.submit ?? 'button[type="submit"], input[type="submit"], button:has-text("Log in"), button:has-text("Login"), button:has-text("Sign in")').first();
-  await submit.click({ timeout: 10000 }).catch(() => pwField.press("Enter"));
-  const loginUrl = app.baseUrl + app.loginPath;
-  try {
-    await page.waitForURL((u) => !u.toString().startsWith(loginUrl), { timeout: 20000 });
-  } catch {
-    const msg = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 160);
-    return `still on the login page after submitting${msg ? ` (page says: "${msg}")` : ""}`;
-  }
-  await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
-  return undefined;
 }
 
 async function crawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResult> {
@@ -132,6 +168,7 @@ async function crawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResult> {
 
     const loginError = await login(page, app, ctx);
     if (loginError) {
+      ctx.log.warn(`  ${app.name}: could not log in as "${app.account}" at ${app.baseUrl}${app.loginPath}: ${loginError}`);
       result.loginError = loginError;
       const shot = path.join(shotDir, "login-failed.png");
       await page.screenshot({ path: shot }).catch(() => {});

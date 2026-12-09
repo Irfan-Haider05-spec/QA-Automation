@@ -1,5 +1,36 @@
 # VeriQ validation and fixes
 
+## A failed dashboard login says why — 9 December 2026
+
+**Seen on the pilot:** both dashboards (admin, business) reported "Could not log in" on runs
+that correctly took their URLs from the platform. The log showed only the account and URL; the
+reason was only in the annotation title. "Still on the login page" could not tell a wrong
+password from a request blocked by Cloudflare or CORS. The admin dashboard posts its login to
+another host (the staging API), and Cloudflare's bot check runs on the page.
+
+**Fix:**
+- While logging in, VeriQ notes the page's API requests that fail. It records only the method,
+  the URL without its query, and the status, never the body.
+- Reasons now read, for example: "still on the login page after submitting; the login request
+  POST https://…/auth/login answered 401 (page says: …)".
+- A request answered with Cloudflare's `cf-mitigated` header is named as blocked by
+  Cloudflare's bot check.
+- A request the browser gets no answer to (CORS, unreachable API) is named as such.
+- Cloudflare's "Just a moment…" page instead of the app is reported as the bot check, with
+  what to allow.
+- The reason is also written to the run log
+  (`admin: could not log in as "test-admin" at …: <reason>`).
+
+**Runs:**
+- New `test/web-login.test.ts` (in `test:expanded`), real Chromium against a local app: 5/5.
+  It covers a wrong password (401, the query left out, the password never in the reason), a
+  Cloudflare-blocked request (403 + `cf-mitigated`), a CORS refusal from a second origin, the
+  interstitial, a page without the form, a successful login, and an unknown account.
+- Mutations caught: without the request detail (3 tests fail); without the Cloudflare
+  detection (2 tests fail).
+- Typecheck clean. `test:expanded`: 243 of 245 pass, with the same 2 Firefox/WebKit gaps as
+  above. selftest and `test:action`: all passed.
+
 ## Dashboards come from the platform environment on every run — 9 December 2026
 
 **Why:** on the pilot the admin login failed at `https://test-admin.rewaldo.com/auth/login`.
