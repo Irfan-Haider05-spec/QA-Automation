@@ -508,6 +508,9 @@ steps and mongo-indexes live mode against the real server.
 - The secret scan runs on any git checkout, so `backend: false` repositories get it too.
 - A staging push that changes only VeriQ's own files (the setup merge) tests what is deployed
   now instead of waiting for a new deploy, so connecting gives a first run on the live code.
+- A CI run tied to an environment takes the dashboards (URL, login page, account) from the
+  platform environment (`GET /runner/environments/:id`), so changing a dashboard in VeriQ
+  needs no edit to `qa.config.ts`.
 
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
 server, APK and key unavailable), the run against the deployed staging, a real GitHub App

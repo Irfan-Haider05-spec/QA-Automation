@@ -15,8 +15,10 @@ workflow reaches it.
 For a frontend project (stack *Frontend / web app*) pick every environment whose dashboards
 it deploys (one per host) and name the deploy checks your host posts on each commit
 (default `*staging*`, e.g. Cloudflare's "Workers Builds: <worker>"). No `QA_STAGING_URL` is
-set: the dashboards' URLs are in `qa.config.ts`, and an environment without dashboards is
-refused before anything is written.
+set: each CI run reads the dashboards (URL, login page, the account it logs in as) from the
+environment on the platform, so a dashboard that moves is changed there and the next run uses
+it, with no edit to `qa.config.ts`. An environment without dashboards is refused before
+anything is written.
 
 Merging the setup pull request runs the first check at once on what is deployed: that push
 changes only VeriQ's files, so the job does not wait for a new deploy. Every later push to the

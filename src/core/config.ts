@@ -1,4 +1,4 @@
-import { mergeAccounts, type PlatformAccount } from "./upload.js";
+import { mergeAccounts, type PlatformAccount, type PlatformWebApp } from "./upload.js";
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
@@ -326,8 +326,8 @@ export const defaultLoginTemplate = (device?: string): Record<string, string> =>
 
 export async function loadConfig(
   configPath: string,
-  overrides: Partial<{ baseUrl: string; backendDir: string; allowMutations: boolean; platformAccounts: PlatformAccount[] }>,
-): Promise<{ config: QaConfig; configDir: string; fromPlatform: string[] }> {
+  overrides: Partial<{ baseUrl: string; backendDir: string; allowMutations: boolean; platformAccounts: PlatformAccount[]; platformWebApps: PlatformWebApp[] }>,
+): Promise<{ config: QaConfig; configDir: string; fromPlatform: string[]; webFromPlatform: boolean }> {
   const abs = path.resolve(configPath);
   if (!fs.existsSync(abs)) throw new Error(`Config file not found: ${abs}. To set VeriQ up on this project run: qa init`);
   const mod = await import(pathToFileURL(abs).href);
@@ -369,6 +369,16 @@ export async function loadConfig(
     if (!config.socket.urls.length && config.target.baseUrl) config.socket.urls = [config.target.baseUrl];
     config.socket.urls = config.socket.urls.filter(Boolean).map((u) => u.replace(/\/+$/, ""));
   }
+  // The environment's dashboards on the platform are the current ones: they replace the file's
+  // list, keeping what only the file can say about a dashboard (selectors, seeds, excludes…)
+  const webFromPlatform = !!overrides.platformWebApps?.length;
+  if (webFromPlatform) {
+    const inFile = new Map(config.web.apps.map((a) => [a.name, a]));
+    config.web.apps = overrides.platformWebApps!.map((p) => {
+      const f = inFile.get(p.name);
+      return { ...WEB_APP_DEFAULTS, ...f, name: p.name, baseUrl: p.baseUrl, loginPath: p.loginPath, account: p.account ?? f?.account ?? "" } as WebAppConfig;
+    });
+  }
   for (const a of config.web.apps) {
     if (a.baseUrl) a.baseUrl = a.baseUrl.replace(/\/+$/, "");
     if (a.sourceDir) a.sourceDir = path.resolve(configDir, a.sourceDir);
@@ -381,5 +391,5 @@ export async function loadConfig(
   for (const [k, a] of Object.entries(config.accounts)) {
     if (!a.apiKey && !a.accessToken && !["oauth2", "custom"].includes(config.login.strategy ?? "bearer") && (!a.identifier || !a.password)) delete config.accounts[k];
   }
-  return { config, configDir, fromPlatform };
+  return { config, configDir, fromPlatform, webFromPlatform };
 }

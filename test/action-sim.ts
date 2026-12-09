@@ -93,8 +93,11 @@ const github = await fakeServer((r, res) => {
 
 const KEY = "qak_test_key";
 const ENV_ID = "11111111-1111-4111-8111-111111111111";
+/** The environment's dashboards on the platform; until set, the platform answers 404 like a server without the endpoint */
+let envWebApps: unknown[] | null = null;
 const platform = await fakeServer((r, res) => {
   if (r.auth !== `Bearer ${KEY}`) return json(res, 401, { error: { message: "Invalid or revoked API key" } });
+  if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}` && envWebApps) return json(res, 200, { environment: { id: ENV_ID, name: "staging", apiBaseUrl: null, webApps: envWebApps } });
   if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}/credentials`) {
     return json(res, 200, { credentials: [
       { name: "merchantA", role: "MERCHANT", identifier: "merchant-a@qa.test", device: "merchant", secret: "QaPass#1" },
@@ -217,6 +220,7 @@ try {
   check(platform.log.some((x) => x.url.endsWith("/credentials")), "PR run: test accounts fetched from the platform");
   check(r1.stdout.includes("::add-mask::QaPass#1") && r1.stdout.split("QaPass#1").length === 2, "PR run: fetched passwords are masked and never printed otherwise");
   check(/Test accounts from the platform: merchantA, merchantB, admin/.test(r1.stdout), "PR run: platform accounts filled the config");
+  check(/Couldn't read the environment's dashboards from the platform \(.*404.*\): using the ones in the config/.test(r1.stdout) && !/Dashboards from the platform/.test(r1.stdout), "PR run: a platform that can't list the dashboards leaves the config's, with a warning");
   check(/::error file=backend\/src\/[^,]+,line=\d+,title=QA /.test(r1.stdout), "PR run: inline annotations point at files relative to the repo root");
   check(r1.summary.includes("<!-- qa-agent-report -->") && r1.summary.includes("Open this run on the QA platform"), "PR run: job summary with a link to the platform");
   const mine = comments.filter((c) => c.body.includes("<!-- qa-agent-report -->"));
@@ -348,9 +352,12 @@ try {
   const unknown = await runPush("aaa3333", "abc1234def");
   check(unknown.code === 0 && unknown.output === "app-changed=true\n" && unknown.log.includes("HTTP 404"), "when GitHub can't say what changed, the job waits for the deploy");
 
-  // The generated frontend config, run by the action against the fixture dashboard
+  // The generated frontend config, run by the action against the fixture dashboard. The file's
+  // URL and login page are stale (the dashboard moved after the setup PR); the environment on
+  // the platform has the current ones, and the run must use those
   fs.mkdirSync(path.join(ws, "web"), { recursive: true });
-  fs.writeFileSync(path.join(ws, "web/qa.config.ts"), ci.configTs({ projectName: "Shop web", stack: "web-frontend", accounts: [{ name: "merchantA", role: "MERCHANT", environmentId: ENV_ID }], webApps: [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", environmentId: ENV_ID }] }));
+  fs.writeFileSync(path.join(ws, "web/qa.config.ts"), ci.configTs({ projectName: "Shop web", stack: "web-frontend", accounts: [{ name: "merchantA", role: "MERCHANT", environmentId: ENV_ID }], webApps: [{ name: "business", baseUrl: "http://127.0.0.1:9/old-web", loginPath: "/signin", environmentId: ENV_ID }] }));
+  envWebApps = [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", account: "merchantA" }];
   const runsBefore = platform.log.filter((x) => x.url === "/api/v1/runner/runs").length;
   const fe = await runStep_({ config: "web/qa.config.ts", suite: "staging", "platform-url": platform.url, "platform-api-key": KEY, "platform-environment": ENV_ID, "platform-accounts": "true", "after-deploy": "true" }, { name: "push", payload: {}, sha: "abc1234def", headRef: "staging" });
   const feRuns = platform.log.filter((x) => x.url === "/api/v1/runner/runs");
@@ -361,6 +368,7 @@ try {
   check(feUp && byPlugin["web-crawl"].findings.some((f: any) => /Uncaught JavaScript error/.test(f.title)), "frontend staging: the planted JavaScript error is found");
   check(feUp?.environmentId === ENV_ID && feUp?.deploymentId && /Test accounts from the platform: merchantA/.test(fe.stdout), "frontend staging: the run is recorded under its environment and deployment, with the platform's accounts");
   check(/No backend source \(backend: false\)/.test(fe.stdout) && fe.outputs.code === "1", `frontend staging: no backend needed; the gate fails on the planted bugs (code ${fe.outputs.code})`);
+  check(fe.stdout.includes(`Dashboards from the platform: business (http://127.0.0.1:${FIXTURE_PORT}/web/login.html, as merchantA)`) && !fe.stdout.includes("old-web"), "frontend staging: the dashboard URL and login page come from the platform environment, not the stale file");
   const fePr = await runStep_({ config: "web/qa.config.ts", suite: "pr", "platform-url": platform.url, "platform-api-key": KEY }, pr);
   const prUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)!.body;
   const secrets = prUp.results.find((r: any) => r.plugin === "secrets");

@@ -15,7 +15,7 @@ import { runPlugins, targetNeeded } from "./core/runner.js";
 import { exportUptimeHistory, resolveStorePath } from "./core/observation-history.js";
 import { gate, loadKnownIssues, triage, writeBaseline } from "./core/triage.js";
 import { writeReports, type RunSummary } from "./core/report.js";
-import { fetchAccounts, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
+import { fetchAccounts, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
@@ -101,14 +101,28 @@ async function platformAccounts() {
   return accounts;
 }
 
+/** A run tied to a platform environment takes its dashboards from there (QA_PLATFORM_WEB=false keeps the file's) */
+async function platformWebApps() {
+  const p = platform();
+  if (!p?.environmentId || process.env.QA_PLATFORM_WEB === "false") return undefined;
+  try {
+    return await fetchWebApps(p, p.environmentId);
+  } catch (e) {
+    log.warn(`Couldn't read the environment's dashboards from the platform (${(e as Error).message}): using the ones in the config`);
+    return undefined;
+  }
+}
+
 async function setup(withDiscovery = true, tolerateDiscoveryError = false) {
-  const { config, configDir, fromPlatform } = await loadConfig(opt.config!, {
+  const { config, configDir, fromPlatform, webFromPlatform } = await loadConfig(opt.config!, {
     baseUrl: opt["base-url"] ?? process.env.QA_BASE_URL,
     backendDir: opt["backend-dir"] ?? process.env.QA_BACKEND_DIR,
     allowMutations: opt["allow-mutations"] ?? (process.env.QA_ALLOW_MUTATIONS === "true" ? true : undefined),
     platformAccounts: await platformAccounts(),
+    platformWebApps: await platformWebApps(),
   });
   if (fromPlatform.length) log.info(`Test accounts from the platform: ${fromPlatform.join(", ")}`);
+  if (webFromPlatform) log.info(`Dashboards from the platform: ${config.web.apps.map((a) => `${a.name} (${a.baseUrl}${a.loginPath}, as ${a.account || "no account"})`).join(", ")}`);
   const outDir = path.resolve(opt.out ?? "qa-out");
   fs.mkdirSync(outDir, { recursive: true });
   // Without source (hosted runner): the route list comes from a project profile

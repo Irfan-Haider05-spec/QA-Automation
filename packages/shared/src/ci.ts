@@ -168,10 +168,12 @@ export interface ConfigWebApp { name: string; baseUrl: string; loginPath?: strin
 
 export function configTs(o: { projectName: string; stack: string; accounts: Array<{ name: string; role: string; environmentId?: string }>; webApps?: ConfigWebApp[] }): string {
   const env = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
+  // Account names may contain "-" (staging-admin): such a key has to be quoted
+  const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
   // The same account name in two environments is one entry: each job gets its own environment's login
   const unique = o.accounts.filter((a, i, all) => all.findIndex((b) => b.name === a.name) === i);
   const accounts = unique.length
-    ? unique.map((a) => `    ${a.name}: { identifier: process.env.QA_${env(a.name)}_ID, password: process.env.QA_${env(a.name)}_PASS, role: ${JSON.stringify(a.role)} },`).join("\n")
+    ? unique.map((a) => `    ${key(a.name)}: { identifier: process.env.QA_${env(a.name)}_ID, password: process.env.QA_${env(a.name)}_PASS, role: ${JSON.stringify(a.role)} },`).join("\n")
     : `    // userA: { identifier: process.env.QA_USER_A_ID, password: process.env.QA_USER_A_PASS, role: "USER" },`;
   if (isFrontend(o.stack)) return frontendConfigTs(o.projectName, accounts, o.accounts, o.webApps ?? []);
   // Express and unknown stacks: VeriQ reads the layout from the code on each run, nothing to fill in
@@ -244,8 +246,10 @@ export default {
 ${accountLines}
   },
   web: {
-    // The staging dashboards (the environment's web apps on the platform). Add
-    // sourceDir: "./<app folder>" to an app to also crawl the routes defined in its code.
+    // The staging dashboards (the environment's web apps on the platform). A CI run takes their
+    // URL, login page and account from the platform environment, so a change made there needs no
+    // edit here; this list is for runs without the platform. Settings only this file can give
+    // (selectors, sourceDir: "./<app folder>" to also crawl the routes in its code) apply by name.
     apps: [
 ${apps}
     ]${several ? `.filter((app) => !process.env.QA_PLATFORM_ENV || app.environment === process.env.QA_PLATFORM_ENV), // this job's environment` : ","}

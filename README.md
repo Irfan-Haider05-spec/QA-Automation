@@ -171,6 +171,11 @@ the test-account logins come from the platform's vault instead of CI secrets.
 per dashboard host, since a verification covers one host). Pull requests get the secret scan;
 each push to the staging branch runs one job per environment that waits for the deploy checks,
 then logs in and crawls the dashboards (`web-crawl`, `web-a11y`); nightly adds Lighthouse.
+A run tied to a platform environment (`platform-environment`) takes the dashboards' URL, login
+page and account from that environment each time (log line "Dashboards from the platform: …"),
+so a URL changed in VeriQ needs no edit to the repository; the file's list is used for runs
+without the platform, and its per-dashboard extras (`selectors`, `sourceDir`, `excludePaths`)
+apply by name. `QA_PLATFORM_WEB=false` keeps the file's list.
 
 The workflow needs `permissions: { contents: read, pull-requests: write, statuses: write }`
 (plus `checks: read` with `wait-for-checks`).

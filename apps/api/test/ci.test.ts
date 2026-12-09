@@ -68,6 +68,40 @@ test("credentials: another project's environment is not reachable with this key"
   assert.equal((await api.call("GET", `/runner/environments/${e2}/credentials`, { token: readKey })).status, 404);
 });
 
+test("environment for a run: current dashboards, account resolved, scoped to the key's project", async () => {
+  const path = `/runner/environments/${envId}`;
+  const patch = await api.call("PATCH", `/orgs/${o.orgId}/projects/${projectId}/environments/${envId}`, { token: o.token, body: { webApps: [
+    { name: "admin", baseUrl: "https://staging.shop.test/admin", loginPath: "/auth/login", account: "merchantB" },
+    { name: "shop", baseUrl: "https://staging.shop.test" },
+  ] } });
+  assert.equal(patch.status, 200, JSON.stringify(patch.body));
+  // Any CI key may read it (no passwords in it); a dashboard without an account gets the first one added
+  for (const token of [uploadKey, readKey]) {
+    const r = await api.call("GET", path, { token });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.environment.name, "staging");
+    assert.deepEqual(r.body.environment.webApps, [
+      { name: "admin", baseUrl: "https://staging.shop.test/admin", loginPath: "/auth/login", account: "merchantB" },
+      { name: "shop", baseUrl: "https://staging.shop.test", loginPath: "/login", account: "merchantA" },
+    ]);
+    assert.equal(JSON.stringify(r.body).includes("pass-"), false);
+  }
+  assert.equal((await api.call("GET", path, { token: o.token })).status, 401);
+  assert.equal((await api.call("GET", "/runner/environments/00000000-0000-4000-8000-000000000000", { token: readKey })).status, 404);
+  const other = await signup(api, "other-env");
+  const p2 = (await api.call("POST", `/orgs/${other.orgId}/projects`, { token: other.token, body: { name: "P2" } })).body.project.id;
+  const e2 = (await api.call("POST", `/orgs/${other.orgId}/projects/${p2}/environments`, { token: other.token, body: { name: "s", webApps: [{ name: "x", baseUrl: "https://x.test" }] } })).body.environment.id;
+  assert.equal((await api.call("GET", `/runner/environments/${e2}`, { token: readKey })).status, 404);
+  // Nor another project of the same organization
+  const p3 = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name: "Other shop" } })).body.project.id;
+  const e3 = (await api.call("POST", `/orgs/${o.orgId}/projects/${p3}/environments`, { token: o.token, body: { name: "s", webApps: [{ name: "x", baseUrl: "https://x.test" }] } })).body.environment.id;
+  assert.equal((await api.call("GET", `/runner/environments/${e3}`, { token: readKey })).status, 404);
+  // A revoked key is refused
+  const k = await api.call("POST", `/orgs/${o.orgId}/projects/${projectId}/api-keys`, { token: o.token, body: { name: "short-lived" } });
+  assert.equal((await api.call("DELETE", `/orgs/${o.orgId}/projects/${projectId}/api-keys/${k.body.apiKey.id}`, { token: o.token })).status < 300, true);
+  assert.equal((await api.call("GET", path, { token: k.body.key })).status, 401);
+});
+
 test("deployments: report, link a run to it, list with the run's result", async () => {
   const d = await api.call("POST", "/runner/deployments", { token: uploadKey, body: { environmentId: envId, sha: "abc1234def", ref: "staging", version: "v1.4.0", url: "https://staging.shop.test" } });
   assert.equal(d.status, 201, JSON.stringify(d.body));

@@ -1,5 +1,71 @@
 # VeriQ validation and fixes
 
+## Dashboards come from the platform environment on every run — 9 December 2026
+
+**Why:** on the pilot the admin login failed at `https://test-admin.rewaldo.com/auth/login`.
+The URL and login page were written into `qa.config.ts` when the setup pull request was made,
+so after a dashboard moved, the environment on VeriQ and the repository's file disagreed, and
+fixing it meant a commit to the repository. Test accounts already came from the platform on
+every run; the dashboards did not.
+
+**Change:**
+- New runner endpoint `GET /api/v1/runner/environments/:id` (any CI key of the project; no
+  passwords in it, `no-store`). It returns the environment's dashboards with the account
+  each logs in as: its own, otherwise the first test account added. Another project's
+  environment, including one in the same organization, is 404.
+- `qa run` with `QA_PLATFORM_ENV` reads it before loading the config. The platform's list
+  replaces the file's: current URL, login page and account. A dashboard the environment no
+  longer has is dropped. What only the file can say (`selectors`, `sourceDir`, `seedRoutes`,
+  `excludePaths`) is kept by name.
+- The run logs "Dashboards from the platform: admin (https://…/auth/login, as …)".
+- If the platform can't answer (for example a server not yet rebuilt), the run warns and uses
+  the file's list. An empty list keeps the file's too. `QA_PLATFORM_WEB=false` opts out.
+- The hosted runner is unchanged: it already builds its config from the environment.
+- The generated config and the dashboard's Environments form say that a change there applies
+  on the next run.
+
+**Runs:**
+- API `ci.test.ts`: 9/9 (new test: both CI key kinds read it, account fallback, user token
+  401, unknown id 404, another org's and another project's environment 404, revoked key 401).
+  Mutations caught: without the fallback; without the project filter (the same-organization
+  case is what catches it, since RLS already hides other organizations).
+- `test/ci-config.test.ts`: 5/5 (new: the platform's dashboards replace a stale file, keep
+  the file's selectors, add/drop by name, fill defaults; an empty list keeps the file's).
+  Mutations caught: dropping the file's extras; ignoring the platform list.
+- `test:action`: all passed. New checks:
+  - The frontend staging run is given a file with a stale URL (`127.0.0.1:9/old-web`,
+    `/signin`). It still logs in and crawls the fixture dashboard from the platform's URL, and
+    logs where it came from.
+  - The backend PR run, against a platform without the endpoint, warns and keeps the
+    config's dashboards.
+- Full suites:
+  - Typecheck (engine, API, runner, dashboard): clean.
+  - `test:expanded`: 238/240. The 2 failures are the Firefox/WebKit tests (scripted flows in
+    three engines, cross-browser): this session's sandbox has only Chromium, and downloading
+    Firefox/WebKit is blocked by its network allowlist. This is an open validation gap
+    unrelated to this change; the tests were not skipped.
+  - selftest: all passed. API: 134/134 on PGlite and 134/134 on PostgreSQL 16. Runner: 13/13.
+  - Dashboard build: passed. Dashboard e2e (platform, a11y, CI, GitHub specs): 43/43.
+
+## Generated config with an account name that contains "-" — 7 December 2026
+
+**Seen on the pilot's first frontend run** (the setup merge correctly tested the live code
+without waiting): `qa run` stopped with exit code 2, `qa.config.ts:9:8: ERROR: Expected "}" but
+found "-"`. The platform accepts account names with letters, digits, `-` and `_`, but the
+generator wrote each name as a bare object key, so `staging-admin: { … }` was invalid
+TypeScript. Every stack's generated config had the same problem.
+
+**Fix:** a name that is not a plain identifier is written as a quoted key
+(`"staging-admin": { … }`); its environment variables stay `QA_STAGING_ADMIN_ID/_PASS`.
+A repository that already has the broken file needs that one line quoted by hand (VeriQ never
+overwrites a file the repository has).
+
+**Runs:** new `test/ci-config.test.ts` (in `test:expanded`) generates the config for each stack
+(node-express, nestjs, other, web-frontend) with names `staging-admin`, `user_2`, `Owner-1`,
+`merchantA` and loads it with VeriQ's own `loadConfig` in a fresh process: 4/4; without the
+quoting all 4 fail. Typecheck; API github tests 7/7; dashboard e2e CI and GitHub specs 10/10;
+`test:action` all passed.
+
 ## The first run tests the code that is already deployed — 7 December 2026
 
 **Why:** after connecting, the first run came from merging the setup pull request, a push to

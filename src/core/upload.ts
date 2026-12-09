@@ -128,6 +128,14 @@ export async function reportDeployment(
 
 export interface PlatformAccount { name: string; role: string; identifier: string; device: string | null; secret: string }
 
+/** A dashboard as the platform's environment describes it; account already resolved by the platform */
+export interface PlatformWebApp { name: string; baseUrl: string; loginPath: string; account: string | null }
+
+export async function fetchWebApps(o: PlatformOptions, environmentId: string): Promise<PlatformWebApp[]> {
+  const r = await call<{ environment: { webApps: PlatformWebApp[] } }>(o, "GET", `/runner/environments/${environmentId}`);
+  return r.environment.webApps;
+}
+
 export async function fetchAccounts(o: PlatformOptions, environmentId: string): Promise<PlatformAccount[]> {
   const r = await call<{ credentials: PlatformAccount[] }>(o, "GET", `/runner/environments/${environmentId}/credentials`);
   return r.credentials;

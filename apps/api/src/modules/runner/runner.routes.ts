@@ -107,6 +107,32 @@ RunnerRouter.post(
   }),
 );
 
+/**
+ * The environment's dashboards for a CI run: the platform is where they are edited, so a run
+ * uses the current URLs and login pages without a change to qa.config.ts. A dashboard without
+ * its own account logs in with the environment's first test account.
+ */
+RunnerRouter.get(
+  "/environments/:environmentId",
+  authApiKey("runs:write"),
+  validate({}),
+  handle(async (req, res) => {
+    const runner = req.runner!;
+    const environment = await scoped(req, async (q) => {
+      const [e] = await q<{ id: string; name: string; api_base_url: string | null; web_apps: Array<{ name: string; baseUrl: string; loginPath?: string; account?: string }> | null }>(
+        "select id, name, api_base_url, web_apps from environments where id = $1 and project_id = $2", [req.params.environmentId, runner.projectId]);
+      if (!e) throw notFound("Environment");
+      const [first] = await q<{ name: string }>("select name from credentials where environment_id = $1 order by created_at, name limit 1", [e.id]);
+      await touchKey(q, req);
+      return {
+        id: e.id, name: e.name, apiBaseUrl: e.api_base_url,
+        webApps: (e.web_apps ?? []).map((w) => ({ name: w.name, baseUrl: w.baseUrl, loginPath: w.loginPath || "/login", account: w.account || first?.name || null })),
+      };
+    });
+    res.set("cache-control", "no-store").json({ environment });
+  }),
+);
+
 RunnerRouter.get(
   "/environments/:environmentId/credentials",
   authApiKey("credentials:read"),

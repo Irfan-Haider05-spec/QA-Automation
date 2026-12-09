@@ -42,6 +42,7 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
         <Field label="API base URL" hint="e.g. https://staging-api.example.com">{(id) => <Input id={id} type="url" value={f.apiBaseUrl} onChange={(e) => setF({ ...f, apiBaseUrl: e.target.value })} />}</Field>
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
           <legend style={{ fontWeight: 500, color: "var(--ink-2)", fontSize: 13.5, marginBottom: 6 }}>Dashboards</legend>
+          <span className="hint" style={{ marginTop: -6 }}>Every CI run opens these URLs and login pages, so a change here takes effect on the next run without editing the repository.</span>
           {apps.map((a, i) => (
             <div key={i} className="dash-app">
               <div className="where">
