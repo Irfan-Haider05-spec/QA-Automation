@@ -9,7 +9,7 @@
  */
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { configTs, DEPLOY_CHECKS_RE, isFrontend, workflowYaml, type Role } from "@qa/shared";
+import { configTs, DEPLOY_CHECKS_RE, RUNNER_LABELS_RE, isFrontend, workflowYaml, type Role } from "@qa/shared";
 import { auth } from "../../middleware/auth.js";
 import { ApiError, badRequest, forbidden, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps, loadEnvironment, loadProject, scoped } from "../../lib/context.js";
@@ -168,6 +168,8 @@ const zConnect = z.object({
   stagingBranch: zRef.default("staging"),
   /** Frontend projects: the deploy checks the host posts on each commit (Cloudflare, Vercel, Netlify…) */
   deployChecks: z.string().trim().regex(DEPLOY_CHECKS_RE, "may use letters, digits, spaces and : * ? . , / ( ) @ + # - only").optional(),
+  /** The staging/nightly jobs' own runner (a fixed IP the site's bot protection allows) */
+  runnerLabels: z.string().trim().regex(RUNNER_LABELS_RE, "up to 5 labels, comma-separated: letters, digits, _ . or -").optional(),
 }).strict();
 
 const PROJECT_GITHUB = `github_repo as "repo", github_installation_id::text as "installationId", github_pr_url as "pullRequestUrl", github_connected_at as "connectedAt"`;
@@ -222,7 +224,7 @@ GitHubProjectRouter.post(
 
     const platformUrl = config.PUBLIC_API_URL ?? `${req.protocol}://${req.get("host")}`;
     const files = [
-      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, environmentIds: frontend ? envs.map((e) => e.id) : undefined, stagingBranch: body.stagingBranch, platformAccounts: true, frontend, deployChecks: body.deployChecks }) },
+      { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, environmentIds: frontend ? envs.map((e) => e.id) : undefined, stagingBranch: body.stagingBranch, platformAccounts: true, frontend, deployChecks: body.deployChecks, runnerLabels: body.runnerLabels }) },
       { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts, webApps: frontend ? envs.flatMap((e) => (e.web_apps ?? []).map((w: any) => ({ ...w, environmentId: e.id }))) : undefined }) },
     ];
     const dashboard = config.APP_URL ? `${config.APP_URL}/o/${req.member!.orgId}/projects/${project.id}` : null;
@@ -251,7 +253,8 @@ GitHubProjectRouter.post(
             `- \`qa.config.ts\`: VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in.`,
           ]),
           ``,
-          `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url && !frontend ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.`,
+          `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url && !frontend ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.${env ? " Each run reads the staging URLs, login pages and test accounts from VeriQ, so you change them there, not in this repository." : ""}`,
+          ...(env ? [``, `If Cloudflare's Bot Fight Mode protects your site, add a Cloudflare token in VeriQ (project → CI setup → Cloudflare bot protection): each run then lets its own runner through and removes it afterwards.`] : []),
           ``,
           `Merge this pull request to turn the checks on.${env && base.branch === body.stagingBranch ? ` The merge runs the first check right away on what is deployed now (it changes only VeriQ's files, so there is no new deploy to wait for); after that, each push to \`${body.stagingBranch}\` is tested once it is deployed.` : ""}${env && base.branch !== base.defaultBranch ? ` The nightly suite starts once the workflow also reaches \`${base.defaultBranch}\`: GitHub runs scheduled workflows only from the default branch.` : ""}${dashboard ? ` Results: ${dashboard}` : ""}`,
         ].join("\n"),

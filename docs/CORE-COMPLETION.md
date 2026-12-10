@@ -518,6 +518,15 @@ steps and mongo-indexes live mode against the real server.
   runs that tested the code, and migration 018 brings earlier runs in line.
 - Issues and reports say how each issue was found (a plain description per check), where it
   is (accessibility: pages, element selector and markup) and how to fix it.
+- The staging and nightly jobs can run on the team's own runner (labels from CI setup), so
+  Cloudflare's Bot Fight Mode can stay on, with an IP Access rule for that runner. Chromium
+  installs without sudo there. Setup guide: deploy/SELF-HOSTED-RUNNER.md.
+- Cloudflare bot protection without a runner of your own: a Cloudflare token set once in CI
+  setup lets each staging or nightly run allow its own GitHub runner's IP for the run and
+  remove it afterwards. No workflow change is needed and VeriQ's servers do no extra work.
+- The in-app guide, the tour, the getting-started checklist, the setup pull request and the
+  docs describe the current behaviour. `test/docs-drift.test.ts` fails when they name a screen,
+  button or field the app no longer has.
 
 Still open for the core: Chunk 2 (a recorder session with a person), Chunk 3 (MobSF:
 server, APK and key unavailable), the run against the deployed staging, a real GitHub App

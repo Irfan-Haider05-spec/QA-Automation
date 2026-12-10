@@ -112,6 +112,8 @@ const schema = z.object({
   /** GitHub Enterprise Server: https://<host>/api/v3 and https://<host>. Defaults: github.com. */
   GITHUB_API_URL: z.string().url().default("https://api.github.com").transform((u) => u.replace(/\/+$/, "")),
   GITHUB_URL: z.string().url().default("https://github.com").transform((u) => u.replace(/\/+$/, "")),
+  /** Cloudflare's API, to check a project's token before saving it (overridden in tests) */
+  CLOUDFLARE_API_URL: z.string().url().default("https://api.cloudflare.com/client/v4").transform((u) => u.replace(/\/+$/, "")),
 });
 
 export type Config = z.infer<typeof schema>;

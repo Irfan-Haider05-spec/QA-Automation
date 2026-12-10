@@ -95,8 +95,11 @@ const KEY = "qak_test_key";
 const ENV_ID = "11111111-1111-4111-8111-111111111111";
 /** The environment's dashboards on the platform; until set, the platform answers 404 like a server without the endpoint */
 let envWebApps: unknown[] | null = null;
+/** The project's Cloudflare token in VeriQ (CI setup); null: none set */
+let platformCloudflare: string | null = null;
 const platform = await fakeServer((r, res) => {
   if (r.auth !== `Bearer ${KEY}`) return json(res, 401, { error: { message: "Invalid or revoked API key" } });
+  if (r.method === "GET" && r.url === "/api/v1/runner/cloudflare") return json(res, 200, { token: platformCloudflare });
   if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}` && envWebApps) return json(res, 200, { environment: { id: ENV_ID, name: "staging", apiBaseUrl: null, webApps: envWebApps } });
   if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}/credentials`) {
     return json(res, 200, { credentials: [
@@ -131,8 +134,17 @@ check(!fs.existsSync(path.join(actionDir, "node_modules/.bin/playwright")) && !/
 const runnerBin = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-runner-bin-"));
 const nodeDir = path.dirname(process.execPath);
 for (const tool of ["node", "npm", "npx"]) fs.symlinkSync(path.join(nodeDir, tool), path.join(runnerBin, tool));
-const chromium = spawnSync("bash", ["-c", `${chromiumStep.run} --dry-run`], { cwd: actionDir, encoding: "utf8", env: { HOME: process.env.HOME ?? actionDir, PATH: `${runnerBin}:/usr/bin:/bin` } });
+const dryRun = (chromiumStep.run as string).replace(/install (--with-deps )?chromium/g, "install $1chromium --dry-run");
+const chromium = spawnSync("bash", ["-c", dryRun], { cwd: actionDir, encoding: "utf8", env: { HOME: process.env.HOME ?? actionDir, PATH: `${runnerBin}:/usr/bin:/bin` } });
 check(chromium.status === 0 && /chromium/i.test(chromium.stdout), `the action's Chromium install command runs in the bundle ${chromium.status ? (chromium.stderr || chromium.stdout).slice(-300) : ""}`);
+// A self-hosted runner without sudo (not root, sudo asks for a password): the browser only,
+// since apt can't run there; its system libraries are installed once by the runner's admin
+const noSudoBin = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-runner-nosudo-"));
+fs.writeFileSync(path.join(noSudoBin, "id"), "#!/bin/sh\necho 1001\n", { mode: 0o755 });
+fs.writeFileSync(path.join(noSudoBin, "sudo"), "#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n", { mode: 0o755 });
+const noSudo = spawnSync("bash", ["-c", dryRun], { cwd: actionDir, encoding: "utf8", env: { HOME: process.env.HOME ?? actionDir, PATH: `${noSudoBin}:${runnerBin}:/usr/bin:/bin` } });
+check(noSudo.status === 0 && noSudo.stdout.includes("No sudo on this runner: installing the browser only") && /chromium/i.test(noSudo.stdout) && !chromium.stdout.includes("No sudo"), `the Chromium step works on a self-hosted runner without sudo ${noSudo.status ? (noSudo.stderr || noSudo.stdout).slice(-300) : ""}`);
+fs.rmSync(noSudoBin, { recursive: true, force: true });
 
 // ── the customer's repository ────────────────────────────────────────────────
 const ws = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-action-ws-"));
@@ -381,12 +393,92 @@ try {
   check(stale.stdout.includes("::error title=QA high%3A Could not log in to the business dashboard") && /::Could not log in to the business dashboard: still on the login page/.test(stale.stdout), "stale account: the annotation's message, which the job log shows, starts with the reason");
   check(stale.stdout.includes("::add-mask::OldPass#0") && stale.stdout.split("OldPass#0").length === 2, "stale account: the password is only ever masked, never printed");
   check(fs.readFileSync(path.join(root, "action.yml"), "utf8").includes(`3) echo "::error title=QA couldn't test the environment::`), "the Quality gate step names exit 3 a setup problem, not a code finding");
+
+  // ── Cloudflare's bot protection in front of the dashboard ─────────────────
+  // A stand-in for Cloudflare: its API keeps IP Access rules, and a gate in front of the fixture
+  // dashboard shows the "Just a moment…" challenge unless the runner's IP (127.0.0.1) is allowed
+  const CF_TOKEN = "cf_test_token_0123456789abcdefghijklmnop";
+  const cfRules: Array<{ id: string; notes: string; created_on: string; configuration: { target: string; value: string } }> = [];
+  const cfApi = await fakeServer((r, res) => {
+    if (r.auth !== `Bearer ${CF_TOKEN}`) return json(res, 403, { success: false, errors: [{ code: 9109, message: "Invalid access token" }] });
+    const u = new URL(r.url, "http://cf");
+    if (u.pathname === "/client/v4/zones") return json(res, 200, { success: true, result: [{ id: "c".repeat(32), name: "shop.test" }] });
+    const m = /^\/client\/v4\/zones\/\w+\/firewall\/access_rules\/rules(?:\/(\w+))?$/.exec(u.pathname);
+    if (!m) return json(res, 404, { success: false, errors: [{ code: 7003, message: "No route" }] });
+    if (r.method === "GET") return json(res, 200, { success: true, result: cfRules.filter((x) => !u.searchParams.get("notes") || x.notes.includes(u.searchParams.get("notes")!)) });
+    if (r.method === "POST") {
+      const rule = { id: `rule${cfRules.length + 1}`.padEnd(32, "0"), notes: r.body.notes, created_on: new Date().toISOString(), configuration: r.body.configuration };
+      cfRules.push(rule);
+      return json(res, 200, { success: true, result: rule });
+    }
+    const i = cfRules.findIndex((x) => x.id === m[1]);
+    if (i >= 0) cfRules.splice(i, 1);
+    return json(res, 200, { success: true, result: { id: m[1] } });
+  });
+  const trace = await fakeServer((_r, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("fl=1\nip=127.0.0.1\nts=1\n"); });
+  const guard = http.createServer((req, res) => {
+    if (!cfRules.some((x) => x.configuration.value === "127.0.0.1")) {
+      res.writeHead(403, { "content-type": "text/html", "cf-mitigated": "challenge" });
+      return res.end('<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><div id="challenge-running">Verify you are human</div></body></html>');
+    }
+    // Like Cloudflare in front of an origin: the app sees its own host and origin
+    const headers = { ...req.headers, host: `127.0.0.1:${FIXTURE_PORT}`, ...(req.headers.origin ? { origin: `http://127.0.0.1:${FIXTURE_PORT}` } : {}) };
+    const up = http.request({ host: "127.0.0.1", port: FIXTURE_PORT, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode!, r.headers); r.pipe(res); });
+    req.pipe(up);
+  });
+  await new Promise<void>((r) => guard.listen(0, "127.0.0.1", r));
+  const guardUrl = `http://127.0.0.1:${(guard.address() as AddressInfo).port}`;
+  envWebApps = [{ name: "business", baseUrl: `${guardUrl}/web`, loginPath: "/login.html", account: "merchantA" }];
+  const feInputs = { config: "web/qa.config.ts", suite: "staging", "platform-url": platform.url, "platform-api-key": KEY, "platform-environment": ENV_ID, "platform-accounts": "true", "after-deploy": "true" };
+  const pushEvent = { name: "push", payload: {}, sha: "abc1234def", headRef: "staging" };
+
+  // Without the token the challenge stops the browser: a setup problem, as before
+  const blocked = await runStep_(feInputs, pushEvent);
+  check(blocked.outputs.code === "3" && blocked.stdout.includes("Cloudflare's bot check stopped the browser before the app loaded"), `bot protection without a Cloudflare token: the run couldn't test (code ${blocked.outputs.code})`);
+
+  const steps = action.runs.steps as any[];
+  const allowStep = steps.find((st) => st.name === "Let this runner through Cloudflare"), revokeStep = steps.find((st) => st.name === "Remove this runner from Cloudflare");
+  const qaIndex = steps.findIndex((st) => st.id === "qa");
+  const when = "inputs.suite != 'pr' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')";
+  check(allowStep?.if === when && revokeStep?.if === `always() && ${when}` && steps.indexOf(allowStep) === qaIndex - 1 && steps.indexOf(revokeStep) === qaIndex + 1,
+    "the runner is allowed just before the QA run and removed just after it, even when the run fails; never for pull requests");
+  const runner = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-runner-temp-"));
+  // The token comes from VeriQ (set once in CI setup); the action's cloudflare-token input overrides it
+  const runCf = async (st: any, input = "") => {
+    const env = { PATH: process.env.PATH!, HOME: process.env.HOME ?? ws, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/shop", GITHUB_RUN_ID: "77", GITHUB_RUN_ATTEMPT: "1", RUNNER_TEMP: runner,
+      QA_CLOUDFLARE_API_URL: `${cfApi.url}/client/v4`, QA_IP_TRACE_URLS: trace.url, QA_CLOUDFLARE_SETTLE_MS: "0", ...stepEnv({ "cloudflare-token": input, "platform-url": platform.url, "platform-api-key": KEY }, ws, st) };
+    const child = spawn("bash", ["-c", st.run], { cwd: actionDir, env });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d)); child.stderr.on("data", (d) => (out += d));
+    return { code: await new Promise<number | null>((resolve) => child.on("close", resolve)), out };
+  };
+  const none = await runCf(allowStep);
+  check(none.code === 0 && none.out.includes("Cloudflare: no token set for this project, nothing to do") && cfRules.length === 0, "no Cloudflare token in VeriQ: the step does nothing");
+  platformCloudflare = CF_TOKEN;
+  const allowed = await runCf(allowStep);
+  check(allowed.code === 0 && allowed.out.includes(`::add-mask::${CF_TOKEN}`) && allowed.out.split(CF_TOKEN).length === 2 && allowed.out.includes("Cloudflare: this runner (127.0.0.1) is allowed on shop.test for this run") && cfRules.length === 1 && cfRules[0].notes === "veriq-run acme/shop run 77.1" && cfRules[0].configuration.target === "ip",
+    `Cloudflare token: the runner's IP is allowed for the run (${allowed.out.trim().slice(-300)})`);
+  const through = await runStep_(feInputs, pushEvent);
+  check(!/could not log in|bot check/.test(through.stdout) && through.stdout.includes("web-a11y") && through.outputs.code === "1", `with the runner allowed, the dashboard behind bot protection is logged in and tested (code ${through.outputs.code})`);
+  const revoked = await runCf(revokeStep);
+  check(revoked.code === 0 && revoked.out.includes("this runner's access was removed (1 rule(s))") && cfRules.length === 0 && !fs.existsSync(path.join(runner, "veriq-cloudflare.json")), "after the run the rule is removed and nothing is left on the runner");
+  check((await runCf(revokeStep)).out.includes("Cloudflare: nothing to remove"), "removing twice (or after an allow that failed) is harmless");
+  // The input overrides VeriQ's token: here a wrong one
+  const wrong = await runCf(allowStep, "cf_wrong_token_0123456789abcdefghijk");
+  check(wrong.code === 0 && wrong.out.includes("couldn't let this runner through (Cloudflare refused GET /zones: Invalid access token (9109))") && wrong.out.includes("::warning title=VeriQ: Cloudflare not set up for this run::") && wrong.out.includes("::add-mask::cf_wrong_token") && wrong.out.split("cf_wrong_token").length === 2 && cfRules.length === 0,
+    "a wrong token warns and lets the run continue; the token is only ever masked, never printed");
+  platformCloudflare = null;
+  fs.rmSync(runner, { recursive: true, force: true });
+  guard.close(); cfApi.close(); trace.close();
+
   envWebApps = [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", account: "merchantA" }];
   const fePr = await runStep_({ config: "web/qa.config.ts", suite: "pr", "platform-url": platform.url, "platform-api-key": KEY }, pr);
   const prUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)!.body;
   const secrets = prUp.results.find((r: any) => r.plugin === "secrets");
   check(fePr.outputs.code !== "2" && secrets && secrets.status !== "skipped", `frontend pull request: the secret scan runs on the frontend's code (${secrets?.status}${secrets?.reason ? `: ${secrets.reason}` : ""})`);
-  for (const [name, opts] of [["frontend", { frontend: true, environmentId: null, environmentIds: [ENV_ID, "44444444-4444-4444-8444-444444444444"], stagingBranch: "staging", platformAccounts: true, deployChecks: "Workers Builds: shop-*" }], ["frontend-pr-only", { frontend: true, environmentId: null, stagingBranch: "staging", platformAccounts: true }]] as const) {
+  // Custom runner labels must be declared for actionlint, as a repository using them would
+  fs.writeFileSync(path.join(genDir, ".github/actionlint.yaml"), "self-hosted-runner:\n  labels: [veriq]\n");
+  for (const [name, opts] of [["frontend", { frontend: true, environmentId: null, environmentIds: [ENV_ID, "44444444-4444-4444-8444-444444444444"], stagingBranch: "staging", platformAccounts: true, deployChecks: "Workers Builds: shop-*" }], ["frontend-pr-only", { frontend: true, environmentId: null, stagingBranch: "staging", platformAccounts: true }], ["frontend-own-runner", { frontend: true, environmentId: null, environmentIds: [ENV_ID], stagingBranch: "staging", platformAccounts: true, runnerLabels: " self-hosted ,veriq" }]] as const) {
     const y = ci.workflowYaml({ platformUrl: "https://qa.example.com", ...opts });
     const doc = parse(y);
     const withs = Object.values<any>(doc.jobs).flatMap((j) => j.steps.filter((st: any) => st.uses === "./.veriq-action").map((st: any) => st.with));
@@ -394,12 +486,17 @@ try {
     if (name === "frontend") {
       const st = doc.jobs.staging;
       check(st.strategy.matrix.environment.length === 2 && st.env.QA_PLATFORM_ENV === "${{ matrix.environment }}" && doc.permissions.checks === "read" && !doc.env.QA_PLATFORM_ENV, "generated workflow (frontend): one staging job per environment, with checks: read");
+      check(st["runs-on"] === "ubuntu-latest", "generated workflow (frontend): GitHub's runners by default");
+      check(!/cloudflare/i.test(y), "generated workflow (frontend): nothing about Cloudflare to edit (the token is set in VeriQ)");
+    } else if (name === "frontend-own-runner") {
+      check(JSON.stringify(doc.jobs.staging["runs-on"]) === JSON.stringify(["self-hosted", "veriq"]) && doc.jobs.pr["runs-on"] === "ubuntu-latest" && y.includes("sudo npx playwright install-deps chromium"),
+        "generated workflow (own runner): staging and nightly on the given labels, pull requests on GitHub's runners, with the one-time setup noted");
     } else check(!doc.jobs.staging && !doc.permissions.checks, "generated workflow (frontend-pr-only): pull-request checks only");
     const actionlint = process.env.ACTIONLINT;
     if (actionlint && fs.existsSync(actionlint)) {
       const f = path.join(genDir, ".github/workflows", `qa-${name}.yml`);
       fs.writeFileSync(f, y);
-      const lint = spawnSync(actionlint, [f], { encoding: "utf8" });
+      const lint = spawnSync(actionlint, ["-config-file", path.join(genDir, ".github/actionlint.yaml"), f], { encoding: "utf8" });
       check(lint.status === 0, `generated workflow (${name}) passes actionlint ${lint.stdout.trim()}`);
     }
   }

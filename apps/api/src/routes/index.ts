@@ -33,6 +33,7 @@ import { MfaRouter } from "../modules/auth/mfa.routes.js";
 import { SsoRouter } from "../modules/auth/sso.routes.js";
 import { BillingRouter, BillingEventsRouter } from "../modules/billing/billing.routes.js";
 import { GitHubOrgRouter, GitHubProjectRouter, GitHubRouter } from "../modules/github/github.routes.js";
+import { CloudflareRouter } from "../modules/cloudflare/cloudflare.routes.js";
 
 const router = express.Router();
 
@@ -55,6 +56,7 @@ const apiRoutes = [
   { path: "/orgs/:orgId/projects/:projectId/environments/:environmentId/credentials", route: CredentialsRouter },
   { path: "/orgs/:orgId/projects/:projectId/api-keys", route: ApiKeysRouter },
   { path: "/orgs/:orgId/projects/:projectId/github", route: GitHubProjectRouter },
+  { path: "/orgs/:orgId/projects/:projectId/cloudflare", route: CloudflareRouter },
   { path: "/orgs/:orgId/projects/:projectId/runs", route: RunsRouter },
   { path: "/orgs/:orgId/projects/:projectId/issues", route: IssuesRouter },
   { path: "/orgs/:orgId/projects/:projectId/collaboration", route: CollaborationRouter },

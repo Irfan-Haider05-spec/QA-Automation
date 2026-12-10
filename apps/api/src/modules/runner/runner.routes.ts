@@ -133,6 +133,28 @@ RunnerRouter.get(
   }),
 );
 
+/**
+ * The project's Cloudflare token for a CI run, which allows its own runner's IP for the run and
+ * removes it afterwards. Null when none is set. Read with the key that reads test accounts.
+ */
+RunnerRouter.get(
+  "/cloudflare",
+  authApiKey("credentials:read"),
+  validate({}),
+  handle(async (req, res) => {
+    const runner = req.runner!;
+    const { vault } = deps(req);
+    const token = await scoped(req, async (q) => {
+      const [p] = await q<{ cloudflare_token_blob: string | null }>("select cloudflare_token_blob from projects where id = $1", [runner.projectId]);
+      await touchKey(q, req);
+      if (!p?.cloudflare_token_blob) return null;
+      await audit(q, req, "cloudflare.token_fetched", "project", runner.projectId, { apiKeyId: runner.apiKeyId });
+      return vault.decrypt(p.cloudflare_token_blob, `${runner.orgId}:cloudflare:${runner.projectId}`);
+    });
+    res.set("cache-control", "no-store").json({ token });
+  }),
+);
+
 RunnerRouter.get(
   "/environments/:environmentId/credentials",
   authApiKey("credentials:read"),

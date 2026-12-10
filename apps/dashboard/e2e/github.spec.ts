@@ -44,7 +44,11 @@ test("without a GitHub App on the server, the CI tab shows only the copy-paste s
   await expect(page.getByTestId("file-qa.config.ts")).toContainText("auto: true");
   await page.goto(`/o/${owner.orgId}/guide`);
   await expect(page.getByRole("heading", { name: "Integration guide" })).toBeVisible();
-  await expect(page.getByTestId("guide-fast-path")).toHaveCount(0);
+  // The setup steps still apply, with the copy-paste route instead of the GitHub App
+  const fast = page.getByTestId("guide-fast-path");
+  await expect(fast.getByRole("heading", { name: "Set up a project on this platform" })).toBeVisible();
+  await expect(fast).toContainText("copy the workflow and qa.config.ts into the repository, and add the repository secret it lists");
+  await expect(fast).not.toContainText("Install VeriQ on GitHub");
   expect(errors).toEqual([]);
 });
 

@@ -1,5 +1,138 @@
 # VeriQ validation and fixes
 
+## Cloudflare bot protection with a token, and docs that match the app — 10 December 2026
+
+**Why:** a self-hosted runner per customer is too much setup, and running the browser tests on
+VeriQ's servers would cost server capacity as customers grow. Tests stay on GitHub's runners;
+only the IP problem is solved. GitHub's static runner IPs need GitHub Enterprise Cloud.
+
+**Change:**
+- `@qa/shared` `cloudflare.ts`:
+  - `allowIps` lists the active zones the token can see and adds an IP Access rule (Allow,
+    note `veriq-run <repo> run <id>.<attempt>`) for each runner IP on each zone. It first
+    deletes VeriQ's own rules older than an hour (left by killed runs). When an IP is already
+    allowed, VeriQ's own rule is reused; anyone else's is used but never removed.
+  - `removeRules` never throws and returns what it couldn't remove.
+  - `checkToken` needs a visible zone, then creates and deletes a rule for 192.0.2.1
+    (documentation-only), removing a leftover check rule first.
+  - `CLOUDFLARE_TOKEN_URL` opens Cloudflare's token form filled in (`zone` read,
+    `firewall_services` edit), per Cloudflare's template-URL docs.
+  - Error messages carry Cloudflare's code and message, never the token.
+- Engine: `qa cloudflare-allow` / `qa cloudflare-revoke`.
+  - The token comes from QA_CLOUDFLARE_TOKEN (the action's optional `cloudflare-token`),
+    otherwise from VeriQ (`GET /runner/cloudflare`). It is masked in the log.
+  - The runner's IPv4 and IPv6 addresses come from Cloudflare's trace endpoints.
+  - The state file (mode 600) holds rule ids only. After allowing, the step waits 5 s for the
+    rules to apply.
+  - Neither command ever fails the job: no token means nothing to do; a bad token gives a
+    warning annotation.
+- action.yml:
+  - "Let this runner through Cloudflare" runs just before "Run QA agent", and "Remove this
+    runner from Cloudflare" just after it, with `always()`.
+  - Both run only for suites other than pr, and only with a platform key or a token.
+  - The generated workflow is unchanged (nothing to edit in existing repositories).
+- API:
+  - Migration 019 adds `cloudflare_token_blob`, `cloudflare_zones` and `cloudflare_set_at` to
+    projects.
+  - `GET/PUT/DELETE /orgs/:org/projects/:id/cloudflare`: PUT is owner/admin only; it checks
+    the token with Cloudflare (`CLOUDFLARE_API_URL`), encrypts it in the vault (AAD
+    `org:cloudflare:project`) and writes an audit event without the token. GET returns only
+    configured/zones/setAt.
+  - `GET /runner/cloudflare` needs a CI key with `credentials:read`, answers `no-store` and is
+    audited.
+- Dashboard:
+  - A "Cloudflare bot protection" card on CI setup: prefilled-link steps, token field, "Check
+    and save", Cloudflare's error shown as is; once saved, only the zones and "Remove token".
+  - The runner-labels hint points to the card first.
+- Docs and onboarding brought up to date:
+  - Integration guide: a fast path for API and frontend projects (environments with
+    dashboards, Logs in as, Cloudflare, branch, the setup pull request), "Where the results
+    show", and "When a run says Couldn't test" with each cause and its fix.
+  - Tour text for Projects, Reports and the guide; the getting-started checklist.
+  - The setup pull request's text: runs read URLs and accounts from VeriQ; the Cloudflare
+    token.
+  - README, GITHUB-APP and SELF-HOSTED-RUNNER put Cloudflare's token first and the runner as
+    the alternative.
+  - SETUP-GUIDE no longer gives a fixed migration count.
+- `test/docs-drift.test.ts` fails when docs and the app disagree:
+  - every `<Ui>` name in the guide must exist in the dashboard or in what a run prints;
+  - every tour target must exist;
+  - every "CI setup / Runs / Environments / Issues / Reports → *Field*" in README, deploy/ and
+    docs/ must exist in the dashboard.
+
+**Runs:**
+- `test/cloudflare.test.ts`: 6/6, against a fake Cloudflare API with one rule per IP.
+- `test/docs-drift.test.ts`: 3/3. Mutations caught: renaming "Open setup pull request" (the
+  guide fails) and "Runner for staging and nightly" (README fails).
+- API `cloudflare.test.ts`: 3/3.
+  - Cases: a wrong token and a read-only token are refused with Cloudflare's reason; the saved
+    token is never shown and is stored encrypted; the audit has no token; the CI key reads it,
+    a key without credentials:read gets 403, another project gets null, a user session gets
+    401; developers can see the status but can't set or remove the token; removing it stops
+    runs from getting it.
+  - Mutations caught: storing it unencrypted; the runner endpoint on runs:write; letting
+    developers set it.
+- `test:action`: all passed. A stand-in for Cloudflare (its API plus a gate that shows "Just a
+  moment…" unless 127.0.0.1 is allowed) in front of the fixture dashboard gives:
+  - without a token, the run couldn't test (exit 3, bot check named);
+  - with no token in VeriQ, the step does nothing;
+  - with VeriQ's token: masked, rule created with its note, the dashboard logged in and
+    tested, the rule removed afterwards, the state file gone, and removing twice is harmless;
+  - a wrong token gives a warning annotation and the run continues;
+  - step order and conditions are checked, and the generated workflow has nothing about
+    Cloudflare.
+  - Mutation caught: the cleanup step without `always()`.
+- Dashboard e2e `ci.spec.ts`: 7/7 (the new Cloudflare card test against a stand-in Cloudflare
+  on port 4127). The guide and the card were also checked in screenshots.
+- `github.spec.ts`: without a GitHub App the guide now shows the setup steps with the
+  copy-paste route (heading, copy step, no "Install VeriQ on GitHub") instead of hiding them.
+- Full suites:
+  - Typecheck: clean.
+  - `test:expanded`: 248 of 257 pass. The 2 failures are the Firefox/WebKit gap (only Chromium
+    in this sandbox).
+  - selftest and `test:action`: all passed.
+  - API: 141/141 on PGlite and on PostgreSQL 16. Runner: 13/13.
+  - Dashboard e2e: 85 passed and 1 skipped (the opt-in screenshot spec).
+
+## Staging jobs on your own runner, so Bot Fight Mode can stay on — 10 December 2026
+
+**Why:** Cloudflare's Bot Fight Mode challenged GitHub's runners, so it was turned off for the
+whole rewaldo.com zone, production included. On the Free plan it can't be skipped with a WAF
+rule. An IP Access rule set to *Allow* is matched before it, but GitHub's runner IPs change on
+every run.
+
+**Change:**
+- `WorkflowOptions.runnerLabels`: the staging and nightly jobs run on `[labels]`, for example
+  `[self-hosted, veriq]`. The pr job stays on `ubuntu-latest`, and the workflow notes the
+  one-time setup.
+- Labels are checked by `RUNNER_LABELS_RE`: at most 5; letters, digits, `_`, `.` and `-` only.
+- The API's connect accepts `runnerLabels` (anything else is 400), and the dashboard's CI
+  setup has a "Runner for staging and nightly" field.
+- action.yml "Install Chromium": with root or passwordless sudo it runs `install --with-deps`
+  as before. Without sudo it installs only the browser and says so; the runner's admin
+  installs the system libraries once.
+- Guide: `deploy/SELF-HOSTED-RUNNER.md`. It covers a separate machine or a dedicated user,
+  dependencies, registration, a service, allowing IPv4 and IPv6 in Cloudflare, the
+  `runs-on` change, the checks with Bot Fight Mode off then on, and how to undo.
+
+**Runs:**
+- API `github.test.ts`: 7/7. New cases: 5 kinds of bad labels (expression, space, bracket, six
+  labels, newline) are 400; with labels the setup pull request's workflow has `runs-on:
+  ubuntu-latest` for pr and `[self-hosted, veriq]` for staging.
+- `test:action`: all passed. New checks:
+  - The Chromium step on a runner without sudo (not root, sudo asks for a password) installs
+    the browser only.
+  - The own-runner workflow puts staging on the labels and pr on GitHub's runners.
+  - actionlint passes with the custom label declared.
+  - Mutation caught: the old Chromium step without the sudo branch fails the no-sudo check.
+- Dashboard e2e `ci.spec.ts`: the runner field puts staging on the labels in the workflow
+  preview, and invalid labels show an error while the file keeps GitHub's runners.
+- Full suites:
+  - Typecheck: clean.
+  - API: 138/138 on PGlite; `github.test.ts` 7/7 on PostgreSQL 16.
+  - Dashboard e2e: 84 passed and 1 skipped (the opt-in screenshot spec).
+  - `ci-config.test.ts`: 5/5.
+
 ## Setup problems apart from code issues; issues that explain themselves — 9 December 2026
 
 **Seen on the pilot** (once Bot Fight Mode was off, both dashboards logged in and the runs

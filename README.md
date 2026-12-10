@@ -176,6 +176,14 @@ page and account from that environment each time (log line "Dashboards from the 
 so a URL changed in VeriQ needs no edit to the repository; the file's list is used for runs
 without the platform, and its per-dashboard extras (`selectors`, `sourceDir`, `excludePaths`)
 apply by name. `QA_PLATFORM_WEB=false` keeps the file's list.
+If Cloudflare's Bot Fight Mode blocks GitHub's runners, add a Cloudflare API token once in
+CI setup → *Cloudflare bot protection*. Each staging or nightly run then allows its own
+runner's IP on the site's zone (an IP Access rule set to Allow) for the run and removes it
+afterwards; rules left by a killed run are removed by a later run after an hour. The token is
+checked with Cloudflare when saved and encrypted in the vault like test-account passwords, and
+only the project's CI key reads it. For bot protection other than Cloudflare's, run those jobs
+on your own runner with a fixed IP instead: CI setup → *Runner for staging and nightly* (see
+[deploy/SELF-HOSTED-RUNNER.md](deploy/SELF-HOSTED-RUNNER.md)).
 
 The workflow needs `permissions: { contents: read, pull-requests: write, statuses: write }`
 (plus `checks: read` with `wait-for-checks`).

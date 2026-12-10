@@ -13,7 +13,8 @@ import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, ErrorAlert, Field, When, useToast } from "../../components/ui";
 
 /** environments, deployChecks: frontend projects only (one environment per dashboard host; deployChecks null while invalid) */
-export function ConnectGitHub({ project, env, environments, branch, deployChecks }: { project: Project; env: Environment | null; environments?: Environment[]; branch: string; deployChecks?: string | null }) {
+/** runnerLabels: the staging/nightly jobs' own runner ("" = GitHub's runners, null while invalid) */
+export function ConnectGitHub({ project, env, environments, branch, deployChecks, runnerLabels = "" }: { project: Project; env: Environment | null; environments?: Environment[]; branch: string; deployChecks?: string | null; runnerLabels?: string | null }) {
   const { orgId, role } = useCurrentOrg();
   const toast = useToast();
   const manage = role === "owner" || role === "admin";
@@ -41,6 +42,7 @@ export function ConnectGitHub({ project, env, environments, branch, deployChecks
       installationId: chosen, repo, environmentId: env?.id ?? null, stagingBranch: branch.trim() || "staging",
       ...(frontend && environments?.length ? { environmentIds: environments.map((e) => e.id) } : {}),
       ...(frontend && deployChecks ? { deployChecks } : {}),
+      ...(runnerLabels ? { runnerLabels } : {}),
     }),
     [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id), keys.project(orgId, project.id)],
   );
@@ -116,7 +118,7 @@ export function ConnectGitHub({ project, env, environments, branch, deployChecks
                 <ErrorAlert error={repos.error} />
                 <ErrorAlert error={connect.error} />
                 <div className="btn-row">
-                  <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo || deployChecks === null}>Open setup pull request</Button>
+                  <Button variant="primary" type="submit" busy={connect.isPending} disabled={!repo || deployChecks === null || runnerLabels === null}>Open setup pull request</Button>
                   {again && <Button type="button" onClick={() => setAgain(false)}>Cancel</Button>}
                 </div>
               </form>

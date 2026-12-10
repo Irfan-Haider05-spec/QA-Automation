@@ -7,6 +7,7 @@ import { z } from "zod";
 export * from "./billing.js";
 export * from "./ci.js";
 export * from "./checks.js";
+export * from "./cloudflare.js";
 
 // ─── Roles & permissions ──────────────────────────────────────────────────────
 

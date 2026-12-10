@@ -37,6 +37,7 @@ export const keys = {
   github: (o: string) => ["org", o, "github"] as const,
   githubRepos: (o: string, i: number) => ["org", o, "github", "repos", i] as const,
   githubConnection: (o: string, p: string) => ["org", o, "project", p, "github"] as const,
+  cloudflare: (o: string, p: string) => ["org", o, "project", p, "cloudflare"] as const,
 };
 
 /** Public: whether new accounts can be created without an invite */
@@ -115,6 +116,10 @@ export const useGitHubRepos = (o: string, installationId: number | null) =>
   useQuery({ queryKey: keys.githubRepos(o, installationId ?? 0), queryFn: () => api<{ repos: GitHubRepo[] }>("GET", `/orgs/${o}/github/installations/${installationId}/repos`).then((r) => r.repos), enabled: !!installationId });
 export const useGitHubConnection = (o: string, p: string, enabled = true) =>
   useQuery({ queryKey: keys.githubConnection(o, p), queryFn: () => api<{ connection: GitHubConnection | null }>("GET", `/orgs/${o}/projects/${p}/github`).then((r) => r.connection), enabled });
+
+export interface CloudflareStatus { configured: boolean; zones: string[]; setAt: string | null }
+export const useCloudflare = (o: string, p: string) =>
+  useQuery({ queryKey: keys.cloudflare(o, p), queryFn: () => api<{ cloudflare: CloudflareStatus }>("GET", `/orgs/${o}/projects/${p}/cloudflare`).then((r) => r.cloudflare) });
 
 /** Mutation that invalidates the given query-key prefixes on success */
 export function useAction<TVars, TOut = any>(fn: (v: TVars) => Promise<TOut>, invalidate: QueryKey[] = []) {

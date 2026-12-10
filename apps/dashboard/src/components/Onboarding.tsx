@@ -23,11 +23,11 @@ export function Onboarding({ orgId }: { orgId: string }) {
   const inProject = (tab: string) => (p ? `${p}/${tab}` : `${o}/projects?new=1`);
   const items: Array<{ key: keyof Status["steps"]; title: string; why: string; to: string }> = [
     { key: "project", title: "Create a project", why: "One codebase you want tested: its API, dashboards or app.", to: `${o}/projects?new=1` },
-    { key: "environment", title: "Add the staging environment", why: "The URL of the deployed API (and dashboards) the checks run against.", to: inProject("environments") },
+    { key: "environment", title: "Add the staging environment", why: "The deployed API's URL, or for a frontend each dashboard's URL and login page. Runs read them from here every time.", to: inProject("environments") },
     { key: "verified", title: "Verify the staging domain", why: "A DNS record or a file proves it's yours. Hosted runs only test verified domains.", to: inProject("environments") },
-    { key: "accounts", title: "Store the test accounts", why: "Logins for each role. They're encrypted and handed to runs, never shown again.", to: inProject("environments") },
-    { key: "connected", title: "Connect CI or schedule runs", why: "An API key for GitHub Actions, or a nightly schedule on the hosted runner.", to: inProject("ci") },
-    { key: "firstRun", title: "Get the first run", why: "Open a pull request, or press Run now on the Runs tab.", to: inProject("runs") },
+    { key: "accounts", title: "Store the test accounts", why: "Logins for each role; each dashboard logs in as one of them. Encrypted, handed to runs, never shown again.", to: inProject("environments") },
+    { key: "connected", title: "Connect CI or schedule runs", why: "Connect the GitHub repository in CI setup, or schedule runs on the hosted runner. Behind Cloudflare's Bot Fight Mode? Add a token there too.", to: inProject("ci") },
+    { key: "firstRun", title: "Get the first run", why: "Merging the setup pull request runs the first check on what is deployed; or press Run now on the Runs tab.", to: inProject("runs") },
     { key: "notifications", title: "Send alerts to Slack or email", why: "Hear about failed gates and issues that come back.", to: `${o}/notifications` },
     { key: "team", title: "Invite your team", why: "Developers fix issues; clients can get read-only access to their projects.", to: `${o}/members` },
   ];

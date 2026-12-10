@@ -4,6 +4,9 @@ import { startTour } from "../components/Tour";
 import { PLATFORM_URL } from "../api/client";
 import { useGitHub } from "../api/queries";
 
+/** A screen, button, field or message of the app, by its exact name (test/docs-drift.test.ts checks it exists) */
+const Ui = ({ children }: { children: string }) => <b>{children}</b>;
+
 /** In-app integration guide: how to put VeriQ on a project, end to end. */
 export function GuidePage() {
   const { orgId, can } = useCurrentOrg();
@@ -21,10 +24,10 @@ export function GuidePage() {
       <section className="panel">
         <div className="panel-body">
           <p>
-            VeriQ tests a project from the outside: it reads the code to find routes, roles and the login,
-            then runs read-only checks against a running staging copy. <b>Nothing from VeriQ ships inside your
-            app</b> — you add a config file and a CI workflow, nothing more. The order is always: local source
-            checks first, then read-only live checks on staging, then CI, then this platform.
+            VeriQ tests a project from the outside. For an API it reads the code to find routes, roles and the
+            login, then runs read-only checks against the running staging copy; for a frontend it opens the
+            staging dashboards in a browser, logs in with the test accounts and checks every page it reaches.
+            <b>Nothing from VeriQ ships inside your app</b> — you add a config file and a CI workflow, nothing more.
           </p>
           <p className="muted small">
             In the commands below, <code>qa</code> means <code>node &lt;path-to-veriq&gt;/bin/qa.mjs</code>.
@@ -33,19 +36,59 @@ export function GuidePage() {
         </div>
       </section>
 
-      {github && (
-        <section className="panel" aria-labelledby="fast-h" data-testid="guide-fast-path">
-          <div className="panel-head"><h2 id="fast-h">Fastest: connect a GitHub repository</h2></div>
-          <div className="panel-body">
-            <ol className="steps">
-              <li>{can("projects.create") ? <><Link to={`/o/${orgId}/projects?new=1`}>Create the project</Link>.</> : <>Ask an admin to create the project.</>} Optionally add the <b>staging</b> environment and its test accounts.</li>
-              <li>Open the project's <b>CI setup</b> tab and choose <b>Install VeriQ on GitHub</b>, then pick the repository.</li>
-              <li>VeriQ sets the secret and opens a pull request with the workflow and <code>qa.config.ts</code>. Review it and merge.</li>
-            </ol>
-            <p className="muted small">VeriQ reads the routes, login route and public routes from your code on every run, so there are no paths to fill in. The steps below are the manual route and explain what each piece does.</p>
-          </div>
-        </section>
-      )}
+      <section className="panel" aria-labelledby="fast-h" data-testid="guide-fast-path">
+        <div className="panel-head"><h2 id="fast-h">{github ? "Fastest: connect a GitHub repository" : "Set up a project on this platform"}</h2></div>
+        <div className="panel-body">
+          <ol className="steps">
+            <li>
+              {can("projects.create") ? <><Link to={`/o/${orgId}/projects?new=1`}>Create the project</Link></> : <>Ask an admin to create the project</>} and pick
+              its stack: your API's framework (e.g. <Ui>Node.js / Express</Ui>), or <Ui>Frontend / web app</Ui> for dashboards only, tested in a browser.
+            </li>
+            <li>
+              In <Ui>Environments</Ui>, add staging. For an API, give its base URL. For a frontend, add one environment per
+              dashboard host, with each dashboard's URL and login page. Then <Ui>verify the domain</Ui> and add the
+              <Ui> test accounts</Ui> (one per role); for each dashboard, <Ui>Logs in as</Ui> picks the account it uses.
+              Runs read these URLs, login pages and accounts from here every time, so you change them here, not in the repository.
+            </li>
+            <li>
+              Does your site use Cloudflare's Bot Fight Mode? In the project's <Ui>CI setup</Ui> tab, add a token under
+              <Ui> Cloudflare bot protection</Ui> (once). Each run then lets its own runner through and removes it afterwards.
+            </li>
+            <li>
+              {github
+                ? <>In <Ui>CI setup</Ui>, set the <Ui>Branch that deploys to staging</Ui> (for a frontend, also tick its environments), choose <Ui>Install VeriQ on GitHub</Ui>, pick the repository and <Ui>Open setup pull request</Ui>. VeriQ sets the secret and opens a pull request with the workflow and <code>qa.config.ts</code>.</>
+                : <>In <Ui>CI setup</Ui>, set the <Ui>Branch that deploys to staging</Ui>, copy the workflow and <code>qa.config.ts</code> into the repository, and add the repository secret it lists.</>}
+            </li>
+            <li>Merge it. The merge runs the first check right away on what is deployed now; after that, every push to the staging branch is tested once it is deployed.</li>
+          </ol>
+          <p className="muted small">An API backend's routes, login route and public routes are read from your code on every run, so there are no paths to fill in. The numbered steps further down are the manual route and explain what each piece does.</p>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="results-h">
+        <div className="panel-head"><h2 id="results-h">Where the results show</h2></div>
+        <div className="panel-body">
+          <ul className="bullets">
+            <li><Ui>Runs</Ui>: every run, from GitHub or this platform. <Ui>Test runs</Ui> tested the code; <Ui>Couldn't test</Ui> lists runs stopped by a setup problem, with what stopped each one. Those open no issues.</li>
+            <li><Ui>Issues</Ui>: each problem once, however often it's found, with where it is (pages and elements, or file and line), how to fix it and how it was found.</li>
+            <li><Ui>Reports</Ui>: quality over a period for a client or a project. The pass rate counts only runs that tested the code; download it as PDF or CSV, or share a link.</li>
+            <li>In GitHub: a "QA gate" status on each commit and the job's log, which names every problem and its cause.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="ct-h">
+        <div className="panel-head"><h2 id="ct-h">When a run says "Couldn't test"</h2></div>
+        <div className="panel-body">
+          <p>The code wasn't tested: the environment couldn't be reached or a test account couldn't log in. The run's page and the GitHub job's log say why:</p>
+          <ul className="bullets">
+            <li><Ui>Cloudflare's bot check stopped the browser</Ui>: add a token under <Ui>Cloudflare bot protection</Ui> in <Ui>CI setup</Ui>.</li>
+            <li><b>the login request … answered 401</b> (or "Invalid credentials"): the test account's email or password doesn't match staging. Fix it in <Ui>Environments</Ui>.</li>
+            <li><Ui>got no answer</Ui>: the API refused the dashboard's origin (CORS) or is down. Allow the dashboard's origin on the API.</li>
+            <li><Ui>login form fields not found</Ui>: the login page's address is wrong, or its form is unusual; check the dashboard's login page in <Ui>Environments</Ui>.</li>
+          </ul>
+        </div>
+      </section>
 
       <section className="panel">
         <div className="panel-head"><h2>1 · Prepare</h2></div>
@@ -156,11 +199,11 @@ git push -u origin veriq-setup`}</pre>
             <li>{can("projects.create")
               ? <>Create the project: <Link to={`/o/${orgId}/projects?new=1`}>New project</Link>.</>
               : <>Ask an admin to create the project here.</>}</li>
-            <li>In the project, add the <b>staging</b> environment and its API base URL, then <b>verify the domain</b> (hosted runs only test verified domains).</li>
-            <li>Store the <b>test accounts</b> — the same names as in <code>qa.config.ts</code>. They're encrypted in the vault; passwords never go into CI secrets.</li>
-            <li>Create an <b>API key</b> (tick <i>Can read test-account passwords</i> so CI uses the stored accounts).</li>
-            <li>The project's <b>CI setup</b> tab generates the workflow and lists the repository secret to add, or
-              opens it all as a pull request with <b>Connect GitHub repo</b>. The VeriQ action comes from this server:
+            <li>In the project, add the <Ui>staging</Ui> environment and its API base URL, then <Ui>verify the domain</Ui> (hosted runs only test verified domains).</li>
+            <li>Store the <Ui>test accounts</Ui> — the same names as in <code>qa.config.ts</code>. They're encrypted in the vault; passwords never go into CI secrets.</li>
+            <li>Create an <Ui>API key</Ui> (tick <i>Can read test-account passwords</i> so CI uses the stored accounts).</li>
+            <li>The project's <Ui>CI setup</Ui> tab generates the workflow and lists the repository secret to add, or
+              opens it all as a pull request with <Ui>Connect GitHub repo</Ui>. The VeriQ action comes from this server:
               there is nothing to configure.</li>
           </ol>
           <p className="muted small">

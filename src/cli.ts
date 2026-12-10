@@ -15,7 +15,8 @@ import { runPlugins, targetNeeded } from "./core/runner.js";
 import { exportUptimeHistory, resolveStorePath } from "./core/observation-history.js";
 import { gate, loadKnownIssues, triage, writeBaseline } from "./core/triage.js";
 import { writeReports, type RunSummary } from "./core/report.js";
-import { fetchAccounts, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
+import { allowIps, removeRules, CloudflareError, type AllowedRule } from "@qa/shared";
+import { fetchAccounts, fetchCloudflareToken, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
@@ -62,6 +63,8 @@ const { values: opt, positionals } = parseArgs({
     checks: { type: "string" },
     before: { type: "string" },
     "config-file": { type: "string" },
+    state: { type: "string" },
+    label: { type: "string" },
     file: { type: "string" },
     from: { type: "string" },
     to: { type: "string" },
@@ -373,6 +376,75 @@ async function cmdPushChanges() {
   return 0;
 }
 
+/**
+ * The runner's public addresses as Cloudflare sees them, IPv4 and IPv6 (whichever exist): a
+ * browser may reach the site over either. QA_IP_TRACE_URLS overrides the trace URLs (tests).
+ */
+async function runnerIps(): Promise<string[]> {
+  const urls = (process.env.QA_IP_TRACE_URLS ?? "https://1.1.1.1/cdn-cgi/trace,https://[2606:4700:4700::1111]/cdn-cgi/trace").split(",").map((u) => u.trim()).filter(Boolean);
+  const found = await Promise.all(urls.map(async (u) => {
+    try {
+      const text = await (await fetch(u, { signal: AbortSignal.timeout(5000) })).text();
+      return /^ip=(.+)$/m.exec(text)?.[1]?.trim() ?? null;
+    } catch { return null; }
+  }));
+  return [...new Set(found.filter((x): x is string => !!x && /^[0-9a-fA-F:.]{3,45}$/.test(x)))];
+}
+
+/**
+ * The Cloudflare token for this run: QA_CLOUDFLARE_TOKEN (the action's cloudflare-token input),
+ * otherwise the one set for the project in VeriQ. Masked in GitHub's log.
+ */
+async function cloudflareToken(): Promise<string | null> {
+  let token = process.env.QA_CLOUDFLARE_TOKEN || null;
+  const p = platform();
+  if (!token && p) {
+    try { token = await fetchCloudflareToken(p); }
+    catch (e) { throw new CloudflareError(`VeriQ didn't give this run the project's Cloudflare token (${(e as Error).message}); the CI key needs the credentials:read scope`); }
+  }
+  if (token && process.env.GITHUB_ACTIONS) console.log(`::add-mask::${token}`);
+  return token;
+}
+
+/**
+ * `qa cloudflare-allow --state <file>`: let this runner through Cloudflare's bot protection for
+ * the run. Nothing to do without a token. Never fails the job: without it the dashboards may be
+ * challenged, and the crawl then says so.
+ */
+async function cmdCloudflareAllow() {
+  if (!opt.state) throw new Error("cloudflare-allow needs --state <file>");
+  try {
+    const token = await cloudflareToken();
+    if (!token) { log.info("Cloudflare: no token set for this project, nothing to do"); return 0; }
+    const ips = await runnerIps();
+    if (!ips.length) throw new CloudflareError("couldn't find this runner's public IP");
+    const r = await allowIps({ token, apiUrl: process.env.QA_CLOUDFLARE_API_URL }, ips, opt.label ?? "");
+    fs.writeFileSync(opt.state, JSON.stringify({ rules: r.rules }), { mode: 0o600 });
+    log.info(`Cloudflare: this runner (${ips.join(", ")}) is allowed on ${r.zones.map((z) => z.name).join(", ")} for this run${r.removedStale ? `; removed ${r.removedStale} rule(s) an earlier run left` : ""}`);
+    // IP Access rules apply within seconds
+    await new Promise((res) => setTimeout(res, Number(process.env.QA_CLOUDFLARE_SETTLE_MS ?? 5000)));
+  } catch (e) {
+    const why = e instanceof CloudflareError ? e.message : `unexpected error (${(e as Error).message})`;
+    log.warn(`Cloudflare: couldn't let this runner through (${why}). The dashboards may be challenged by bot protection; the run continues.`);
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning title=VeriQ: Cloudflare not set up for this run::${why}`);
+  }
+  return 0;
+}
+
+/** `qa cloudflare-revoke --state <file>`: remove what cloudflare-allow added. Never fails the job. */
+async function cmdCloudflareRevoke() {
+  if (!opt.state) throw new Error("cloudflare-revoke needs --state <file>");
+  if (!fs.existsSync(opt.state)) { log.info("Cloudflare: nothing to remove"); return 0; }
+  const { rules } = JSON.parse(fs.readFileSync(opt.state, "utf8")) as { rules: AllowedRule[] };
+  const token = await cloudflareToken().catch(() => null);
+  if (!token) { log.warn("Cloudflare: couldn't get the token to remove this runner's access; the next run removes it once it's an hour old"); return 0; }
+  const left = await removeRules({ token, apiUrl: process.env.QA_CLOUDFLARE_API_URL }, rules);
+  fs.rmSync(opt.state, { force: true });
+  if (left.length) log.warn(`Cloudflare: couldn't remove ${left.length} rule(s) now; the next run removes them once they're an hour old`);
+  else log.info(`Cloudflare: this runner's access was removed (${rules.filter((r) => r.created).length} rule(s))`);
+  return 0;
+}
+
 function cmdPlugins() {
   for (const p of PLUGINS) console.log(`${p.name.padEnd(18)} ${p.layer.padEnd(7)} ${p.description}${p.needs?.length ? `  [needs: ${p.needs.join(", ")}]` : ""}`);
   return 0;
@@ -553,7 +625,7 @@ function cmdUptimeExport() {
   return 0;
 }
 
-const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, "push-changes": cmdPushChanges, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
+const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, "push-changes": cmdPushChanges, "cloudflare-allow": cmdCloudflareAllow, "cloudflare-revoke": cmdCloudflareRevoke, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
 const fn = opt.help ? help : commands[cmd];
 if (!fn) {
   console.error(`Unknown command "${cmd}". Try: qa help`);

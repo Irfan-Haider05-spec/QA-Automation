@@ -72,6 +72,9 @@ inputs:
   github-token:
     description: Token for the PR comment and commit status
     default: ${{ github.token }}
+  cloudflare-token:
+    description: "Optional Cloudflare API token (Zone Read, Firewall Services Edit) that lets this runner's IP through Cloudflare's bot protection for the run, then removes it. Usually left empty: the token set for the project in VeriQ (CI setup) is used"
+    default: ""
 
 outputs:
   exit-code:
@@ -107,8 +110,16 @@ runs:
       if: inputs.install-browser == 'true'
       shell: bash
       working-directory: ${{ github.action_path }}
-      # The package's own CLI: a workspace-filtered npm ci does not link its bin, so npx can't find it
-      run: node node_modules/playwright/cli.js install --with-deps chromium
+      # The package's own CLI: a workspace-filtered npm ci does not link its bin, so npx can't find it.
+      # GitHub's runners allow sudo for the system libraries; a self-hosted runner without sudo
+      # has them installed once by its admin, and gets only the browser here (cached between runs).
+      run: |
+        if [ "$(id -u)" = "0" ] || sudo -n true 2>/dev/null; then
+          node node_modules/playwright/cli.js install --with-deps chromium
+        else
+          echo "No sudo on this runner: installing the browser only (its system libraries must already be installed)"
+          node node_modules/playwright/cli.js install chromium
+        fi
 
     - name: Install Schemathesis
       if: inputs.install-schemathesis == 'true'
@@ -151,6 +162,16 @@ runs:
         if [ -z "$BASE_URL" ]; then echo "::error title=QA Agent::wait-for-deploy needs base-url"; exit 2; fi
         node --import tsx src/cli.ts wait-for --url "$BASE_URL" --path "$HEALTH_PATH" $FRESH --timeout "$WAIT_TIMEOUT"
 
+    - name: Let this runner through Cloudflare
+      if: inputs.suite != 'pr' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        QA_CLOUDFLARE_TOKEN: ${{ inputs.cloudflare-token }}
+        QA_PLATFORM_URL: ${{ inputs.platform-url }}
+        QA_PLATFORM_API_KEY: ${{ inputs.platform-api-key }}
+      run: node --import tsx src/cli.ts cloudflare-allow --state "$RUNNER_TEMP/veriq-cloudflare.json" --label "$GITHUB_REPOSITORY run $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+
     - name: Run QA agent
       id: qa
       shell: bash
@@ -172,6 +193,16 @@ runs:
         QA_GITHUB_TOKEN: ${{ inputs.github-token }}
         OUT_DIR: ${{ github.workspace }}/qa-out
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+
+    - name: Remove this runner from Cloudflare
+      if: always() && inputs.suite != 'pr' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        QA_CLOUDFLARE_TOKEN: ${{ inputs.cloudflare-token }}
+        QA_PLATFORM_URL: ${{ inputs.platform-url }}
+        QA_PLATFORM_API_KEY: ${{ inputs.platform-api-key }}
+      run: node --import tsx src/cli.ts cloudflare-revoke --state "$RUNNER_TEMP/veriq-cloudflare.json"
 
     - name: Keep the report
       if: always() && inputs.upload-report == 'true' && steps.qa.outputs.report-dir != ''

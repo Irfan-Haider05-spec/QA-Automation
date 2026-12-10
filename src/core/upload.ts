@@ -131,6 +131,11 @@ export interface PlatformAccount { name: string; role: string; identifier: strin
 /** A dashboard as the platform's environment describes it; account already resolved by the platform */
 export interface PlatformWebApp { name: string; baseUrl: string; loginPath: string; account: string | null }
 
+/** The project's Cloudflare token, set in VeriQ (CI setup), or null */
+export async function fetchCloudflareToken(o: PlatformOptions): Promise<string | null> {
+  return (await call<{ token: string | null }>(o, "GET", "/runner/cloudflare")).token;
+}
+
 export async function fetchWebApps(o: PlatformOptions, environmentId: string): Promise<PlatformWebApp[]> {
   const r = await call<{ environment: { webApps: PlatformWebApp[] } }>(o, "GET", `/runner/environments/${environmentId}`);
   return r.environment.webApps;

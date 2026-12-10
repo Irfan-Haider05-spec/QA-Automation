@@ -2,6 +2,7 @@
  * CI integration in the dashboard: API key permissions, run triggers with
  * GitHub links, deployments, and the CI setup tab's generated files.
  */
+import http from "node:http";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { API, PASSWORD, dialog, sampleRun, toast, uploadRun, watchErrors } from "./helpers";
@@ -127,6 +128,47 @@ test("CI setup tab generates the workflow and config for this project", async ({
   expect(errors).toEqual([]);
 });
 
+test("Cloudflare bot protection: the token is checked with Cloudflare, saved, shown only as its zones, removable", async ({ page }) => {
+  // A stand-in Cloudflare API on the port the e2e API server is configured with
+  const GOOD = "cf_e2e_token_0123456789abcdefghijklmnopq";
+  const cf = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      const send = (status: number, j: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
+      if (req.headers.authorization !== `Bearer ${GOOD}`) return send(403, { success: false, errors: [{ code: 9109, message: "Invalid access token" }] });
+      if (req.url!.startsWith("/client/v4/zones?")) return send(200, { success: true, result: [{ id: "z".repeat(32), name: "acme.test" }] });
+      return send(200, { success: true, result: req.method === "GET" ? [] : { id: "r".repeat(32) } });
+    });
+  });
+  await new Promise<void>((r) => cf.listen(4127, "127.0.0.1", r));
+  try {
+    const errors = watchErrors(page);
+    await login(page, owner.email);
+    await page.goto(`/o/${owner.orgId}/projects/${projectId}/ci`);
+    const card = page.getByRole("region", { name: "Cloudflare bot protection" });
+    await expect(card).toContainText("Not using Cloudflare bot protection? Skip this.");
+    const link = card.getByRole("link", { name: "Create the token in Cloudflare" });
+    const prefill = new URL((await link.getAttribute("href"))!);
+    expect(JSON.parse(prefill.searchParams.get("permissionGroupKeys")!)).toEqual([{ key: "zone", type: "read" }, { key: "firewall_services", type: "edit" }]);
+    await card.getByLabel("Cloudflare API token").fill("cf_wrong_token_0123456789abcdefghijklmn");
+    await card.getByRole("button", { name: "Check and save" }).click();
+    await expect(card.getByRole("alert")).toContainText("This token can't be used: Cloudflare refused GET /zones: Invalid access token (9109)");
+    await card.getByLabel("Cloudflare API token").fill(GOOD);
+    await card.getByRole("button", { name: "Check and save" }).click();
+    await toast(page, "Cloudflare token checked and saved");
+    await expect(card.getByTestId("cloudflare-status")).toContainText("Set. Runs allow their runner on acme.test.");
+    await expect(card.getByLabel("Cloudflare API token")).toHaveCount(0);
+    expect(await page.content()).not.toContain(GOOD);
+    await card.getByRole("button", { name: "Remove token" }).click();
+    await dialog(page).getByRole("button", { name: "Remove token" }).click();
+    await toast(page, "Cloudflare token removed");
+    await expect(card.getByLabel("Cloudflare API token")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    cf.close();
+  }
+});
+
 test("without a password-reading key the CI tab explains the env-var route", async ({ page, request }) => {
   const auth = { authorization: `Bearer ${owner.token}` };
   const keys = (await (await request.get(`${API}/orgs/${owner.orgId}/projects/${projectId}/api-keys`, { headers: auth })).json()).apiKeys;
@@ -199,6 +241,15 @@ test("a frontend project: one staging job per dashboard host, waiting for the ho
   await expect(page.getByRole("alert").filter({ hasText: "Use letters, digits" })).toBeVisible();
   await expect(wf).toContainText("'*staging*'");
   await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*");
+  // Staging on the team's own runner (bot protection allows its IP); pull requests stay on GitHub's
+  await expect(wf).toContainText("runs-on: ubuntu-latest");
+  await page.getByLabel("Runner for staging and nightly").fill("self-hosted, veriq");
+  await expect(wf).toContainText("runs-on: [self-hosted, veriq]");
+  await expect(wf).toContainText("sudo npx playwright install-deps chromium");
+  await page.getByLabel("Runner for staging and nightly").fill("self-hosted, ${{ x }}");
+  await expect(page.getByRole("alert").filter({ hasText: "Up to 5 labels" })).toBeVisible();
+  await expect(wf).not.toContainText("self-hosted");
+  await page.getByLabel("Runner for staging and nightly").fill("");
 
   const cfg = page.getByTestId("file-qa.config.ts");
   await expect(cfg).toContainText("backend: false");

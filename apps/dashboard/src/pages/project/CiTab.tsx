@@ -5,9 +5,10 @@ import { keys, useApiKeys, useDeployments, useEnvironments, useGitHub } from "..
 import { api, PLATFORM_URL } from "../../api/client";
 import type { Credential, Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
-import { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isFrontend, workflowYaml } from "../../lib/ci";
+import { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, RUNNER_LABELS_RE, isFrontend, workflowYaml } from "../../lib/ci";
 import { Button, Empty, ErrorAlert, Field, Input, Loading, RunStatusLabel, When } from "../../components/ui";
 import { ConnectGitHub } from "./ConnectGitHub";
+import { CloudflareCard } from "./CloudflareCard";
 
 /** A generated file: shown in full, with copy and download */
 function FileBlock({ name, content, label }: { name: string; content: string; label: string }) {
@@ -76,6 +77,9 @@ export function CiTab() {
   const [deployChecks, setDeployChecks] = useState(DEFAULT_DEPLOY_CHECKS);
   const frontend = isFrontend(project.stack);
   const checksValid = DEPLOY_CHECKS_RE.test(deployChecks.trim());
+  // Empty: GitHub's runners. Labels: your own runner with a fixed IP the site's bot protection allows
+  const [runner, setRunner] = useState("");
+  const runnerValid = !runner.trim() || RUNNER_LABELS_RE.test(runner);
   const github = useGitHub(orgId);
   // Frontend: one environment per dashboard host, all tested (by default every one with dashboards)
   const [pickedMany, setPickedMany] = useState<string[] | null>(null);
@@ -106,9 +110,10 @@ export function CiTab() {
     () => workflowYaml({
       platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, environmentIds: frontend ? selected.map((e) => e.id) : undefined,
       stagingBranch: branch.trim() || "staging", platformAccounts, frontend, deployChecks: checksValid ? deployChecks : DEFAULT_DEPLOY_CHECKS,
+      runnerLabels: runnerValid ? runner : "",
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedIds, branch, platformAccounts, frontend, deployChecks, checksValid],
+    [selectedIds, branch, platformAccounts, frontend, deployChecks, checksValid, runner, runnerValid],
   );
   const config = useMemo(
     () => configTs({
@@ -161,6 +166,13 @@ export function CiTab() {
                 {(id) => <Input id={id} value={deployChecks} onChange={(e) => setDeployChecks(e.target.value)} disabled={!env} />}
               </Field>
             )}
+            <Field
+              label="Runner for staging and nightly"
+              hint="Empty: GitHub's runners (the usual choice; with Cloudflare, use Cloudflare bot protection below). For other bot protection, run these jobs on your own runner with a fixed IP that you allow: give its labels, e.g. self-hosted, veriq. Pull request checks stay on GitHub's runners."
+              error={runnerValid ? undefined : "Up to 5 labels, comma-separated: letters, digits, _ . or -"}
+            >
+              {(id) => <Input id={id} value={runner} placeholder="GitHub's runners" onChange={(e) => setRunner(e.target.value)} disabled={!env} />}
+            </Field>
           </div>
           {bare.length > 0 && (
             <div className="alert" role="alert">
@@ -170,7 +182,8 @@ export function CiTab() {
           {!envs.data!.length && <p className="muted small">No environments yet. <Link to={`${base}/environments`}>Add staging</Link> to also test deploys.</p>}
         </div>
       </section>
-      <ConnectGitHub project={project} env={env} environments={frontend ? selected : undefined} branch={branch} deployChecks={frontend ? (checksValid ? deployChecks.trim() : null) : undefined} />
+      <ConnectGitHub project={project} env={env} environments={frontend ? selected : undefined} branch={branch} deployChecks={frontend ? (checksValid ? deployChecks.trim() : null) : undefined} runnerLabels={runnerValid ? runner.trim() : null} />
+      <CloudflareCard project={project} />
       <section className="panel" aria-labelledby="ci-manual-h">
         <div className="panel-head"><h2 id="ci-manual-h">{github.data?.enabled ? "Or set it up by hand" : "Set it up"}</h2></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>

@@ -15,6 +15,12 @@ export interface WorkflowOptions {
   environmentIds?: readonly string[];
   /** Frontend only: the deploy checks the host posts on each commit (comma-separated, * wildcards) */
   deployChecks?: string;
+  /**
+   * Runner labels for the staging and nightly jobs (comma-separated, e.g. "self-hosted, veriq"):
+   * a runner with a fixed IP that the site's bot protection allows. Empty: GitHub's ubuntu-latest.
+   * The pull request job always runs on GitHub's runners.
+   */
+  runnerLabels?: string;
 }
 
 /** The project stack of a frontend repository (React, Vue, Angular… dashboards) */
@@ -24,6 +30,16 @@ export const isFrontend = (stack?: string | null) => stack === FRONTEND_STACK;
 export const DEFAULT_DEPLOY_CHECKS = "*staging*";
 /** Deploy check names that are safe inside the workflow file (no quotes, no expressions) */
 export const DEPLOY_CHECKS_RE = /^[A-Za-z0-9 _:*?.,/()@+#-]{1,200}$/;
+/** Up to 5 runner labels, comma-separated: letters, digits, "_", "." and "-" */
+export const RUNNER_LABELS_RE = /^\s*[A-Za-z0-9_.-]{1,64}(\s*,\s*[A-Za-z0-9_.-]{1,64}){0,4}\s*$/;
+
+/** The runs-on value of the jobs that test the live environment */
+export function runsOn(labels?: string): string {
+  const l = labels?.trim();
+  if (!l) return "ubuntu-latest";
+  if (!RUNNER_LABELS_RE.test(l)) throw new Error("Runner labels: up to 5, comma-separated, each letters, digits, _ . or -");
+  return `[${l.split(",").map((x) => x.trim()).join(", ")}]`;
+}
 
 const q = (s: string) => (/^[\w./:@-]+$/.test(s) ? s : JSON.stringify(s));
 
@@ -46,11 +62,17 @@ export function workflowYaml(o: WorkflowOptions): string {
   const webEnvs = o.frontend ? (o.environmentIds?.length ? o.environmentIds : o.environmentId ? [o.environmentId] : []) : [];
   if (webEnvs.some((id) => !/^[\w-]{1,64}$/.test(id))) throw new Error("Not an environment id");
   const hasStaging = o.frontend ? webEnvs.length > 0 : !!o.environmentId;
+  const live = runsOn(o.runnerLabels);
+  const own = live !== "ubuntu-latest"
+    ? `
+    # Your own runner (fixed IP allowed by the site's bot protection). It needs Chromium's system
+    # libraries installed once: sudo npx playwright install-deps chromium`
+    : "";
   const staging = o.frontend && webEnvs.length
     ? `
   staging:
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${live}${own}
     timeout-minutes: 60
     # One job per environment (dashboard host); its runs appear under that environment on VeriQ
     strategy:
@@ -84,7 +106,7 @@ ${GET_VERIQ}
     ? `
   staging:
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${live}${own}
     timeout-minutes: 45
     # Test accounts usually allow one session at a time: never run two staging jobs at once
     concurrency:

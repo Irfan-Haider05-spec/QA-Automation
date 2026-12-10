@@ -32,4 +32,4 @@ export function gitLinks(git: GitInfo | null | undefined) {
 }
 
 // The workflow and qa.config.ts generators live in @qa/shared (the API opens the same files as a pull request)
-export { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isFrontend, workflowYaml, type WorkflowOptions } from "@qa/shared";
+export { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, RUNNER_LABELS_RE, CLOUDFLARE_TOKEN_URL, isFrontend, workflowYaml, type WorkflowOptions } from "@qa/shared";

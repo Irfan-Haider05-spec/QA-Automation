@@ -335,13 +335,18 @@ test("a frontend project: dashboards in the config, staging waits for the host's
     const r = await api.call("POST", p("/github/connect"), { token: u.token, body: connectBody({ deployChecks: bad }) });
     assert.equal(r.status, 400, bad);
   }
+  // Runner labels end up in runs-on: anything but plain labels is refused
+  for (const bad of ["self-hosted, ${{ github.actor }}", "a b", "x]", "1,2,3,4,5,6", "a\nb"]) {
+    const r = await api.call("POST", p("/github/connect"), { token: u.token, body: connectBody({ runnerLabels: bad }) });
+    assert.equal(r.status, 400, bad);
+  }
   // An API project tests one environment
   const apiProject = await api.call("POST", `/orgs/${u.orgId}/projects`, { token: u.token, body: { name: "Shop API", stack: "node-express" } });
   const two = await api.call("POST", `/orgs/${u.orgId}/projects/${apiProject.body.project.id}/github/connect`, { token: u.token, body: { installationId: 5005, repo: "acct-5005/shop-web", environmentId: null, environmentIds: [adminEnv, bizEnv] } });
   assert.equal(two.status, 404, "the environments belong to the frontend project");
   assert.equal(repo.secrets.size, 0);
 
-  const res = await api.call("POST", p("/github/connect"), { token: u.token, body: connectBody({ deployChecks: "Workers Builds: shop-*-staging" }) });
+  const res = await api.call("POST", p("/github/connect"), { token: u.token, body: connectBody({ deployChecks: "Workers Builds: shop-*-staging", runnerLabels: "self-hosted, veriq" }) });
   assert.equal(res.status, 201, JSON.stringify(res.body));
   assert.equal(res.body.baseBranch, "staging");
   assert.match(repo.secrets.get("QA_PLATFORM_API_KEY")!, /^qak_/);
@@ -354,6 +359,8 @@ test("a frontend project: dashboards in the config, staging waits for the host's
   // One staging job per environment: runs are recorded under it, and each uses its own accounts
   assert.ok(workflow.includes(`environment: [${adminEnv}, ${bizEnv}]`) && workflow.includes("QA_PLATFORM_ENV: ${{ matrix.environment }}") && workflow.includes("group: qa-staging-${{ matrix.environment }}"), workflow);
   assert.ok(!workflow.includes(`QA_PLATFORM_ENV: ${adminEnv}`), "no single environment for the whole workflow");
+  // Staging and nightly on the team's own runner (a fixed IP its bot protection allows); pull requests on GitHub's
+  assert.deepEqual(workflow.match(/^ {4}runs-on: .*$/gm), ["    runs-on: ubuntu-latest", "    runs-on: [self-hosted, veriq]"], workflow);
   assert.ok(!workflow.includes("wait-for-deploy") && !workflow.includes("base-url") && !workflow.includes("QA_STAGING_URL"), "no backend health wait, no API URL");
   assert.ok(config.includes("backend: false") && config.includes('staging: ["web-crawl", "web-a11y"]') && config.includes('pr: ["secrets"]'));
   assert.ok(config.includes(`{ name: "admin", baseUrl: "https://admin-staging.shop.example.test", loginPath: "/login", account: "admin", environment: "${adminEnv}" }`), config);

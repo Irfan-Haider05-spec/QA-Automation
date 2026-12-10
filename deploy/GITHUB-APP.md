@@ -20,6 +20,12 @@ environment on the platform, so a dashboard that moves is changed there and the 
 it, with no edit to `qa.config.ts`. An environment without dashboards is refused before
 anything is written.
 
+If Cloudflare's Bot Fight Mode blocks GitHub's runners, add a token under **Cloudflare bot
+protection** on the same tab. This works before or after the pull request, with no change to the
+workflow: each run lets its own runner through for the run and removes it afterwards. For
+other bot protection, fill in **Runner for staging and nightly** (e.g. `self-hosted, veriq`)
+and see [SELF-HOSTED-RUNNER.md](SELF-HOSTED-RUNNER.md).
+
 Merging the setup pull request runs the first check at once on what is deployed: that push
 changes only VeriQ's files, so the job does not wait for a new deploy. Every later push to the
 staging branch that changes the app waits for its deploy as before.

@@ -33,13 +33,13 @@ interface Step {
 const STEPS: Step[] = [
   { title: "Welcome to VeriQ", body: "A quick tour of the sidebar, so you know where everything is. It takes about a minute — you can skip any time." },
   { target: '[data-tour="overview"]', title: "Overview", body: "Your home. Which projects passed their last run, how many critical issues are open, and the getting-started checklist until you're set up." },
-  { target: '[data-tour="projects"]', title: "Projects", body: "One project is one codebase you test — its API, dashboards or app. Each project holds its environments, runs, issues and CI setup." },
+  { target: '[data-tour="projects"]', title: "Projects", body: "One project is one codebase you test — its API, dashboards or app. Each project holds its environments, runs (test runs, and runs that couldn't test), issues and CI setup." },
   { target: '[data-tour="clients"]', title: "Clients", body: "Group projects by the customer they belong to. A client can be given read-only access to only their own projects." },
-  { target: '[data-tour="reports"]', title: "Reports", body: "Every run's full report: the findings, who was notified, and a shareable read-only link for stakeholders." },
+  { target: '[data-tour="reports"]', title: "Reports", body: "Quality over a period for a client or a project: the pass rate of the runs that tested the code, open and fixed issues with where and how to fix them. Download as PDF or share a read-only link." },
   { target: '[data-tour="notifications"]', title: "Notifications", body: "Send alerts to Slack or email when a gate fails or an issue comes back, so no one has to watch the dashboard." },
   { target: '[data-tour="members"]', title: "Members", body: "Invite your team. Developers fix issues; viewers and clients get read-only access. You control who sees what." },
   { target: '[data-tour="settings"]', title: "Settings", body: "Your organization: name, sign-in options, and (later) other preferences. The Audit log, when visible, records who did what." },
-  { target: '[data-tour="guide"]', title: "Integration guide", body: "The full how-to for putting VeriQ on a project: qa init, the suites, the baseline, CI and this platform. Open it any time from here." },
+  { target: '[data-tour="guide"]', title: "Integration guide", body: "The full how-to for putting VeriQ on a project: connecting GitHub, environments and test accounts, Cloudflare, where results show and what to do when a run couldn't test. Open it any time from here." },
 ];
 
 interface Box {
