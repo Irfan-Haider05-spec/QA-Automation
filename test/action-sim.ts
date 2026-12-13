@@ -95,12 +95,14 @@ const KEY = "qak_test_key";
 const ENV_ID = "11111111-1111-4111-8111-111111111111";
 /** The environment's dashboards on the platform; until set, the platform answers 404 like a server without the endpoint */
 let envWebApps: unknown[] | null = null;
+/** Which deploy checks are this environment's (own) or another environment's (others) */
+let envDeployWords: { own: string[]; others: string[] } | null = null;
 /** The project's Cloudflare token in VeriQ (CI setup); null: none set */
 let platformCloudflare: string | null = null;
 const platform = await fakeServer((r, res) => {
   if (r.auth !== `Bearer ${KEY}`) return json(res, 401, { error: { message: "Invalid or revoked API key" } });
   if (r.method === "GET" && r.url === "/api/v1/runner/cloudflare") return json(res, 200, { token: platformCloudflare });
-  if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}` && envWebApps) return json(res, 200, { environment: { id: ENV_ID, name: "staging", apiBaseUrl: null, webApps: envWebApps } });
+  if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}` && (envWebApps || envDeployWords)) return json(res, 200, { environment: { id: ENV_ID, name: "staging", apiBaseUrl: null, webApps: envWebApps ?? [], deployWords: envDeployWords ?? { own: [], others: [] } } });
   if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}/credentials`) {
     return json(res, 200, { credentials: [
       { name: "merchantA", role: "MERCHANT", identifier: "merchant-a@qa.test", device: "merchant", secret: "QaPass#1" },
@@ -326,6 +328,8 @@ try {
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
     return { code, out, ms: Date.now() - started };
   };
+  const runUploads = () => platform.log.filter((x) => x.url === "/api/v1/runner/runs").length;
+  const uploadsBeforeWaits = runUploads();
   const own = (sha: string) => ({ id: 1, name: "staging", status: "in_progress", conclusion: null, details_url: `https://github.com/acme/shop/actions/runs/987/job/${sha}` });
   checkRuns["abc1234def"] = [own("a"), { id: 2, name: "Workers Builds: shop-staging", status: "completed", conclusion: "success", details_url: "https://dash.cloudflare.com/b/2" }];
   const w1 = await runWait({ "wait-for-checks": "*staging*" }, "abc1234def");
@@ -338,6 +342,29 @@ try {
   check(w3.code === 3 && w3.out.includes('waiting for deploy checks matching "Vercel" on 0001234. Checks on this commit: Workers Builds: client-admin-frontend.'), "no matching deploy check: the timeout lists the checks that did appear");
   const w4 = await runWait({ "wait-for-checks": "*staging*", "github-token": "ghs_wrong" }, "abc1234def");
   check(w4.code === 3 && w4.out.includes('needs "checks: read"'), "a token that can't read checks fails fast with the permission to add");
+  check(runUploads() === uploadsBeforeWaits, "without the platform inputs a failed deploy is only in the job's log");
+
+  // One job per environment (Rewaldo): the business build failed, the admin build passed
+  const onVeriq = { suite: "staging", "platform-url": platform.url, "platform-api-key": KEY, "platform-environment": ENV_ID };
+  checkRuns["ad21234def"] = [own("c"),
+    { id: 5, name: "Workers Builds: rewaldo-staging-business", status: "completed", conclusion: "failure", details_url: "https://dash.cloudflare.com/b/5" },
+    { id: 6, name: "Workers Builds: rewaldo-staging-admin", status: "completed", conclusion: "success", details_url: "https://dash.cloudflare.com/b/6" }];
+  envDeployWords = { own: ["admin"], others: ["business"] };
+  const w5 = await runWait({ "wait-for-checks": "*staging*", ...onVeriq }, "ad21234def");
+  check(w5.code === 0 && w5.out.includes('Not waiting for "Workers Builds: rewaldo-staging-business": it deploys another environment (business)') && w5.out.includes("Deployed: Workers Builds: rewaldo-staging-admin"),
+    `the admin job tests the admin deploy although the business build failed (exit ${w5.code})`);
+  check(runUploads() === uploadsBeforeWaits, "a passed wait reports nothing by itself (the test run does)");
+  envDeployWords = { own: ["business"], others: ["admin"] };
+  const w6 = await runWait({ "wait-for-checks": "*staging*", ...onVeriq }, "ad21234def");
+  check(runUploads() === uploadsBeforeWaits + 1, "the failed deploy is reported once");
+  const failedUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)?.body;
+  check(w6.code === 3 && w6.out.includes('::error title=VeriQ: deploy not ready::Deploy check "Workers Builds: rewaldo-staging-business" ended with failure') && w6.out.includes(`Reported to the platform as "Couldn't test"`),
+    `the business job stops on its own failed build and reports it to VeriQ (exit ${w6.code})`);
+  check(failedUp?.gate.envError === 'Your deploy failed, so nothing new was tested. Deploy check "Workers Builds: rewaldo-staging-business" ended with failure: not testing the previous deploy. Build log: https://dash.cloudflare.com/b/5'
+    && failedUp.gate.passed === false && failedUp.results.length === 0 && failedUp.environmentId === ENV_ID && failedUp.suite === "staging" && failedUp.git.sha === "ad21234def" && failedUp.trigger === "deploy",
+    `the platform gets a "Couldn't test" run for that environment with the reason and the build log, and no findings: ${JSON.stringify(failedUp?.gate)}`);
+  check(!w6.out.includes(KEY), "the API key never appears in the log");
+  envDeployWords = null;
 
   // The setup merge changes only VeriQ's files: the first run tests what is deployed now
   const pushStep = action.runs.steps.find((st: any) => st.id === "push");

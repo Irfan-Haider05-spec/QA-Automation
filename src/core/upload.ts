@@ -141,6 +141,12 @@ export async function fetchWebApps(o: PlatformOptions, environmentId: string): P
   return r.environment.webApps;
 }
 
+/** Words of this environment and of the project's other ones: which deploy checks are this environment's */
+export async function fetchDeployWords(o: PlatformOptions, environmentId: string): Promise<{ own: string[]; others: string[] }> {
+  const r = await call<{ environment: { deployWords?: { own: string[]; others: string[] } } }>(o, "GET", `/runner/environments/${environmentId}`);
+  return r.environment.deployWords ?? { own: [], others: [] };
+}
+
 export async function fetchAccounts(o: PlatformOptions, environmentId: string): Promise<PlatformAccount[]> {
   const r = await call<{ credentials: PlatformAccount[] }>(o, "GET", `/runner/environments/${environmentId}/credentials`);
   return r.credentials;

@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChecks, waitForChecks, type CheckRun } from '../src/core/deploy-checks.js';
+import { otherEnvironmentWord, parseChecks, waitForChecks, type CheckRun, type EnvironmentWords } from '../src/core/deploy-checks.js';
 
 const SHA = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
 const RUN = '987654';
@@ -28,13 +28,13 @@ function fakeGitHub(polls: Array<CheckRun[] | number>) {
   return { fetchImpl, calls, polls: () => i };
 }
 
-function run(polls: Array<CheckRun[] | number>, checks: string, timeoutMs = 600_000) {
+function run(polls: Array<CheckRun[] | number>, checks: string, timeoutMs = 600_000, environment?: EnvironmentWords) {
   const gh = fakeGitHub(polls);
   let t = 0;
   const lines: string[] = [];
   const result = waitForChecks({
     checks, repo: 'acme/web', sha: SHA, token: 'ghs_test', runId: RUN, timeoutMs, pollMs: 15_000,
-    fetch: gh.fetchImpl, sleep: async (ms) => { t += ms; }, now: () => t, log: (l) => lines.push(l),
+    fetch: gh.fetchImpl, sleep: async (ms) => { t += ms; }, now: () => t, log: (l) => lines.push(l), environment,
   });
   return { result, gh, lines, elapsed: () => t };
 }
@@ -136,4 +136,57 @@ test('check names are validated before any request', async () => {
   assert.deepEqual(parseChecks('Vercel, Workers Builds: *staging*'), { patterns: ['Vercel', 'Workers Builds: *staging*'], required: ['Vercel'] });
   await assert.rejects(waitForChecks({ checks: 'x', repo: 'not a repo', sha: SHA, token: 't', timeoutMs: 1000 }), /Not a repository/);
   await assert.rejects(waitForChecks({ checks: 'x', repo: 'a/b', sha: 'main', token: 't', timeoutMs: 1000 }), /Not a commit/);
+});
+
+// One job per environment (Rewaldo: an admin and a business dashboard, one Workers build each)
+const ADMIN: EnvironmentWords = { own: ['admin'], others: ['business'] };
+const BUSINESS: EnvironmentWords = { own: ['business'], others: ['admin'] };
+
+test('the admin job doesn\'t wait for the business build, so a failed business build doesn\'t stop it', async () => {
+  const { result, lines } = run([
+    [cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure'), cf(11, 'Workers Builds: rewaldo-staging-admin', 'in_progress')],
+    [cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure'), cf(11, 'Workers Builds: rewaldo-staging-admin', 'completed', 'success')],
+  ], '*staging*', 600_000, ADMIN);
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.message, 'Deployed: Workers Builds: rewaldo-staging-admin');
+  assert.ok(lines.includes('Not waiting for "Workers Builds: rewaldo-staging-business": it deploys another environment (business)'));
+});
+
+test('the business job still stops on its own failed build, naming the check and its log', async () => {
+  const r = await run([[cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure'), cf(11, 'Workers Builds: rewaldo-staging-admin', 'in_progress')]], '*staging*', 600_000, BUSINESS).result;
+  assert.equal(r.ok, false);
+  assert.equal(r.message, 'Deploy check "Workers Builds: rewaldo-staging-business" ended with failure: not testing the previous deploy.');
+  assert.equal(r.failed?.details_url, 'https://dash.cloudflare.com/x');
+});
+
+test('a check of the other environment that appears first is not taken for this one\'s: the job keeps waiting for its own', async () => {
+  const { result, gh } = run([
+    [cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure')],
+    [cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure'), cf(11, 'Workers Builds: rewaldo-staging-admin', 'queued')],
+    [cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure'), cf(11, 'Workers Builds: rewaldo-staging-admin', 'completed', 'success')],
+  ], '*staging*', 600_000, ADMIN);
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.ok(gh.polls() >= 4);
+});
+
+test('no check names this environment: after the grace period it waits for all of them, as before', async () => {
+  const { result, lines, elapsed } = run([[cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure')]], '*staging*', 600_000, ADMIN);
+  const r = await result;
+  assert.equal(r.ok, false);
+  assert.match(r.message, /rewaldo-staging-business" ended with failure/);
+  assert.ok(elapsed() >= 120_000, 'not before the grace period');
+  assert.ok(lines.some((l) => l.startsWith('No deploy check names this environment: waiting for all of them')));
+});
+
+test('a check named exactly (no wildcard) is always waited on, and shared or own-word checks are never skipped', async () => {
+  const r = await run([[cf(10, 'Workers Builds: rewaldo-staging-business', 'completed', 'failure'), cf(11, 'Workers Builds: rewaldo-staging-admin', 'completed', 'success')]],
+    'Workers Builds: rewaldo-staging-business, *admin*', 600_000, ADMIN).result;
+  assert.equal(r.ok, false, 'the team asked for that check by name');
+  assert.equal(otherEnvironmentWord('Workers Builds: rewaldo-staging', ADMIN), null, 'a shared check is waited on');
+  assert.equal(otherEnvironmentWord('Workers Builds: business-admin-panel', ADMIN), null, 'it also names this environment');
+  assert.equal(otherEnvironmentWord('Workers Builds: rewaldo-staging-business', ADMIN), 'business');
+  assert.equal(otherEnvironmentWord('Workers Builds: businessadmin', ADMIN), null, 'whole words only');
+  assert.equal(otherEnvironmentWord('Workers Builds: rewaldo-staging-business', undefined), null, 'one environment: nothing skipped');
 });

@@ -16,11 +16,11 @@ import { exportUptimeHistory, resolveStorePath } from "./core/observation-histor
 import { gate, loadKnownIssues, triage, writeBaseline } from "./core/triage.js";
 import { writeReports, type RunSummary } from "./core/report.js";
 import { allowIps, removeRules, CloudflareError, type AllowedRule } from "@qa/shared";
-import { fetchAccounts, fetchCloudflareToken, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
+import { fetchAccounts, fetchCloudflareToken, fetchDeployWords, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
-import { waitForChecks } from "./core/deploy-checks.js";
+import { waitForChecks, type EnvironmentWords, type WaitChecksResult } from "./core/deploy-checks.js";
 import { pushChanges, veriqFiles } from "./core/push-changes.js";
 import { discoverRoutes } from "./discovery/express-routes.js";
 import { importRoutes } from "./discovery/import.js";
@@ -350,14 +350,47 @@ async function cmdWaitChecks() {
   const token = process.env.QA_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
   if (!repo || !sha || !token) throw new Error("wait-checks runs in GitHub Actions: it needs GITHUB_REPOSITORY, GITHUB_SHA and a token (QA_GITHUB_TOKEN or GITHUB_TOKEN)");
   log.info(`Waiting for deploy checks matching "${opt.checks}" on ${sha.slice(0, 7)}, up to ${opt.timeout}s`);
+  const started = Date.now();
+  // One job per environment: the platform says which deploy checks are another environment's
+  const p = platform();
+  let environment: EnvironmentWords | undefined;
+  if (p?.environmentId) {
+    try { environment = await fetchDeployWords(p, p.environmentId); }
+    catch (e) { log.warn(`Couldn't read the environment from the platform (${(e as Error).message}): waiting for every matching deploy check`); }
+  }
   const result = await waitForChecks({
     checks: opt.checks, repo, sha, token, apiUrl: process.env.GITHUB_API_URL, runId: process.env.GITHUB_RUN_ID,
-    timeoutMs: Number(opt.timeout) * 1000, log: (line) => log.info(line),
+    timeoutMs: Number(opt.timeout) * 1000, log: (line) => log.info(line), environment,
   });
   if (result.ok) { log.info(result.message); return 0; }
   if (process.env.GITHUB_ACTIONS === "true") console.log(`::error title=VeriQ: deploy not ready::${result.message}`);
   else log.warn(result.message);
+  if (p) await reportDeployProblem(p, result, started);
   return 3;
+}
+
+/**
+ * The deploy failed or never finished: tell the platform, so the run shows there as "Couldn't
+ * test" with the reason (and alerts go out), not only in the GitHub job's log. Opens no issues
+ * and fixes none. An upload problem is logged; the job still fails on the deploy.
+ */
+async function reportDeployProblem(p: NonNullable<ReturnType<typeof platform>>, result: WaitChecksResult, started: number) {
+  const log_ = result.failed?.details_url && /^https:\/\//.test(result.failed.details_url) ? ` Build log: ${result.failed.details_url.slice(0, 300)}` : "";
+  const envError = `${result.failed ? "Your deploy failed, so nothing new was tested. " : ""}${result.message}${log_}`.slice(0, 1000);
+  const gh = githubContext();
+  const summary: RunSummary = {
+    project: process.env.GITHUB_REPOSITORY ?? "project", suite: opt.suite as Suite, target: "unreachable",
+    startedAt: new Date(started).toISOString(), durationMs: Date.now() - started,
+    routesTotal: 0, routesSelected: 0, selectionReason: "waiting for the deploy", requests: 0, results: [],
+    gate: { failOn: "high", passed: false, blocking: 0, envError },
+    git: gh ? gitInfo(gh) : { sha: process.env.GITHUB_SHA, ref: process.env.GITHUB_REF_NAME },
+  };
+  try {
+    const up = await uploadRun(summary, { ...p, trigger: gh ? triggerFrom(gh.eventName, true) : "deploy" });
+    log.info(`Reported to the platform as "Couldn't test": run ${up.runId}${up.runUrl ? ` · ${up.runUrl}` : ""}`);
+  } catch (e) {
+    log.warn(`Couldn't report the deploy problem to the platform: ${(e as Error).message}`);
+  }
 }
 
 /** In GitHub Actions: did this push change the app, or only VeriQ's own files (then nothing new to deploy)? */

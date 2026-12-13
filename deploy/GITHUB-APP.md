@@ -17,7 +17,10 @@ workflow reaches it.
 
 For a frontend project (stack *Frontend / web app*) pick every environment whose dashboards
 it deploys (one per host) and name the deploy checks your host posts on each commit
-(default `*staging*`, e.g. Cloudflare's "Workers Builds: <worker>"). No `QA_STAGING_URL` is
+(default `*staging*`, e.g. Cloudflare's "Workers Builds: <worker>"). Each environment's job
+waits only for its own check: one named after another environment (e.g. `…-business` for the
+admin job) is skipped, and a failed deploy shows in VeriQ as a "Couldn't test" run with the
+build log link. No `QA_STAGING_URL` is
 set: each CI run reads the dashboards (URL, login page, the account it logs in as) from the
 environment on the platform, so a dashboard that moves is changed there and the next run uses
 it, with no edit to `qa.config.ts`. An environment without dashboards is refused before

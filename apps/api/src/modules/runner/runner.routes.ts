@@ -107,6 +107,27 @@ RunnerRouter.post(
   }),
 );
 
+type EnvRow = { name: string; api_base_url: string | null; web_apps: Array<{ name: string; baseUrl: string }> | null };
+
+/** The words an environment is known by: its name, its dashboards' names and host names */
+function envWords(e: EnvRow): Set<string> {
+  const text = [e.name, ...(e.web_apps ?? []).flatMap((w) => [w.name, host(w.baseUrl)]), host(e.api_base_url)].join(" ");
+  return new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+}
+const host = (url: string | null | undefined) => { try { return url ? new URL(url).hostname : ""; } catch { return ""; } };
+
+/**
+ * For a job that waits on deploy checks: words only this environment has (own) and words only
+ * the project's other environments have (others), so a check such as "Workers Builds:
+ * shop-staging-business" is recognised as the business environment's and the admin job doesn't
+ * wait for it.
+ */
+export function deployWords(e: EnvRow, siblings: EnvRow[]): { own: string[]; others: string[] } {
+  const mine = envWords(e);
+  const theirs = new Set(siblings.flatMap((x) => [...envWords(x)]));
+  return { own: [...mine].filter((w) => !theirs.has(w)).sort(), others: [...theirs].filter((w) => !mine.has(w)).sort() };
+}
+
 /**
  * The environment's dashboards for a CI run: the platform is where they are edited, so a run
  * uses the current URLs and login pages without a change to qa.config.ts. A dashboard without
@@ -123,10 +144,12 @@ RunnerRouter.get(
         "select id, name, api_base_url, web_apps from environments where id = $1 and project_id = $2", [req.params.environmentId, runner.projectId]);
       if (!e) throw notFound("Environment");
       const [first] = await q<{ name: string }>("select name from credentials where environment_id = $1 order by created_at, name limit 1", [e.id]);
+      const siblings = await q<EnvRow>("select name, api_base_url, web_apps from environments where project_id = $1 and id <> $2", [runner.projectId, e.id]);
       await touchKey(q, req);
       return {
         id: e.id, name: e.name, apiBaseUrl: e.api_base_url,
         webApps: (e.web_apps ?? []).map((w) => ({ name: w.name, baseUrl: w.baseUrl, loginPath: w.loginPath || "/login", account: w.account || first?.name || null })),
+        deployWords: deployWords(e, siblings),
       };
     });
     res.set("cache-control", "no-store").json({ environment });

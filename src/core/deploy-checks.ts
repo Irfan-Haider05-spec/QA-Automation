@@ -11,6 +11,11 @@
  *   starts a moment later is not missed). A failed or cancelled deploy stops the wait at once:
  *   testing the previous deploy would report on the wrong code. Only skipped/neutral checks
  *   mean nothing was deployed, which is an error too.
+ * - One job per environment: a check that names another environment of the project (its
+ *   word, such as "business" in "Workers Builds: shop-staging-business") and none of this
+ *   environment's own words is not waited on, so a failed build of one dashboard doesn't stop
+ *   the test of another. If, after a grace period, every matching check belongs to another
+ *   environment, this environment has no check of its own and all of them are waited on.
  */
 import picomatch from "picomatch";
 
@@ -31,9 +36,25 @@ export interface WaitChecksOptions {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   log?: (line: string) => void;
+  /** Words of this environment and of the project's other environments (from the platform) */
+  environment?: EnvironmentWords;
+  /** How long to wait for this environment's own check before waiting on all of them (default 2 min) */
+  graceMs?: number;
 }
 
-export interface WaitChecksResult { ok: boolean; message: string; matched: CheckRun[] }
+/** own: words only this environment has; others: words only other environments have */
+export interface EnvironmentWords { own: string[]; others: string[] }
+
+export interface WaitChecksResult { ok: boolean; message: string; matched: CheckRun[]; failed?: CheckRun }
+
+const words = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** The other environment a check deploys (its word), or null when it may be this one's */
+export function otherEnvironmentWord(name: string, env: EnvironmentWords | undefined): string | null {
+  if (!env?.others.length) return null;
+  const w = new Set(words(name));
+  if (env.own.some((x) => w.has(x))) return null;
+  return env.others.find((x) => w.has(x)) ?? null;
+}
 
 const BAD = new Set(["failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"]);
 const NOT_DEPLOYED = new Set(["skipped", "neutral"]);
@@ -60,6 +81,8 @@ export async function waitForChecks(o: WaitChecksOptions): Promise<WaitChecksRes
   const own = o.runId ? `/actions/runs/${o.runId}/` : null;
   const deadline = now() + o.timeoutMs;
   const short = o.sha.slice(0, 7);
+  const graceUntil = now() + (o.graceMs ?? 120_000);
+  const skippedLogged = new Set<string>();
   let previous: string | null = null, lastLine = "", seen: string[] = [];
 
   while (true) {
@@ -83,9 +106,23 @@ export async function waitForChecks(o: WaitChecksOptions): Promise<WaitChecksRes
         const key = r.name.toLowerCase();
         if (!latest.has(key) || latest.get(key)!.id < r.id) latest.set(key, r);
       }
-      const matched = [...latest.values()].sort((a, b) => a.name.localeCompare(b.name));
+      const all = [...latest.values()].sort((a, b) => a.name.localeCompare(b.name));
+      const requiredKeys = new Set(required.map((n) => n.toLowerCase()));
+      // Checks of the project's other environments: each environment's job waits for its own deploy
+      const elsewhere = new Map(all.flatMap((r) => {
+        const w = requiredKeys.has(r.name.toLowerCase()) ? null : otherEnvironmentWord(r.name, o.environment);
+        return w ? [[r.name, w] as const] : [];
+      }));
+      let matched = all.filter((r) => !elsewhere.has(r.name));
+      for (const [name, w] of elsewhere) {
+        if (matched.length && !skippedLogged.has(name)) { log(`Not waiting for "${name}": it deploys another environment (${w})`); skippedLogged.add(name); }
+      }
+      if (!matched.length && all.length && now() >= graceUntil) {
+        if (!skippedLogged.has("*all*")) { log(`No deploy check names this environment: waiting for all of them (${all.map((r) => r.name).join(", ")})`); skippedLogged.add("*all*"); }
+        matched = all;
+      }
       const failed = matched.find((r) => r.status === "completed" && r.conclusion && BAD.has(r.conclusion));
-      if (failed) return { ok: false, matched, message: `Deploy check "${failed.name}" ended with ${failed.conclusion}: not testing the previous deploy.` };
+      if (failed) return { ok: false, matched, failed, message: `Deploy check "${failed.name}" ended with ${failed.conclusion}: not testing the previous deploy.` };
       const missing = required.filter((n) => !latest.has(n.toLowerCase()));
       const done = matched.length > 0 && !missing.length && matched.every((r) => r.status === "completed");
       const line = matched.length ? matched.map((r) => `${r.name} (${r.status === "completed" ? r.conclusion : r.status})`).join(", ") : "none yet";

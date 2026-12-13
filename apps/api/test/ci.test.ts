@@ -5,6 +5,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startApi, signup, addMember, sampleRun, type TestApi } from "./helpers.js";
+import { deployWords } from "../src/modules/runner/runner.routes.js";
 
 let api: TestApi;
 let o: Awaited<ReturnType<typeof signup>>;
@@ -96,6 +97,8 @@ test("environment for a run: current dashboards, account resolved, scoped to the
   const p3 = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name: "Other shop" } })).body.project.id;
   const e3 = (await api.call("POST", `/orgs/${o.orgId}/projects/${p3}/environments`, { token: o.token, body: { name: "s", webApps: [{ name: "x", baseUrl: "https://x.test" }] } })).body.environment.id;
   assert.equal((await api.call("GET", `/runner/environments/${e3}`, { token: readKey })).status, 404);
+  // The only environment of its project: no deploy check belongs to another one (other projects don't count)
+  assert.deepEqual((await api.call("GET", path, { token: uploadKey })).body.environment.deployWords.others, []);
   // A revoked key is refused
   const k = await api.call("POST", `/orgs/${o.orgId}/projects/${projectId}/api-keys`, { token: o.token, body: { name: "short-lived" } });
   assert.equal((await api.call("DELETE", `/orgs/${o.orgId}/projects/${projectId}/api-keys/${k.body.apiKey.id}`, { token: o.token })).status < 300, true);
@@ -156,4 +159,16 @@ test("viewers can list deployments but not create keys", async () => {
   const v = await addMember(api, o, "viewer");
   assert.equal((await api.call("GET", `/orgs/${o.orgId}/projects/${projectId}/deployments`, { token: v.token })).status, 200);
   assert.equal((await api.call("POST", `/orgs/${o.orgId}/projects/${projectId}/api-keys`, { token: v.token, body: { name: "x" } })).status, 403);
+});
+
+test("deploy words: each environment's job knows which deploy checks belong to the project's other environments", () => {
+  // Rewaldo: one environment per dashboard host, one Cloudflare Workers build each
+  const admin = { name: "Staging admin", api_base_url: "https://staging.rewaldo.com", web_apps: [{ name: "admin", baseUrl: "https://test-admin.rewaldo.com" }] };
+  const business = { name: "Staging business", api_base_url: "https://staging.rewaldo.com", web_apps: [{ name: "business", baseUrl: "https://test-business.rewaldo.com" }] };
+  assert.deepEqual(deployWords(admin, [business]), { own: ["admin"], others: ["business"] });
+  assert.deepEqual(deployWords(business, [admin]), { own: ["business"], others: ["admin"] });
+  assert.deepEqual(deployWords(admin, []).others, [], "one environment: nothing to skip");
+  // Words both share (the domain, "staging", "test") never mark a check as another environment's
+  assert.ok(!deployWords(admin, [business]).others.some((w) => ["rewaldo", "staging", "test", "com"].includes(w)));
+  assert.deepEqual(deployWords({ name: "s", api_base_url: "not a url", web_apps: null }, []), { own: [], others: [] }, "bad URLs and short words are ignored");
 });

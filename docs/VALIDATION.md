@@ -1,5 +1,59 @@
 # VeriQ validation and fixes
 
+## Each environment waits for its own deploy; a failed deploy shows in VeriQ — 13 December 2026
+
+**Why:** Rewaldo's push failed with `Deploy check "Workers Builds: rewaldo-staging-business"
+ended with failure`. The pattern `*staging*` matched both Workers builds, so the admin job
+stopped too although the admin build had deployed. The failure was only in GitHub's log;
+VeriQ showed nothing.
+
+**Change:**
+- The runner endpoint `GET /runner/environments/:id` adds `deployWords`:
+  - `own`: words only this environment has.
+  - `others`: words only the project's other environments have.
+  - The words come from the environment's name, its dashboards' names and host names, and
+    its API host, tokenised, 3+ letters. Shared words (domain, "staging", "test") are in
+    neither list. Other projects are not counted.
+- `qa wait-checks` reads them when `QA_PLATFORM_ENV` is set. It does not wait for a check
+  that has an `others` word and no `own` word; the log says which check it skipped and why.
+- A check named exactly (no wildcard) is always waited on.
+- If every matching check is another environment's, it waits for all of them, as before, but
+  only after a 2-minute grace period. A check of another environment that appears first is
+  therefore never taken for this one's.
+- If the words can't be read, it logs a warning and waits for every matching check.
+- A failed, skipped or timed-out wait (and a refused checks permission) is uploaded as a run:
+  - `gate.envError` is set, so the run is "Couldn't test" (status env_error) for that
+    environment, with no findings and the trigger "deploy".
+  - For a failed build the text starts "Your deploy failed, so nothing new was tested." and
+    ends with the check's build log link (https only).
+  - env_error runs open, reopen and fix no issues, and they send the existing "run stopped"
+    alert.
+  - An upload problem is logged; the job still fails on the deploy.
+- The action's wait step now gets the platform URL, key, environment and suite.
+- Docs updated: the guide's "Couldn't test" list, the CI tab's deploy-checks hint, README and
+  GITHUB-APP.
+
+**Runs:**
+- `test/deploy-checks.test.ts`: 16/16, with 5 new tests:
+  - the admin job passes although the business build failed;
+  - the business job stops on its own failure and carries the build log;
+  - another environment's check that appears first doesn't end the wait;
+  - with no own check, it waits for all after the grace period;
+  - exact names are always waited on, and whole words only.
+- API `ci.test.ts`: 10/10. `deployWords` is checked for the Rewaldo shape (admin/business,
+  shared domain words excluded), and the endpoint returns no `others` words when the project
+  has one environment (another project's environment is not counted).
+- Action simulation, running the action's real wait step:
+  - the admin job tests the admin deploy;
+  - the business job fails with the error and uploads exactly one "Couldn't test" run, with
+    the reason, the build log, the environment, the suite, the commit and no findings;
+  - without platform inputs nothing is uploaded;
+  - the API key never appears in the log.
+- Mutations caught:
+  - skipping checks that also name this environment;
+  - dropping the grace period;
+  - sending every sibling word including shared ones.
+
 ## Connecting again updates VeriQ's own files — 10 December 2026
 
 **Why:** setup never replaced files the repository already had. A team that connected before a

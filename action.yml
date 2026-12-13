@@ -145,8 +145,13 @@ runs:
       env:
         CHECKS: ${{ inputs.wait-for-checks }}
         WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        SUITE: ${{ inputs.suite }}
         QA_GITHUB_TOKEN: ${{ inputs.github-token }}
-      run: node --import tsx src/cli.ts wait-checks --checks "$CHECKS" --timeout "$WAIT_TIMEOUT"
+        # The environment's own deploy checks, and where a failed deploy is reported ("Couldn't test")
+        QA_PLATFORM_URL: ${{ inputs.platform-url }}
+        QA_PLATFORM_API_KEY: ${{ inputs.platform-api-key }}
+        QA_PLATFORM_ENV: ${{ inputs.platform-environment }}
+      run: node --import tsx src/cli.ts wait-checks --checks "$CHECKS" --timeout "$WAIT_TIMEOUT" --suite "$SUITE"
 
     - name: Wait for the deployment
       if: inputs.wait-for-deploy == 'true'

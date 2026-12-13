@@ -82,6 +82,7 @@ export function GuidePage() {
         <div className="panel-body">
           <p>The code wasn't tested: the environment couldn't be reached or a test account couldn't log in. The run's page and the GitHub job's log say why:</p>
           <ul className="bullets">
+            <li><Ui>Your deploy failed, so nothing new was tested</Ui>: your host's build of this commit failed (for example a Cloudflare Workers build), so VeriQ didn't test the old version. Open the build log the message links to, fix the build, then push again. Each environment waits only for its own build: a failed build of one dashboard doesn't stop the test of another.</li>
             <li><Ui>Cloudflare's bot check stopped the browser</Ui>: add a token under <Ui>Cloudflare bot protection</Ui> in <Ui>CI setup</Ui>.</li>
             <li><b>the login request … answered 401</b> (or "Invalid credentials"): the test account's email or password doesn't match staging. Fix it in <Ui>Environments</Ui>.</li>
             <li><Ui>got no answer</Ui>: the API refused the dashboard's origin (CORS) or is down. Allow the dashboard's origin on the API.</li>

@@ -160,7 +160,7 @@ export function CiTab() {
             {frontend && (
               <Field
                 label="Deploy checks to wait for"
-                hint="The check your host adds to each commit while it deploys staging, e.g. Cloudflare's “Workers Builds: <worker>”, Vercel or Netlify. * matches anything; separate several with commas."
+                hint="The check your host adds to each commit while it deploys staging, e.g. Cloudflare's “Workers Builds: <worker>”, Vercel or Netlify. * matches anything; separate several with commas. Each environment waits only for its own: a check named after another environment (e.g. …-business) is skipped by the other environments' jobs."
                 error={checksValid ? undefined : "Use letters, digits, spaces and : * ? . , / ( ) @ + # - only"}
               >
                 {(id) => <Input id={id} value={deployChecks} onChange={(e) => setDeployChecks(e.target.value)} disabled={!env} />}
