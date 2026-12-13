@@ -524,6 +524,9 @@ steps and mongo-indexes live mode against the real server.
 - Cloudflare bot protection without a runner of your own: a Cloudflare token set once in CI
   setup lets each staging or nightly run allow its own GitHub runner's IP for the run and
   remove it afterwards. No workflow change is needed and VeriQ's servers do no extra work.
+- Connecting GitHub again updates VeriQ's own two files (the workflow and qa.config.ts) when the
+  repository has older versions, through the pull request. It can be unticked, and no other
+  file is touched.
 - The in-app guide, the tour, the getting-started checklist, the setup pull request and the
   docs describe the current behaviour. `test/docs-drift.test.ts` fails when they name a screen,
   button or field the app no longer has.

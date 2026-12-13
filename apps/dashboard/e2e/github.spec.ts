@@ -107,13 +107,14 @@ test("install the app, pick a repository, open the setup pull request, disconnec
   expect(completeBody).toEqual({ code: "gh-code-1", state: "state-0123456789abcdef" });
 
   await expect(panel.getByLabel("GitHub account", { exact: true })).toContainText("acme (organization)");
-  const repoSelect = panel.getByLabel("Repository");
+  const repoSelect = panel.getByLabel("Repository", { exact: true });
   await expect(repoSelect.locator("option", { hasText: "acme/legacy (archived)" })).toBeDisabled();
   await expect(panel.getByRole("button", { name: "Open setup pull request" })).toBeDisabled();
   await repoSelect.selectOption("acme/orders-api");
   await panel.getByRole("button", { name: "Open setup pull request" }).click();
   await toast(page, "Setup pull request opened");
-  expect(connectBody).toEqual({ installationId: 77, repo: "acme/orders-api", environmentId: envId, stagingBranch: "staging" });
+  // By default VeriQ's files are updated if the repository already has older ones (reviewed in the pull request)
+  expect(connectBody).toEqual({ installationId: 77, repo: "acme/orders-api", environmentId: envId, stagingBranch: "staging", replaceExisting: true });
   await expect(panel.getByRole("status")).toContainText("Secret and variable set on acme/orders-api");
   await expect(panel.getByRole("status")).toContainText("Review and merge the setup pull request into staging");
   await expect(panel.getByRole("link", { name: "Review and merge the setup pull request" })).toHaveAttribute("href", "https://github.com/acme/orders-api/pull/12");
@@ -170,7 +171,7 @@ test("a frontend project connects every picked environment with its deploy check
   await page.route("**/api/v1/orgs/*/projects/*/github", (r) => json(r, { connection: null }));
   await page.route("**/api/v1/orgs/*/projects/*/github/connect", async (r) => {
     connectBody = r.request().postDataJSON();
-    await json(r, { repo: connectBody.repo, baseBranch: "staging", pullRequestUrl: "https://github.com/acme/orders-web/pull/3", added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false }, 201);
+    await json(r, { repo: connectBody.repo, baseBranch: "staging", pullRequestUrl: "https://github.com/acme/orders-web/pull/3", added: ["qa.config.ts"], updated: [".github/workflows/qa.yml"], skipped: [], alreadyConfigured: false }, 201);
   });
 
   await login(page, owner.email);
@@ -180,14 +181,19 @@ test("a frontend project connects every picked environment with its deploy check
   await expect(panel).toContainText("opens a pull request with the two files below into staging");
   await expect(panel).not.toContainText("QA_STAGING_URL");
   await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*-staging");
-  await panel.getByLabel("Repository").selectOption("acme/orders-web");
+  await panel.getByLabel("Repository", { exact: true }).selectOption("acme/orders-web");
   // An invalid check name keeps the button off until it is fixed
   await page.getByLabel("Deploy checks to wait for").fill('a"b');
   await expect(panel.getByRole("button", { name: "Open setup pull request" })).toBeDisabled();
   await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*-staging");
+  // A team that keeps its own versions of the files unticks the update
+  const update = panel.getByLabel(/Update VeriQ's files if the repository already has them/);
+  await expect(update).toBeChecked();
+  await update.uncheck();
   await panel.getByRole("button", { name: "Open setup pull request" }).click();
   await expect(panel.getByRole("status")).toContainText("Secret set on acme/orders-web");
+  await expect(panel.getByRole("status")).toContainText("The pull request also updates your current .github/workflows/qa.yml to VeriQ's latest version.");
   await expect(panel.getByRole("status")).toContainText("Review and merge the setup pull request into staging");
-  expect(connectBody).toEqual({ installationId: 88, repo: "acme/orders-web", environmentId: adminEnv, environmentIds: [adminEnv, bizEnv], stagingBranch: "staging", deployChecks: "Workers Builds: orders-*-staging" });
+  expect(connectBody).toEqual({ installationId: 88, repo: "acme/orders-web", environmentId: adminEnv, environmentIds: [adminEnv, bizEnv], stagingBranch: "staging", deployChecks: "Workers Builds: orders-*-staging", replaceExisting: false });
   expect(errors).toEqual([]);
 });

@@ -170,6 +170,8 @@ const zConnect = z.object({
   deployChecks: z.string().trim().regex(DEPLOY_CHECKS_RE, "may use letters, digits, spaces and : * ? . , / ( ) @ + # - only").optional(),
   /** The staging/nightly jobs' own runner (a fixed IP the site's bot protection allows) */
   runnerLabels: z.string().trim().regex(RUNNER_LABELS_RE, "up to 5 labels, comma-separated: letters, digits, _ . or -").optional(),
+  /** Update VeriQ's workflow and qa.config.ts when the repository already has older versions (in the pull request) */
+  replaceExisting: z.boolean().default(true),
 }).strict();
 
 const PROJECT_GITHUB = `github_repo as "repo", github_installation_id::text as "installationId", github_pr_url as "pullRequestUrl", github_connected_at as "connectedAt"`;
@@ -242,8 +244,10 @@ GitHubProjectRouter.post(
         baseBranch: body.stagingBranch,
         // With a staging environment the workflow tests pushes to that branch, so it must exist
         baseRequired: !!env,
+        replaceExisting: body.replaceExisting,
         body: (base) => [
-          `This pull request adds VeriQ to **${project.name}**. It goes into \`${base.branch}\`${base.branch === base.defaultBranch ? "" : `, not \`${base.defaultBranch}\`; your usual release takes it on from there`}.`,
+          `This pull request ${base.updated.length ? "sets up VeriQ for" : "adds VeriQ to"} **${project.name}**. It goes into \`${base.branch}\`${base.branch === base.defaultBranch ? "" : `, not \`${base.defaultBranch}\`; your usual release takes it on from there`}.`,
+          ...(base.updated.length ? [``, `It replaces your current ${base.updated.map((f) => `\`${f}\``).join(" and ")} with VeriQ's up-to-date version${base.updated.length > 1 ? "s" : ""}. Review the changes in this pull request; if you had edited ${base.updated.length > 1 ? "them" : "it"} (for example login selectors in \`qa.config.ts\`), keep your edits before merging.`] : []),
           ``,
           ...(frontend ? [
             `- \`.github/workflows/qa.yml\`: scans every pull request for committed secrets${env ? `; after each push to \`${body.stagingBranch}\` it waits until your host's deploy checks (\`${body.deployChecks || "*staging*"}\`) have passed, then opens the dashboards of ${envs.map((e) => e.name).join(" and ")} logged in (JavaScript errors, failed API calls, blank or slow pages, accessibility); nightly it adds Lighthouse` : ""}.`,
@@ -271,9 +275,9 @@ GitHubProjectRouter.post(
       await q("update projects set github_repo = $2, github_installation_id = $3, github_pr_url = $4, github_connected_at = now(), github_api_key_id = $5 where id = $1", [
         project.id, body.repo, body.installationId, result.pullRequestUrl, keyId,
       ]);
-      await audit(q, req, "github.connected", "project", project.id, { repo: body.repo, baseBranch: result.baseBranch, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped });
+      await audit(q, req, "github.connected", "project", project.id, { repo: body.repo, baseBranch: result.baseBranch, pullRequestUrl: result.pullRequestUrl, added: result.added, updated: result.updated, skipped: result.skipped });
     });
-    res.status(201).json({ repo: body.repo, baseBranch: result.baseBranch, pullRequestUrl: result.pullRequestUrl, added: result.added, skipped: result.skipped, alreadyConfigured: !result.pullRequestUrl });
+    res.status(201).json({ repo: body.repo, baseBranch: result.baseBranch, pullRequestUrl: result.pullRequestUrl, added: result.added, updated: result.updated, skipped: result.skipped, alreadyConfigured: !result.pullRequestUrl });
   }),
 );
 

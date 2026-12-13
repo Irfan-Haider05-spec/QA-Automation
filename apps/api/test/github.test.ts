@@ -16,10 +16,12 @@ const APP_ID = "424242", CLIENT_ID = "Iv1.fake", CLIENT_SECRET = "fake-client-se
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
-interface FakeRepo { full: string; installation: number; archived?: boolean; keys: { publicKey: Uint8Array; privateKey: Uint8Array }; secrets: Map<string, string>; variables: Map<string, string>; main: Map<string, string>; branches: Map<string, Map<string, string>>; from: Map<string, string>; pulls: Array<{ head: string; base: string; title: string; body: string }> }
+interface FakeRepo { full: string; installation: number; archived?: boolean; keys: { publicKey: Uint8Array; privateKey: Uint8Array }; secrets: Map<string, string>; variables: Map<string, string>; main: Map<string, string>; branches: Map<string, Map<string, string>>; from: Map<string, string>; pulls: Array<{ head: string; base: string; title: string; body: string }>; replaced: Array<{ path: string; sha: string; branch: string; message: string }> }
 
 /** Each fake branch's head commit */
 const shaOf = (branch: string) => crypto.createHash("sha1").update(branch).digest("hex");
+/** A file's blob sha, as GitHub computes it */
+const blobSha = (text: string) => crypto.createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
 
 /** A minimal GitHub: only what VeriQ calls, with GitHub's status codes */
 function fakeGitHub() {
@@ -27,7 +29,7 @@ function fakeGitHub() {
   const users = new Map<string, number[]>(); // OAuth code → installations that GitHub account can access
   const seen: string[] = [];
   const repo = (full: string, installation: number, opts: { archived?: boolean } = {}) => {
-    const r: FakeRepo = { full, installation, archived: opts.archived, keys: sodium.crypto_box_keypair(), secrets: new Map(), variables: new Map(), main: new Map(), branches: new Map(), from: new Map(), pulls: [] };
+    const r: FakeRepo = { full, installation, archived: opts.archived, keys: sodium.crypto_box_keypair(), secrets: new Map(), variables: new Map(), main: new Map(), branches: new Map(), from: new Map(), pulls: [], replaced: [] };
     repos.set(full, r);
     return r;
   };
@@ -81,7 +83,12 @@ function fakeGitHub() {
     if (req.method === "PATCH" && variable) { r.variables.set(variable[1], body.value); return send(204); }
     const content = /^\/contents\/(.+)$/.exec(rest);
     const ref = url.searchParams.get("ref") ?? "main";
-    if (req.method === "GET" && content) return (ref === "main" ? r.main : r.branches.get(ref))?.has(content[1]) ? send(200, { path: content[1] }) : send(404, { message: "Not Found" });
+    if (req.method === "GET" && content) {
+      // Like GitHub: the file's blob sha and its content, base64 with line breaks
+      const text = (ref === "main" ? r.main : r.branches.get(ref))?.get(content[1]);
+      if (text === undefined) return send(404, { message: "Not Found" });
+      return send(200, { path: content[1], sha: blobSha(text), encoding: "base64", content: Buffer.from(text, "utf8").toString("base64").replace(/(.{60})/g, "$1\n") });
+    }
     const head = /^\/git\/ref\/heads\/(.+)$/.exec(rest);
     if (req.method === "GET" && head) return head[1] === "main" || r.branches.has(head[1]) ? send(200, { object: { sha: shaOf(head[1]) } }) : send(404, { message: "Not Found" });
     if (req.method === "POST" && rest === "/git/refs") {
@@ -92,7 +99,8 @@ function fakeGitHub() {
     if (req.method === "PUT" && content) {
       const b = r.branches.get(body.branch);
       if (!b) return send(404, { message: "Branch not found" });
-      b.set(content[1], Buffer.from(body.content, "base64").toString("utf8")); return send(201, {});
+      if (body.sha) r.replaced.push({ path: content[1], sha: body.sha, branch: body.branch, message: body.message });
+      b.set(content[1], Buffer.from(body.content, "base64").toString("utf8")); return send(body.sha ? 200 : 201, {});
     }
     if (req.method === "POST" && rest === "/pulls") {
       r.pulls.push({ head: body.head, base: body.base, title: body.title, body: body.body });
@@ -203,7 +211,7 @@ test("connect sets the secret and variable, opens one setup pull request, and th
 
   const res = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
   assert.equal(res.status, 201, JSON.stringify(res.body));
-  assert.deepEqual(res.body, { repo: "acct-2002/shop-api", baseBranch: "release/staging", pullRequestUrl: "https://github.example.test/acct-2002/shop-api/pull/1", added: [".github/workflows/qa.yml", "qa.config.ts"], skipped: [], alreadyConfigured: false });
+  assert.deepEqual(res.body, { repo: "acct-2002/shop-api", baseBranch: "release/staging", pullRequestUrl: "https://github.example.test/acct-2002/shop-api/pull/1", added: [".github/workflows/qa.yml", "qa.config.ts"], updated: [], skipped: [], alreadyConfigured: false });
 
   // Secret: a real project key that reads this environment's accounts
   const key = repo.secrets.get("QA_PLATFORM_API_KEY")!;
@@ -243,12 +251,30 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   assert.equal((await runnerCreds(key, envId)).status, 401);
   assert.equal((await runnerCreds(newKey, envId)).status, 200);
 
-  // Files the team already has on staging are never overwritten: nothing to add → no pull request
+  // The repository already has VeriQ's files from an earlier setup. By default the pull request
+  // replaces the ones that differ (the team reviews the change); one that is the same is left
+  const fresh = repo.branches.get(repo.pulls[1].head)!;
+  staging.set(".github/workflows/qa.yml", "# an older VeriQ workflow\n" + "x".repeat(200)); staging.set("qa.config.ts", fresh.get("qa.config.ts")!);
+  const upd = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
+  assert.equal(upd.status, 201, JSON.stringify(upd.body));
+  assert.deepEqual({ added: upd.body.added, updated: upd.body.updated, skipped: upd.body.skipped, already: upd.body.alreadyConfigured }, { added: [], updated: [".github/workflows/qa.yml"], skipped: ["qa.config.ts"], already: false });
+  assert.equal(repo.pulls.length, 3);
+  const replaced = repo.replaced.at(-1)!;
+  assert.deepEqual([replaced.path, replaced.sha, replaced.branch], [".github/workflows/qa.yml", blobSha(staging.get(".github/workflows/qa.yml")!), repo.pulls[2].head], "replaced with the sha of the version it replaces");
+  assert.equal(repo.branches.get(repo.pulls[2].head)!.get(".github/workflows/qa.yml"), fresh.get(".github/workflows/qa.yml"));
+  assert.match(repo.pulls[2].body, /It replaces your current `\.github\/workflows\/qa\.yml` with VeriQ's up-to-date version\. Review the changes/);
+  // Everything already up to date: nothing to change, no pull request
+  staging.set(".github/workflows/qa.yml", fresh.get(".github/workflows/qa.yml")!);
+  const same = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
+  assert.deepEqual({ pr: same.body.pullRequestUrl, already: same.body.alreadyConfigured, updated: same.body.updated, skipped: same.body.skipped }, { pr: null, already: true, updated: [], skipped: [".github/workflows/qa.yml", "qa.config.ts"] });
+  assert.equal(repo.pulls.length, 3);
+
+  // A team that maintains its own files can keep them: replaceExisting false never touches them
   staging.set(".github/workflows/qa.yml", "team's own"); staging.set("qa.config.ts", "team's own");
-  const done = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body });
+  const done = await api.call("POST", `/orgs/${u.orgId}/projects/${u.projectId}/github/connect`, { token: u.token, body: { ...body, replaceExisting: false } });
   assert.equal(done.status, 201);
   assert.deepEqual({ pr: done.body.pullRequestUrl, already: done.body.alreadyConfigured, skipped: done.body.skipped, base: done.body.baseBranch }, { pr: null, already: true, skipped: [".github/workflows/qa.yml", "qa.config.ts"], base: "release/staging" });
-  assert.equal(repo.pulls.length, 2);
+  assert.equal(repo.pulls.length, 3);
 
   // Disconnect: the repository's key stops working
   const last = repo.secrets.get("QA_PLATFORM_API_KEY")!;

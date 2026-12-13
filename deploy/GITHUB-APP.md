@@ -8,7 +8,10 @@ the variable `QA_STAGING_URL`, and opens a pull request with `.github/workflows/
 deploys to staging** (`staging` by default), so production only gets the files through the
 team's usual release; a repository without that branch gets it on its default branch (with a
 staging environment chosen, a missing branch is an error instead). Nothing changes until
-someone merges that pull request, and files the branch already has are never overwritten.
+someone merges that pull request. If the branch already has VeriQ's two files in an older
+version, the pull request updates them (the change shows in the pull request). Untick **Update
+VeriQ's files if the repository already has them** to keep your own versions. No other file is
+ever touched.
 GitHub runs the nightly schedule only from the default branch, so that part starts once the
 workflow reaches it.
 

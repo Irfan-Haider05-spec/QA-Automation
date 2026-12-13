@@ -34,9 +34,15 @@ export interface SetupRequest {
   baseBranch?: string;
   /** Fail instead of falling back to the default branch when `baseBranch` is missing */
   baseRequired?: boolean;
+  /**
+   * Update VeriQ's files the base branch already has when they differ from the new ones
+   * (through the pull request, so the team reviews the change). Off: they are left as they are.
+   */
+  replaceExisting?: boolean;
 }
-export interface SetupBase { branch: string; defaultBranch: string }
-export interface SetupResult { pullRequestUrl: string | null; branch: string | null; baseBranch: string; added: string[]; skipped: string[] }
+export interface SetupBase { branch: string; defaultBranch: string; updated: string[] }
+/** added: new files; updated: existing VeriQ files replaced; skipped: files left as they are (the same, or kept) */
+export interface SetupResult { pullRequestUrl: string | null; branch: string | null; baseBranch: string; added: string[]; updated: string[]; skipped: string[] }
 
 export interface GitHubApp {
   slug: string;
@@ -210,13 +216,17 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
         if (r.status === 409) await call("PATCH", `${base}/actions/variables/${encodeURIComponent(name)}`, t, { name, value }, [204]);
       }
 
-      // 2. Only files the base branch doesn't have yet: never overwrite the team's own
-      const missing: SetupFile[] = [], skipped: string[] = [];
+      // 2. Files the base branch doesn't have yet, and (when asked) VeriQ's files that differ from
+      //    the new ones. A file that is already the same is left alone.
+      const missing: SetupFile[] = [], changed: Array<SetupFile & { sha: string }> = [], skipped: string[] = [];
       for (const f of req.files) {
-        const r = await call("GET", `${base}/contents/${segments(f.path)}?ref=${encodeURIComponent(baseBranch)}`, t, undefined, [404]);
-        if (r.status === 404) missing.push(f); else skipped.push(f.path);
+        const r = await call<{ sha?: string; content?: string; encoding?: string }>("GET", `${base}/contents/${segments(f.path)}?ref=${encodeURIComponent(baseBranch)}`, t, undefined, [404]);
+        if (r.status === 404) { missing.push(f); continue; }
+        const current = r.data?.encoding === "base64" && typeof r.data.content === "string" ? Buffer.from(r.data.content.replace(/\s/g, ""), "base64").toString("utf8") : null;
+        if (req.replaceExisting && typeof r.data?.sha === "string" && current !== f.content) changed.push({ ...f, sha: r.data.sha });
+        else skipped.push(f.path);
       }
-      if (!missing.length) return { pullRequestUrl: null, branch: null, baseBranch, added: [], skipped };
+      if (!missing.length && !changed.length) return { pullRequestUrl: null, branch: null, baseBranch, added: [], updated: [], skipped };
 
       // 3. A new branch from the base branch, the files, and the pull request into it
       const sha = baseSha ?? await headOf(baseBranch);
@@ -231,9 +241,14 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
       for (const f of missing) {
         await call("PUT", `${base}/contents/${segments(f.path)}`, t, { message: req.commitMessage, content: Buffer.from(f.content, "utf8").toString("base64"), branch });
       }
-      const body = req.body({ branch: baseBranch, defaultBranch: repo.defaultBranch });
+      // Replacing a file needs the sha of the version being replaced (the branch starts from the base)
+      for (const f of changed) {
+        await call("PUT", `${base}/contents/${segments(f.path)}`, t, { message: `Update ${f.path} for VeriQ`, content: Buffer.from(f.content, "utf8").toString("base64"), branch, sha: f.sha });
+      }
+      const updated = changed.map((f) => f.path);
+      const body = req.body({ branch: baseBranch, defaultBranch: repo.defaultBranch, updated });
       const { data: pr } = await call("POST", `${base}/pulls`, t, { title: req.title, head: branch, base: baseBranch, body });
-      return { pullRequestUrl: typeof pr?.html_url === "string" ? pr.html_url : null, branch, baseBranch, added: missing.map((f) => f.path), skipped };
+      return { pullRequestUrl: typeof pr?.html_url === "string" ? pr.html_url : null, branch, baseBranch, added: missing.map((f) => f.path), updated, skipped };
     },
   };
 }

@@ -27,6 +27,8 @@ export function ConnectGitHub({ project, env, environments, branch, deployChecks
   const [disconnecting, setDisconnecting] = useState(false);
   const [removing, setRemoving] = useState<GitHubInstallation | null>(null);
   const [result, setResult] = useState<GitHubConnectResult | null>(null);
+  // Update VeriQ's files when the repository already has older ones (in the pull request, reviewed before merging)
+  const [replaceExisting, setReplaceExisting] = useState(true);
   // The picked account, if it is still linked; otherwise the first one
   const chosen = installations.some((i) => i.installationId === installationId) ? installationId : installations[0]?.installationId ?? null;
   const repos = useGitHubRepos(orgId, manage ? chosen : null);
@@ -43,6 +45,7 @@ export function ConnectGitHub({ project, env, environments, branch, deployChecks
       ...(frontend && environments?.length ? { environmentIds: environments.map((e) => e.id) } : {}),
       ...(frontend && deployChecks ? { deployChecks } : {}),
       ...(runnerLabels ? { runnerLabels } : {}),
+      replaceExisting,
     }),
     [keys.githubConnection(orgId, project.id), keys.apiKeys(orgId, project.id), keys.project(orgId, project.id)],
   );
@@ -62,9 +65,9 @@ export function ConnectGitHub({ project, env, environments, branch, deployChecks
         {result ? (
           <div className="alert ok" role="status">
             {result.pullRequestUrl ? (
-              <>Secret{variable ? " and variable" : ""} set on <b>{result.repo}</b>. <a href={result.pullRequestUrl} target="_blank" rel="noreferrer">Review and merge the setup pull request</a> into <b className="mono">{result.baseBranch}</b> to turn the checks on.</>
+              <>Secret{variable ? " and variable" : ""} set on <b>{result.repo}</b>.{result.updated?.length ? <> The pull request also updates your current {result.updated.join(" and ")} to VeriQ's latest version.</> : null} <a href={result.pullRequestUrl} target="_blank" rel="noreferrer">Review and merge the setup pull request</a> into <b className="mono">{result.baseBranch}</b> to turn the checks on.</>
             ) : (
-              <><b>{result.repo}</b> already has {result.skipped.join(" and ")}, so no pull request was needed. The secret{variable ? " and variable were" : " was"} updated.</>
+              <><b>{result.repo}</b> already has {result.skipped.join(" and ")}{replaceExisting ? ", already up to date" : ", kept as they are"}, so no pull request was needed. The secret{variable ? " and variable were" : " was"} updated.</>
             )}
           </div>
         ) : null}
@@ -115,6 +118,10 @@ export function ConnectGitHub({ project, env, environments, branch, deployChecks
                     )}
                   </Field>
                 </div>
+                <label className="check">
+                  <input type="checkbox" checked={replaceExisting} onChange={(e) => setReplaceExisting(e.target.checked)} />
+                  <span>Update VeriQ's files if the repository already has them <span className="muted small">(the workflow and qa.config.ts; you see the changes in the pull request before merging)</span></span>
+                </label>
                 <ErrorAlert error={repos.error} />
                 <ErrorAlert error={connect.error} />
                 <div className="btn-row">

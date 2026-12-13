@@ -69,7 +69,9 @@ each project gets its own `qa.config.ts`. Three ways to get there, easiest first
    tab, choose **Install VeriQ on GitHub** and pick the repository. VeriQ creates the API
    key, stores it as the repository secret `QA_PLATFORM_API_KEY`, sets `QA_STAGING_URL`, and
    opens a pull request with `.github/workflows/qa.yml` and `qa.config.ts`. Review and merge.
-   It never overwrites files the repository already has. The server operator registers the
+   If the repository already has an older `qa.yml` or `qa.config.ts`, the pull request updates
+   them (shown as a change you review); untick *Update VeriQ's files* to keep yours. No other
+   file is touched. The server operator registers the
    GitHub App once: [`deploy/GITHUB-APP.md`](deploy/GITHUB-APP.md).
 2. **`qa setup`** (one command). Asks for the staging URL, writes the config, `.env.qa` and the
    workflow, and runs the source checks: `node ../qa-agent/bin/veriq.mjs setup`

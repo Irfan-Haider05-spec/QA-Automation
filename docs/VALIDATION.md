@@ -1,5 +1,40 @@
 # VeriQ validation and fixes
 
+## Connecting again updates VeriQ's own files — 10 December 2026
+
+**Why:** setup never replaced files the repository already had. A team that connected before a
+change (Rewaldo) kept an old workflow and `qa.config.ts`, and every improvement then needed hand
+edits.
+
+**Change:**
+- `setUp` takes `replaceExisting`. For each of VeriQ's files (the workflow and qa.config.ts)
+  that the base branch already has, it reads the file's content and sha:
+  - Different from the new version: the file is replaced on the setup branch, with that sha.
+  - The same: the file is left alone.
+  - Nothing new and nothing changed: no pull request.
+- The result has `updated` next to `added` and `skipped`, and the audit records it.
+- The pull request text says which files it replaces, and asks to keep any own edits (for
+  example login selectors) before merging.
+- The API's `replaceExisting` defaults to true. The dashboard's checkbox "Update VeriQ's files
+  if the repository already has them" is ticked by default; unticked, the files are never
+  touched. No file other than VeriQ's two is ever touched, and nothing changes until the pull
+  request is merged.
+- README and GITHUB-APP say so instead of "never overwritten".
+
+**Runs:**
+- API `github.test.ts`: 7/7, with the fake GitHub now returning base64 content and blob shas
+  like GitHub. New cases:
+  - an older workflow is replaced, using the sha of the replaced version, and the identical
+    qa.config.ts is left;
+  - the pull request text names the replaced file;
+  - everything up to date gives no pull request;
+  - `replaceExisting: false` keeps the team's files.
+- Mutations caught: replacing without comparing content; replacing without the sha.
+- Dashboard e2e `github.spec.ts`: 4/4. The checkbox is ticked by default (`replaceExisting:
+  true` sent) and can be unticked (false sent), and the result says which file the pull
+  request updates. The repository picker is now matched exactly, since the checkbox's label
+  also contains "repository".
+
 ## Cloudflare bot protection with a token, and docs that match the app — 10 December 2026
 
 **Why:** a self-hosted runner per customer is too much setup, and running the browser tests on
