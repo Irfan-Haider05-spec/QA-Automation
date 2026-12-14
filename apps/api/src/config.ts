@@ -87,6 +87,8 @@ const schema = z.object({
   MAIL_FROM: z.string().default("QA Platform <qa@localhost>"),
   /** Let webhooks/Slack point at private or plain-http addresses (dev and tests only; refused in production) */
   ALLOW_PRIVATE_WEBHOOKS: envBool(false),
+  /** Let runs from VeriQ's server test 127.0.0.1/localhost environments (dev and tests only; refused in production) */
+  ALLOW_LOCAL_TARGETS: envBool(false),
   NOTIFY_INTERVAL_MS: z.coerce.number().int().min(500).default(10000),
   /** Request logs: json (one JSON object per line), text, or off. Default: json in production, off in tests, text otherwise */
   LOG_FORMAT: z.enum(["json", "text", "off"]).optional(),
@@ -131,6 +133,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   if (c.NODE_ENV === "production" && c.ALLOW_HTTP_VERIFICATION) {
     throw new Error("Invalid configuration:\n  ALLOW_HTTP_VERIFICATION: must be false in production");
+  }
+  if (c.NODE_ENV === "production" && c.ALLOW_LOCAL_TARGETS) {
+    throw new Error("Invalid configuration:\n  ALLOW_LOCAL_TARGETS: must be false in production");
   }
   if (c.NODE_ENV === "production" && c.ALLOW_PRIVATE_WEBHOOKS) {
     throw new Error("Invalid configuration:\n  ALLOW_PRIVATE_WEBHOOKS: must be false in production");

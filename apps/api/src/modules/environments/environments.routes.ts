@@ -14,6 +14,7 @@ import { auth } from "../../middleware/auth.js";
 import { ApiError, forbidden, handle, notFound, validate, zName } from "../../lib/http.js";
 import { audit, deps, loadEnvironment, loadProject, scoped } from "../../lib/context.js";
 import { randomToken } from "../../lib/crypto.js";
+import { isLoopbackUrl } from "@qa/shared";
 
 export const EnvironmentsRouter = Router({ mergeParams: true });
 
@@ -24,6 +25,17 @@ const zEnvBody = z.object({
   apiBaseUrl: zUrl.nullable().optional(),
   webApps: z.array(zWebApp).max(10).optional(),
   disposable: z.boolean().optional(),
+});
+
+/**
+ * runsInGitHub: the environment's URLs are on 127.0.0.1/localhost, so the app runs inside GitHub's
+ * runner for each CI run: no domain to verify, nothing VeriQ's server can reach. With
+ * ALLOW_LOCAL_TARGETS (dev and tests, where VeriQ and the site share one machine) it is an
+ * ordinary server.
+ */
+const shape = (req: Request, e: any) => ({
+  ...e,
+  runsInGitHub: !deps(req).config.ALLOW_LOCAL_TARGETS && [e.apiBaseUrl, ...(e.webApps ?? []).map((w: any) => w.baseUrl)].some((u: string | null) => isLoopbackUrl(u)),
 });
 
 const ENV_COLUMNS = `id, project_id as "projectId", name, api_base_url as "apiBaseUrl", web_apps as "webApps", disposable, domain, verified_at as "verifiedAt", created_at as "createdAt"`;
@@ -74,7 +86,7 @@ EnvironmentsRouter.get(
       await loadProject(q, req, req.params.projectId);
       return q(`select ${ENV_COLUMNS} from environments where project_id = $1 order by created_at`, [req.params.projectId]);
     });
-    res.json({ environments });
+    res.json({ environments: environments.map((e) => shape(req, e)) });
   }),
 );
 
@@ -97,7 +109,7 @@ EnvironmentsRouter.post(
       await audit(q, req, "environment.created", "environment", e.id, { name: b.name, domain, disposable: b.disposable ?? false });
       return e;
     });
-    res.status(201).json({ environment });
+    res.status(201).json({ environment: shape(req, environment) });
   }),
 );
 
@@ -126,7 +138,7 @@ EnvironmentsRouter.patch(
       await audit(q, req, "environment.updated", "environment", cur.id, { ...b, domainChanged });
       return e;
     });
-    res.json({ environment });
+    res.json({ environment: shape(req, environment) });
   }),
 );
 

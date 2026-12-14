@@ -72,6 +72,10 @@ export function VerifyPanel({ env }: { env: Environment }) {
   const check = useAction(() => api("POST", `/orgs/${orgId}/projects/${projectId}/environments/${env.id}/verify`), [keys.envs(orgId, projectId), keys.project(orgId, projectId)]);
 
   if (!env.domain) return <p className="muted small">Add a URL to verify the domain.</p>;
+  // The app runs inside GitHub's runner for each run: nothing on the internet to prove
+  if (env.runsInGitHub) {
+    return <p className="small"><span className="status passed">Runs in GitHub</span> <span className="muted">· {env.domain} is inside GitHub's runner: each run starts your app there and tests it. No domain verification needed.</span></p>;
+  }
   if (env.verifiedAt) return <p className="small"><span className="status passed">Domain verified</span> <span className="muted">· {env.domain} · <When at={env.verifiedAt} /></span></p>;
 
   const ins = v.data?.instructions;
@@ -84,7 +88,7 @@ export function VerifyPanel({ env }: { env: Environment }) {
     <div style={{ display: "grid", gap: 10 }}>
       <div className="btn-row">
         <span className="status env_error">Domain not verified</span>
-        <span className="muted small">VeriQ only runs live tests against servers you control. Prove {env.domain} is yours once; it takes about two minutes.</span>
+        <span className="muted small">Tests from GitHub work without this. Runs started from VeriQ (Run now, schedules) only test servers you control: prove {env.domain} is yours once; it takes about two minutes. Free hosting addresses (vercel.app, netlify.app, onrender.com…) work with the route method.</span>
         {can("environments.manage") && !open && <Button size="sm" onClick={() => setOpen(true)}>Verify domain</Button>}
       </div>
       {!can("environments.manage") && <p className="muted small">An owner, admin or developer of this project can verify it.</p>}

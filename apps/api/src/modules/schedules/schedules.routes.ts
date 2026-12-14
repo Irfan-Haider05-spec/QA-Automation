@@ -51,7 +51,7 @@ SchedulesRouter.post(
     const next = checkSchedule(b.cron, b.timezone, deps(req).config.SCHEDULE_MIN_INTERVAL_MINUTES);
     const schedule = await scoped(req, async (q) => {
       const env = await loadEnvironment(q, req, req.params.projectId, b.environmentId);
-      const r = await readiness(q, req.params.projectId, env);
+      const r = await readiness(q, req.params.projectId, env, { allowLocal: deps(req).config.ALLOW_LOCAL_TARGETS });
       if (!r.canRun) throw unprocessable(r.reasons.join(" "));
       const [{ n }] = await q<{ n: number }>("select count(*)::int as n from schedules where project_id = $1", [req.params.projectId]);
       if (n >= MAX_PER_PROJECT) throw conflict(`A project can have at most ${MAX_PER_PROJECT} schedules`);

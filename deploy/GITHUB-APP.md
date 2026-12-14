@@ -26,6 +26,13 @@ environment on the platform, so a dashboard that moves is changed there and the 
 it, with no edit to `qa.config.ts`. An environment without dashboards is refused before
 anything is written.
 
+An app that isn't hosted yet (CI setup → *Not hosted yet: start it in GitHub for each test*)
+gets a workflow that starts it inside GitHub for every pull request, push and night, with
+fresh databases and the repository secrets you named, and tests it there. No
+`QA_STAGING_URL`, domain or verification is involved. The environment you pick must have its
+URLs on `http://127.0.0.1:<port>` (the API's on the app's port), or nothing is written. The
+pull request lists the secrets to add before merging.
+
 If Cloudflare's Bot Fight Mode blocks GitHub's runners, add a token under **Cloudflare bot
 protection** on the same tab. This works before or after the pull request, with no change to the
 workflow: each run lets its own runner through for the run and removes it afterwards. For

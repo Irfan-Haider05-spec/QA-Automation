@@ -39,10 +39,10 @@ function EnvModal({ env, onClose }: { env?: Environment; onClose: () => void }) 
     >
       <form id="env-form" className="form" onSubmit={async (e) => { e.preventDefault(); if (await save.mutateAsync(undefined).then(() => true).catch(() => false)) { toast(env ? "Environment saved" : `Environment "${f.name.trim()}" created`); onClose(); } }}>
         <Field label="Name">{(id) => <Input id={id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={120} placeholder="staging" />}</Field>
-        <Field label="API base URL" hint="e.g. https://staging-api.example.com">{(id) => <Input id={id} type="url" value={f.apiBaseUrl} onChange={(e) => setF({ ...f, apiBaseUrl: e.target.value })} />}</Field>
+        <Field label="API base URL" hint="e.g. https://staging-api.example.com. Not hosted yet? Use http://127.0.0.1:3000 (your app's port): it then runs inside GitHub for each test.">{(id) => <Input id={id} type="url" value={f.apiBaseUrl} onChange={(e) => setF({ ...f, apiBaseUrl: e.target.value })} />}</Field>
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
           <legend style={{ fontWeight: 500, color: "var(--ink-2)", fontSize: 13.5, marginBottom: 6 }}>Dashboards</legend>
-          <span className="hint" style={{ marginTop: -6 }}>Every CI run opens these URLs and login pages, so a change here takes effect on the next run without editing the repository.</span>
+          <span className="hint" style={{ marginTop: -6 }}>Every CI run opens these URLs and login pages, so a change here takes effect on the next run without editing the repository. Not hosted yet? Use http://127.0.0.1:4173 (your app's port): it then runs inside GitHub for each test.</span>
           {apps.map((a, i) => (
             <div key={i} className="dash-app">
               <div className="where">

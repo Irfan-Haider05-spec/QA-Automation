@@ -48,7 +48,7 @@ function run(cmd: string[], env: Record<string, string>) {
 }
 
 before(async () => {
-  api = await startApi({ RUNNER_TOKEN: TOKEN });
+  api = await startApi({ RUNNER_TOKEN: TOKEN, ALLOW_LOCAL_TARGETS: "true" });
   fixture = spawn(process.execPath, ["--import", "tsx", path.join(root, "test/fixture-api/src/server.ts")], { env: { ...process.env, PORT: String(FIXTURE_PORT), CLIENT_URL: "http://localhost:5173" }, stdio: "ignore" });
   for (let i = 0; i < 60; i++) {
     try { if ((await fetch(`http://127.0.0.1:${FIXTURE_PORT}/health`)).ok) break; } catch { /* starting */ }

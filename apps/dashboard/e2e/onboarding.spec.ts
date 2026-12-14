@@ -22,7 +22,7 @@ test("checklist: progress follows setup, links to the next step, can be hidden",
   await expect(list).toContainText("2 of 8 done");
   await expect(list.getByText("Create a project (done)")).toHaveCount(1); // read out with its state
   await expect(list.locator("li.done")).toHaveCount(2);
-  const next = list.getByRole("link", { name: "Verify the staging domain" });
+  const next = list.getByRole("link", { name: "Verify the domain (runs from VeriQ only)" });
   await expect(next).toHaveAttribute("href", `/o/${orgId}/projects/${p.id}/environments`);
   await next.click();
   await expect(page).toHaveURL(new RegExp(`/projects/${p.id}/environments$`));

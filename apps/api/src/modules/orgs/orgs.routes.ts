@@ -35,6 +35,9 @@ router.post(
   }),
 );
 
+/** URLs on this machine (127.0.0.1, localhost): the app runs inside GitHub's runner */
+const LOOPBACK_SQL = String.raw`^https?://(localhost|[^/]*\.localhost|127\.[0-9]+\.[0-9]+\.[0-9]+|\[::1\])([:/]|$)`;
+
 /** First-run checklist: which setup steps this organization has done */
 router.get(
   "/:orgId/onboarding",
@@ -46,19 +49,24 @@ router.get(
         (select count(*)::int from projects) as projects,
         (select count(*)::int from environments) as environments,
         (select count(*)::int from environments where verified_at is not null) as verified,
+        -- An app that runs in GitHub (127.0.0.1) has no domain to verify, nor does a project tested from GitHub
+        (select count(*)::int from environments e where e.api_base_url ~* $1
+           or exists (select 1 from jsonb_array_elements(e.web_apps) w where w->>'baseUrl' ~* $1)) as "inGitHub",
+        (select count(*)::int from runs where source = 'ci') as "ciRuns",
+        $2::boolean as "localIsServer",
         (select count(*)::int from credentials) as accounts,
         (select count(*)::int from api_keys where revoked_at is null) as keys,
         (select count(*)::int from schedules) as schedules,
         (select count(*)::int from runs) as runs,
         (select count(*)::int from notification_channels) as channels,
         (select count(*)::int from memberships) as members,
-        (select count(*)::int from invites where accepted_at is null and expires_at > now()) as invites`);
+        (select count(*)::int from invites where accepted_at is null and expires_at > now()) as invites`, [LOOPBACK_SQL, deps(req).config.ALLOW_LOCAL_TARGETS]);
       return r;
     });
     const steps = {
       project: out.projects > 0,
       environment: out.environments > 0,
-      verified: out.verified > 0,
+      verified: out.verified > 0 || (!out.localIsServer && out.inGitHub > 0) || out.ciRuns > 0,
       accounts: out.accounts > 0,
       connected: out.keys > 0 || out.schedules > 0,
       firstRun: out.runs > 0,

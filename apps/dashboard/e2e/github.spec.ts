@@ -197,3 +197,98 @@ test("a frontend project connects every picked environment with its deploy check
   expect(connectBody).toEqual({ installationId: 88, repo: "acme/orders-web", environmentId: adminEnv, environmentIds: [adminEnv, bizEnv], stagingBranch: "staging", deployChecks: "Workers Builds: orders-*-staging", replaceExisting: false });
   expect(errors).toEqual([]);
 });
+
+test("an app that isn't hosted yet: the CI tab starts it in GitHub, with its database and secrets, and connects it", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const auth = { authorization: `Bearer ${owner.token}` };
+  const project = (await (await request.post(`${API}/orgs/${owner.orgId}/projects`, { headers: auth, data: { name: "Solo API", stack: "node-express" } })).json()).project;
+  const mk = async (name: string, apiBaseUrl: string) =>
+    (await (await request.post(`${API}/orgs/${owner.orgId}/projects/${project.id}/environments`, { headers: auth, data: { name, apiBaseUrl } })).json()).environment.id as string;
+  const hosted = await mk("Staging", "https://staging-solo.acme.test");
+  const local = await mk("GitHub", "http://127.0.0.1:3000");
+  let connectBody: any;
+  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", githubUrl: "https://github.com", installations: [{ installationId: 88, account: "acme", accountType: "Organization", createdAt: new Date().toISOString() }] }));
+  await page.route("**/api/v1/orgs/*/github/installations/88/repos", (r) => json(r, { repos: [{ fullName: "acme/solo", private: true, defaultBranch: "main", archived: false }] }));
+  await page.route("**/api/v1/orgs/*/projects/*/github", (r) => json(r, { connection: null }));
+  await page.route("**/api/v1/orgs/*/projects/*/github/connect", async (r) => {
+    connectBody = r.request().postDataJSON();
+    await json(r, { repo: connectBody.repo, baseBranch: "main", pullRequestUrl: "https://github.com/acme/solo/pull/1", added: [".github/workflows/qa.yml", "qa.config.ts"], updated: [], skipped: [], alreadyConfigured: false }, 201);
+  });
+
+  // This e2e API lets 127.0.0.1 stand in for real servers (ALLOW_LOCAL_TARGETS); a customer's server
+  // marks such an environment as running in GitHub (apps/api/test/github.test.ts checks that side)
+  await page.route(`**/api/v1/orgs/*/projects/${project.id}/environments`, async (r) => {
+    if (r.request().method() !== "GET") return r.fallback();
+    const res = await r.fetch();
+    const body = await res.json();
+    body.environments = body.environments.map((e: any) => ({ ...e, runsInGitHub: e.id === local }));
+    await json(r, body);
+  });
+  await login(page, owner.email);
+  // An environment on 127.0.0.1 runs in GitHub: nothing to verify
+  await page.goto(`/o/${owner.orgId}/projects/${project.id}/environments`);
+  const localPanel = page.getByRole("region", { name: "Environment GitHub" });
+  await expect(localPanel).toContainText("Runs in GitHub");
+  await expect(localPanel.getByRole("button", { name: "Verify domain" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Environment Staging" })).toContainText("Tests from GitHub work without this.");
+
+  await page.goto(`/o/${owner.orgId}/projects/${project.id}/ci`);
+  // The 127.0.0.1 environment picks "Not hosted yet", the environment and its port
+  await expect(page.getByLabel(/Not hosted yet: start it in GitHub for each test/)).toBeChecked();
+  await expect(page.getByLabel("Environment", { exact: true })).toHaveValue(local);
+  await expect(page.getByLabel("Port")).toHaveValue("3000");
+  await expect(page.getByLabel("Branch to test on every push")).toHaveValue("main");
+  const wf = page.getByTestId("file-.github/workflows/qa.yml");
+  await expect(wf).toContainText('app-start: "npm start"');
+  await expect(wf).toContainText("base-url: http://127.0.0.1:3000");
+  await expect(wf).toContainText(`QA_PLATFORM_ENV: ${local}`);
+  await expect(wf).not.toContainText("wait-for-deploy");
+  await expect(page.getByRole("region", { name: "Cloudflare bot protection" })).toHaveCount(0);
+  await expect(page.getByLabel("Runner for staging and nightly")).toHaveCount(0);
+  await expect(page.locator(".steps")).not.toContainText("QA_STAGING_URL");
+
+  await page.getByLabel(/PostgreSQL/).check();
+  await page.getByLabel("Seed command").fill("npm run seed");
+  await page.getByLabel("Secrets your app needs").fill("JWT_SECRET, STRIPE_TEST_KEY");
+  await expect(wf).toContainText("image: postgres:16");
+  await expect(wf).toContainText('DATABASE_URL: "postgres://app:app@127.0.0.1:5432/app"');
+  await expect(wf).toContainText("JWT_SECRET: ${{ secrets.JWT_SECRET }}");
+  await expect(wf).toContainText('app-seed: "npm run seed"');
+  await expect(page.locator(".steps")).toContainText("Add your app's secrets to the repository: JWT_SECRET, STRIPE_TEST_KEY.");
+
+  const panel = page.getByTestId("connect-github");
+  await panel.getByLabel("Repository", { exact: true }).selectOption("acme/solo");
+  const open = panel.getByRole("button", { name: "Open setup pull request" });
+  // Anything that can't go into the workflow keeps the button off, with the reason
+  await page.getByLabel("Start command").fill("npm start ${{ secrets.X }}");
+  await expect(page.getByRole("alert").filter({ hasText: "Start command: one line of plain text" })).toBeVisible();
+  await expect(open).toBeDisabled();
+  await page.getByLabel("Start command").fill("node dist/server.js");
+  await page.getByLabel("Port").fill("4000");
+  await expect(page.getByRole("alert").filter({ hasText: "GitHub uses port 3000, but the app is started on port 4000" })).toBeVisible();
+  await expect(open).toBeDisabled();
+  await page.getByLabel("Port").fill("3000");
+  await page.getByLabel("Environment", { exact: true }).selectOption(hosted);
+  await expect(page.getByRole("alert").filter({ hasText: "Staging points to https://staging-solo.acme.test" })).toBeVisible();
+  await expect(open).toBeDisabled();
+  await page.getByLabel("Environment", { exact: true }).selectOption(local);
+  await expect(open).toBeEnabled();
+
+  const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(a11y.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+
+  await open.click();
+  await expect(panel.getByRole("status")).toContainText("Secret set on acme/solo");
+  expect(connectBody).toEqual({
+    installationId: 88, repo: "acme/solo", environmentId: local, stagingBranch: "main", replaceExisting: true,
+    app: { start: "node dist/server.js", port: 3000, seed: "npm run seed", databases: ["postgres"], secrets: ["JWT_SECRET", "STRIPE_TEST_KEY"] },
+  });
+
+  // A hosted app: the server route, as before
+  await page.getByLabel(/On a server: your staging, or free hosting/).check();
+  await expect(page.getByLabel("Staging environment")).toBeVisible();
+  await expect(wf).toContainText("wait-for-deploy");
+  await expect(wf).not.toContainText("app-start");
+  await expect(page.getByRole("region", { name: "Cloudflare bot protection" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

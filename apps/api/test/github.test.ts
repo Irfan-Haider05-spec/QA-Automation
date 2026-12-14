@@ -404,6 +404,57 @@ test("a frontend project: dashboards in the config, staging waits for the host's
   assert.ok(!text.includes("QA_STAGING_URL") && !text.includes("reads your routes"));
 });
 
+test("an app that isn't hosted: the setup pull request starts it in GitHub; the environment must point there", async () => {
+  const u = await signup(api, "gh-solo");
+  const projectId = (await api.call("POST", `/orgs/${u.orgId}/projects`, { token: u.token, body: { name: "Solo API", stack: "node-express" } })).body.project.id as string;
+  const p = (path: string) => `/orgs/${u.orgId}/projects/${projectId}${path}`;
+  assert.equal((await link({ ...u, projectId }, "code-solo", [6006])).complete.status, 200);
+  const repo = gh.repo("acct-6006/solo-api", 6006);
+  repo.branches.set("main", new Map());
+  const mk = async (name: string, apiBaseUrl: string) => (await api.call("POST", p("/environments"), { token: u.token, body: { name, apiBaseUrl } })).body.environment.id as string;
+  const hosted = await mk("Staging", "https://staging.solo.example.test");
+  const local = await mk("GitHub", "http://127.0.0.1:3000");
+  const listed = (await api.call("GET", p("/environments"), { token: u.token })).body.environments;
+  assert.deepEqual(listed.map((e: any) => [e.name, e.runsInGitHub]), [["Staging", false], ["GitHub", true]], "the dashboard is told which environment runs in GitHub");
+  assert.equal((await api.call("POST", p(`/environments/${local}/credentials`), { token: u.token, body: { name: "userA", role: "USER", identifier: "a@solo.test", secret: "pw-123456" } })).status, 201);
+  const app = { start: "npm start", port: 3000, seed: "npm run seed", databases: ["postgres"], secrets: ["JWT_SECRET"] };
+  const body = (extra: object) => ({ installationId: 6006, repo: "acct-6006/solo-api", environmentId: local, stagingBranch: "main", app, ...extra });
+
+  // The environment must point into GitHub's runner, on the app's port; commands stay plain text
+  const away = await api.call("POST", p("/github/connect"), { token: u.token, body: body({ environmentId: hosted }) });
+  assert.equal(away.status, 400); assert.match(away.body.error.message, /Staging points to https:\/\/staging\.solo\.example\.test\. When the app runs in GitHub, its URLs are http:\/\/127\.0\.0\.1:3000/);
+  const port = await api.call("POST", p("/github/connect"), { token: u.token, body: body({ app: { ...app, port: 4000 } }) });
+  assert.equal(port.status, 400); assert.match(port.body.error.message, /GitHub uses http:\/\/127\.0\.0\.1:3000, but the app is started on port 4000/);
+  for (const bad of [{ start: "npm start ${{ secrets.X }}" }, { seed: "a\nb" }, { secrets: ["GITHUB_TOKEN"] }, { databases: ["oracle"] }, { port: 0 }, { extra: 1 }]) {
+    const r = await api.call("POST", p("/github/connect"), { token: u.token, body: body({ app: { ...app, ...bad } }) });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual({ secrets: repo.secrets.size, pulls: repo.pulls.length }, { secrets: 0, pulls: 0 }, "nothing was set up by the refused requests");
+
+  const res = await api.call("POST", p("/github/connect"), { token: u.token, body: body({}) });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  assert.equal(res.body.baseBranch, "main");
+  assert.match(repo.secrets.get("QA_PLATFORM_API_KEY")!, /^qak_/);
+  assert.equal(repo.variables.size, 0, "no QA_STAGING_URL: the app runs on 127.0.0.1 in the job");
+  const files = repo.branches.get("veriq/setup")!;
+  const workflow = files.get(".github/workflows/qa.yml")!;
+  assert.ok(workflow.includes("  app:\n") && !workflow.includes("  pr:\n") && !workflow.includes("  staging:\n"), workflow);
+  assert.ok(workflow.includes('app-start: "npm start"') && workflow.includes('app-seed: "npm run seed"') && workflow.includes("base-url: http://127.0.0.1:3000") && workflow.includes(`QA_PLATFORM_ENV: ${local}`));
+  assert.ok(workflow.includes("image: postgres:16") && workflow.includes("JWT_SECRET: ${{ secrets.JWT_SECRET }}") && workflow.includes('platform-accounts: "true"'));
+  const text = repo.pulls[0].body;
+  assert.ok(text.includes("your app isn't hosted yet, so every run starts it inside GitHub (`npm start` on port 3000, with a fresh PostgreSQL, filled by `npm run seed`)"), text);
+  assert.ok(text.includes("Add these repository secrets before merging") && text.includes("`JWT_SECRET`") && text.includes("create them in your seed command"));
+  assert.ok(!text.includes("QA_STAGING_URL") && !text.includes("Cloudflare") && !text.includes("deployed"), text);
+
+  // VeriQ's server can't reach 127.0.0.1: hosted runs say why instead of trying
+  const status = await api.call("GET", p("/hosted"), { token: u.token });
+  assert.equal(status.status, 200, JSON.stringify(status.body));
+  const env = status.body.environments.find((e: any) => e.id === local);
+  assert.equal(env.canRun, false);
+  assert.deepEqual(env.reasons, ["GitHub runs inside GitHub (http://127.0.0.1:3000): its tests run in GitHub Actions on every pull request, push and night, not from here. No domain verification is needed."]);
+  assert.match(status.body.environments.find((e: any) => e.id === hosted).reasons[0], /^Verify the domain of Staging first/, "a hosted environment still needs verification for runs from VeriQ");
+});
+
 test("uninstall webhook: signature required, installation forgotten everywhere", async () => {
   const u = await owner();
   assert.equal((await link(u, "code-d", [4004])).complete.status, 200);

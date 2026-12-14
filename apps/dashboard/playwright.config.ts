@@ -54,6 +54,8 @@ export default defineConfig({
         RUNNER_TOKEN: "e2e-runner-token-0123456789-0123456789",
         SCHEDULER_ENABLED: "false",
         ALLOW_PRIVATE_WEBHOOKS: "true",
+        // The test sites run on this machine and stand in for real servers (verification, Run now)
+        ALLOW_LOCAL_TARGETS: "true",
         SMTP_URL: "smtp://127.0.0.1:4125",
         NOTIFY_INTERVAL_MS: "500",
         APP_URL: `http://127.0.0.1:${WEB_PORT}`,

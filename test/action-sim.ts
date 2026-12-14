@@ -52,6 +52,14 @@ function stepEnv(inputs: Record<string, string>, workspace: string, step: any = 
   return env;
 }
 
+/** Run a step's script without blocking this process (the fake servers answer from it) */
+function runBash(script: string, cwd: string, env: Record<string, string>) {
+  const child = spawn("bash", ["-c", script], { cwd, env });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d)); child.stderr.on("data", (d) => (out += d));
+  return new Promise<{ status: number | null; out: string }>((resolve) => child.on("close", (status) => resolve({ status, out })));
+}
+
 // ── fakes ────────────────────────────────────────────────────────────────────
 interface Req { method: string; url: string; auth?: string; body: any }
 function fakeServer(handler: (r: Req, res: http.ServerResponse) => void) {
@@ -293,10 +301,11 @@ try {
   const gen = spawnSync(process.execPath, ["--import", "tsx", path.join(root, "src/cli.ts"), "run", "-c", path.join(genDir, "qa.config.ts"), "--suite", "local", "--out", path.join(genDir, "qa-out")], { cwd: root, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "" } });
   const found = Number((gen.stdout + gen.stderr).match(/(\d+) routes discovered/)?.[1] ?? 0);
   check(gen.status === 1 && found >= 19, `generated qa.config.ts loads and finds the routes (exit ${gen.status}, ${found} routes)`);
-  for (const [name, opts] of [["full", { environmentId: ENV_ID, stagingBranch: "release/staging", platformAccounts: true }], ["pr-only", { environmentId: null, stagingBranch: "staging", platformAccounts: false }]] as const) {
-    const y = ci.workflowYaml({ platformUrl: "https://qa.example.com", ...opts });
+  for (const [name, opts] of [["full", { environmentId: ENV_ID, stagingBranch: "release/staging", platformAccounts: true }], ["pr-only", { environmentId: null, stagingBranch: "staging", platformAccounts: false }],
+    ["not-hosted", { environmentId: ENV_ID, stagingBranch: "main", platformAccounts: true, app: { start: "npm start", port: 3000, seed: "npm run seed", databases: ["postgres", "mongodb"], secrets: ["JWT_SECRET"] } }]] as const) {
+    const y = ci.workflowYaml({ platformUrl: "https://qa.example.com", ...opts } as any);
     const doc = parse(y);
-    check(doc.jobs.pr && (name === "full" ? doc.jobs.staging && doc.on.push.branches[0] === "release/staging" : !doc.jobs.staging), `generated workflow (${name}) has the right jobs`);
+    check(name === "not-hosted" ? Object.keys(doc.jobs).join() === "app" && doc.on.push.branches[0] === "main" : doc.jobs.pr && (name === "full" ? doc.jobs.staging && doc.on.push.branches[0] === "release/staging" : !doc.jobs.staging), `generated workflow (${name}) has the right jobs`);
     const withs = Object.values<any>(doc.jobs).flatMap((j) => j.steps.filter((st: any) => st.uses === "./.veriq-action").map((st: any) => st.with));
     check(withs.length && withs.every((w) => Object.keys(w).every((k) => declared.has(k))), `generated workflow (${name}) only uses inputs the action declares`);
     // Every job downloads the action from the server into .veriq before using it, and names no action repository
@@ -365,6 +374,18 @@ try {
     `the platform gets a "Couldn't test" run for that environment with the reason and the build log, and no findings: ${JSON.stringify(failedUp?.gate)}`);
   check(!w6.out.includes(KEY), "the API key never appears in the log");
   envDeployWords = null;
+
+  // An app that isn't hosted and didn't start in GitHub: the action's own step reports why to VeriQ
+  const tellStep = action.runs.steps.find((st: any) => st.name === "Tell VeriQ the app didn't start");
+  const appTemp = fs.mkdtempSync(path.join(os.tmpdir(), "qa-app-temp-"));
+  fs.writeFileSync(path.join(appTemp, "veriq-app-problem.txt"), "Your app stopped right after starting in GitHub (exit code 1). Last line of its output: Error: JWT_SECRET is not set\n");
+  const tell = await runBash(tellStep.run, actionDir, { PATH: process.env.PATH!, HOME: process.env.HOME ?? ws, RUNNER_TEMP: appTemp, GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/solo", GITHUB_SHA: "50101234de", GITHUB_EVENT_NAME: "pull_request", ...stepEnv({ ...onVeriq, suite: "pr" }, ws, tellStep), SUITE: "pr" });
+  const appUp = platform.log.filter((x) => x.url === "/api/v1/runner/runs").at(-1)?.body;
+  check(tell.status === 0 && runUploads() === uploadsBeforeWaits + 2 && appUp?.gate.envError === "Your app stopped right after starting in GitHub (exit code 1). Last line of its output: Error: JWT_SECRET is not set"
+    && appUp.results.length === 0 && appUp.environmentId === ENV_ID && appUp.suite === "pr" && appUp.selectionReason === "starting the app" && appUp.trigger === "pr",
+    `an app that didn't start in GitHub shows in VeriQ as "Couldn't test" with the reason (exit ${tell.status}): ${JSON.stringify(appUp?.gate)} ${tell.out}`);
+  check(tellStep.if.startsWith("failure() && inputs.app-start != ''"), "the report runs only when an app step failed");
+  fs.rmSync(appTemp, { recursive: true, force: true });
 
   // The setup merge changes only VeriQ's files: the first run tests what is deployed now
   const pushStep = action.runs.steps.find((st: any) => st.id === "push");
@@ -466,7 +487,7 @@ try {
   const steps = action.runs.steps as any[];
   const allowStep = steps.find((st) => st.name === "Let this runner through Cloudflare"), revokeStep = steps.find((st) => st.name === "Remove this runner from Cloudflare");
   const qaIndex = steps.findIndex((st) => st.id === "qa");
-  const when = "inputs.suite != 'pr' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')";
+  const when = "inputs.suite != 'pr' && inputs.app-start == '' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')";
   check(allowStep?.if === when && revokeStep?.if === `always() && ${when}` && steps.indexOf(allowStep) === qaIndex - 1 && steps.indexOf(revokeStep) === qaIndex + 1,
     "the runner is allowed just before the QA run and removed just after it, even when the run fails; never for pull requests");
   const runner = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "qa-runner-temp-"));

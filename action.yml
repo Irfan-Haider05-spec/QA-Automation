@@ -72,6 +72,27 @@ inputs:
   github-token:
     description: Token for the PR comment and commit status
     default: ${{ github.token }}
+  app-start:
+    description: "Your app isn't hosted yet: the command that starts it here in the runner and keeps it running (e.g. npm start). The action installs, builds and seeds it, starts it, waits for app-url, tests it and stops it. Empty = test a URL that is already running"
+    default: ""
+  app-dir:
+    description: Folder of the app in the repository
+    default: "."
+  app-install:
+    description: Install command for the app. Empty = from the lockfile (npm ci, yarn install, pnpm install)
+    default: ""
+  app-build:
+    description: Build command run before the app starts (optional)
+    default: ""
+  app-seed:
+    description: Command that fills the fresh database before the app starts, e.g. creates the test accounts (optional)
+    default: ""
+  app-url:
+    description: URL that answers once the app is up, e.g. http://127.0.0.1:3000/ (any HTTP answer counts)
+    default: ""
+  app-timeout:
+    description: Seconds to wait for the app to answer at app-url
+    default: "180"
   cloudflare-token:
     description: "Optional Cloudflare API token (Zone Read, Firewall Services Edit) that lets this runner's IP through Cloudflare's bot protection for the run, then removes it. Usually left empty: the token set for the project in VeriQ (CI setup) is used"
     default: ""
@@ -126,6 +147,50 @@ runs:
       shell: bash
       run: pipx install schemathesis
 
+    # ── The app isn't hosted yet: run it here. Commands come in through env, never into the script ──
+    - name: Prepare your app
+      id: app-prepare
+      if: inputs.app-start != ''
+      shell: bash
+      working-directory: ${{ github.workspace }}/${{ inputs.app-dir }}
+      env:
+        APP_INSTALL: ${{ inputs.app-install }}
+        APP_BUILD: ${{ inputs.app-build }}
+        APP_SEED: ${{ inputs.app-seed }}
+        PROBLEM: ${{ runner.temp }}/veriq-app-problem.txt
+      run: bash "$GITHUB_ACTION_PATH/action/app.sh" prepare
+
+    - name: Start your app
+      id: app-start
+      if: inputs.app-start != ''
+      shell: bash
+      working-directory: ${{ github.workspace }}/${{ inputs.app-dir }}
+      env:
+        APP_START: ${{ inputs.app-start }}
+        PROBLEM: ${{ runner.temp }}/veriq-app-problem.txt
+      run: bash "$GITHUB_ACTION_PATH/action/app.sh" start
+
+    - name: Wait for your app
+      id: app-ready
+      if: inputs.app-start != ''
+      shell: bash
+      env:
+        APP_URL: ${{ inputs.app-url }}
+        APP_TIMEOUT: ${{ inputs.app-timeout }}
+        PROBLEM: ${{ runner.temp }}/veriq-app-problem.txt
+      run: bash "$GITHUB_ACTION_PATH/action/app.sh" wait
+
+    - name: Tell VeriQ the app didn't start
+      if: failure() && inputs.app-start != '' && inputs.platform-api-key != '' && (steps.app-prepare.outcome == 'failure' || steps.app-start.outcome == 'failure' || steps.app-ready.outcome == 'failure')
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        SUITE: ${{ inputs.suite }}
+        QA_PLATFORM_URL: ${{ inputs.platform-url }}
+        QA_PLATFORM_API_KEY: ${{ inputs.platform-api-key }}
+        QA_PLATFORM_ENV: ${{ inputs.platform-environment }}
+      run: node --import tsx src/cli.ts report-problem --message-file "$RUNNER_TEMP/veriq-app-problem.txt" --suite "$SUITE"
+
     # The setup merge changes only VeriQ's own files: test what is deployed now instead of waiting
     - name: Check what the push changed
       id: push
@@ -168,7 +233,7 @@ runs:
         node --import tsx src/cli.ts wait-for --url "$BASE_URL" --path "$HEALTH_PATH" $FRESH --timeout "$WAIT_TIMEOUT"
 
     - name: Let this runner through Cloudflare
-      if: inputs.suite != 'pr' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')
+      if: inputs.suite != 'pr' && inputs.app-start == '' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')
       shell: bash
       working-directory: ${{ github.action_path }}
       env:
@@ -200,7 +265,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
 
     - name: Remove this runner from Cloudflare
-      if: always() && inputs.suite != 'pr' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')
+      if: always() && inputs.suite != 'pr' && inputs.app-start == '' && (inputs.cloudflare-token != '' || inputs.platform-api-key != '')
       shell: bash
       working-directory: ${{ github.action_path }}
       env:
@@ -208,6 +273,11 @@ runs:
         QA_PLATFORM_URL: ${{ inputs.platform-url }}
         QA_PLATFORM_API_KEY: ${{ inputs.platform-api-key }}
       run: node --import tsx src/cli.ts cloudflare-revoke --state "$RUNNER_TEMP/veriq-cloudflare.json"
+
+    - name: Your app's log, then stop it
+      if: always() && inputs.app-start != '' && steps.app-start.outcome != 'skipped'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/app.sh" stop
 
     - name: Keep the report
       if: always() && inputs.upload-report == 'true' && steps.qa.outputs.report-dir != ''

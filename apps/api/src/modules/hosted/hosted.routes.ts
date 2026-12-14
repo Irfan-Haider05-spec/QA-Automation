@@ -93,7 +93,7 @@ HostedRouter.post(
         "insert into audit_events (org_id, action, entity_type, entity_id, data) values (app_org(), 'credentials.fetched', 'environment', $1, $2)",
         [env.id, JSON.stringify({ accounts: creds.map((c) => c.name), hostedRunner: req.hostedRunner!.id, jobId: job.id })],
       );
-      const r = await readiness(q, job.project_id, env);
+      const r = await readiness(q, job.project_id, env, { allowLocal: deps(req).config.ALLOW_LOCAL_TARGETS });
       return {
         job: { id: job.id, suite: job.suite, trigger: job.trigger_type, attempts: job.attempts },
         project: { id: project.id, name: project.name },

@@ -524,6 +524,11 @@ steps and mongo-indexes live mode against the real server.
 - Cloudflare bot protection without a runner of your own: a Cloudflare token set once in CI
   setup lets each staging or nightly run allow its own GitHub runner's IP for the run and
   remove it afterwards. No workflow change is needed and VeriQ's servers do no extra work.
+- No server or domain needed. An app that isn't hosted yet runs inside GitHub for every pull
+  request, push and night (fresh databases, the secrets the team names) and is tested there.
+  Free hosting addresses work as environment URLs, and tests from GitHub never need domain
+  verification. Every pull request gets the code-only checks with nothing running. The guide
+  and onboarding explain the choice.
 - A frontend's staging job waits only for its own environment's deploy check; a failed,
   skipped or timed-out deploy shows in VeriQ as a "Couldn't test" run with the build log link.
 - Connecting GitHub again updates VeriQ's own two files (the workflow and qa.config.ts) when the

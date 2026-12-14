@@ -21,7 +21,100 @@ export interface WorkflowOptions {
    * The pull request job always runs on GitHub's runners.
    */
   runnerLabels?: string;
+  /**
+   * The app isn't hosted yet: every run starts it inside GitHub's runner (with a fresh database)
+   * and tests it there at http://127.0.0.1:<port>. Pull requests, pushes and the nightly run all
+   * test the running app; no staging server, domain or verification is needed.
+   */
+  app?: AppInGitHub;
 }
+
+/** Databases GitHub can start next to the app, with the URL the app gets */
+export const APP_DATABASES = {
+  postgres: { label: "PostgreSQL", env: { DATABASE_URL: "postgres://app:app@127.0.0.1:5432/app" } },
+  mysql: { label: "MySQL", env: { DATABASE_URL: "mysql://app:app@127.0.0.1:3306/app" } },
+  mongodb: { label: "MongoDB", env: { DATABASE_URL: "mongodb://127.0.0.1:27017/app", MONGODB_URI: "mongodb://127.0.0.1:27017/app", MONGO_URI: "mongodb://127.0.0.1:27017/app" } },
+  redis: { label: "Redis", env: { REDIS_URL: "redis://127.0.0.1:6379" } },
+} as const;
+export type AppDatabase = keyof typeof APP_DATABASES;
+
+export interface AppInGitHub {
+  /** Starts the app and keeps it running, e.g. "npm start" or "npm run build && npx vite preview --port 4173" */
+  start: string;
+  /** The port it listens on (the environment's URL on 127.0.0.1 says the same) */
+  port: number;
+  /** Install command; empty = detected from the lockfile (npm ci, yarn, pnpm) */
+  install?: string;
+  build?: string;
+  /** Fills the fresh database, e.g. creates the test accounts: "npm run seed" */
+  seed?: string;
+  /** Folder of the app in the repository (default the root) */
+  dir?: string;
+  /** Path that answers once the app is up (any HTTP answer counts), default "/" */
+  readyPath?: string;
+  databases?: AppDatabase[];
+  /** Names of repository secrets the app needs, passed to it as environment variables of the same name */
+  secrets?: string[];
+}
+
+/** A command typed in VeriQ, written into the workflow: one line of printable text, no GitHub expressions */
+export const APP_COMMAND_RE = /^(?!.*\$\{\{)[\x20-\x7E]{1,300}$/;
+export const APP_DIR_RE = /^(?!.*\.\.)[\w./-]{1,100}$/;
+export const APP_PATH_RE = /^\/[\w./-]{0,100}$/;
+export const APP_SECRET_RE = /^(?!GITHUB_)(?!QA_PLATFORM_)[A-Z_][A-Z0-9_]{0,63}$/;
+
+/** Why the app settings can't be used, or null */
+export function appProblem(a: AppInGitHub): string | null {
+  if (!APP_COMMAND_RE.test(a.start ?? "")) return "Start command: one line of plain text (up to 300 characters, no ${{ … }})";
+  if (!Number.isInteger(a.port) || a.port < 1 || a.port > 65535) return "Port: a whole number from 1 to 65535";
+  for (const [label, v] of [["Install command", a.install], ["Build command", a.build], ["Seed command", a.seed]] as const) {
+    if (v && !APP_COMMAND_RE.test(v)) return `${label}: one line of plain text (up to 300 characters, no \${{ … }})`;
+  }
+  if (a.dir && !APP_DIR_RE.test(a.dir)) return "App folder: letters, digits, . _ / and - only, no ..";
+  if (a.readyPath && !APP_PATH_RE.test(a.readyPath)) return "Ready path: starts with /, letters, digits, . _ / and - only";
+  if ((a.databases ?? []).some((d) => !(d in APP_DATABASES))) return "Unknown database";
+  if ((a.secrets ?? []).length > 20) return "Up to 20 secrets";
+  const bad = (a.secrets ?? []).find((n) => !APP_SECRET_RE.test(n));
+  if (bad !== undefined) return `Secret names: capital letters, digits and _ (not GITHUB_… or QA_PLATFORM_…); "${bad}" isn't one`;
+  return null;
+}
+
+/** An address on this machine: the app runs inside GitHub's runner, not on a server VeriQ can reach */
+export function isLoopbackUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const h = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return h === "localhost" || h.endsWith(".localhost") || h === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+  } catch { return false; }
+}
+
+const SERVICES: Record<AppDatabase, string> = {
+  postgres: `      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 20`,
+  mysql: `      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: app
+          MYSQL_DATABASE: app
+          MYSQL_USER: app
+          MYSQL_PASSWORD: app
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -papp" --health-interval 5s --health-timeout 5s --health-retries 30`,
+  mongodb: `      mongodb:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval 5s --health-timeout 5s --health-retries 20`,
+  redis: `      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20`,
+};
 
 /** The project stack of a frontend repository (React, Vue, Angular… dashboards) */
 export const FRONTEND_STACK = "web-frontend";
@@ -57,6 +150,7 @@ const GET_VERIQ = `      - name: Get VeriQ
 `;
 
 export function workflowYaml(o: WorkflowOptions): string {
+  if (o.app) return appWorkflowYaml(o, o.app);
   const checks = o.deployChecks?.trim() || DEFAULT_DEPLOY_CHECKS;
   if (o.frontend && !DEPLOY_CHECKS_RE.test(checks)) throw new Error("Deploy check names may use letters, digits, spaces and : * ? . , / ( ) @ + # - only");
   const webEnvs = o.frontend ? (o.environmentIds?.length ? o.environmentIds : o.environmentId ? [o.environmentId] : []) : [];
@@ -182,13 +276,88 @@ ${GET_VERIQ}${o.frontend ? "" : `      # Static checks run on the code alone. To
 ${staging}`;
 }
 
+/**
+ * The app isn't hosted: one job starts it in the runner and tests it. A pull request tests the
+ * PR's code (suite pr), a push to the branch the staging suite, the nightly run everything.
+ */
+function appWorkflowYaml(o: WorkflowOptions, a: AppInGitHub): string {
+  const problem = appProblem(a);
+  if (problem) throw new Error(problem);
+  const envId = o.frontend ? (o.environmentIds?.[0] ?? o.environmentId) : o.environmentId;
+  if (envId && !/^[\w-]{1,64}$/.test(envId)) throw new Error("Not an environment id");
+  const dbs = [...new Set(a.databases ?? [])];
+  const url = `http://127.0.0.1:${a.port}`;
+  const appEnv: Record<string, string> = { PORT: String(a.port) };
+  for (const d of dbs) Object.assign(appEnv, APP_DATABASES[d].env);
+  const secrets = [...new Set(a.secrets ?? [])].filter((n) => !(n in appEnv));
+  const j = (v: string) => JSON.stringify(v);
+  const opt = (name: string, v?: string) => (v?.trim() ? `\n          ${name}: ${j(v.trim())}` : "");
+  return `# VeriQ: generated by the QA platform (CI setup tab or Connect GitHub repo).
+# Save as .github/workflows/qa.yml
+# Your app isn't hosted yet, so every run starts it here in GitHub${dbs.length ? ` with a fresh ${dbs.map((d) => APP_DATABASES[d].label).join(" and ")}` : ""}
+# and tests it at ${url}${o.frontend ? " in a real browser" : ""}:
+#   pull_request  tests the pull request's code, comments on the PR, sets a "QA gate" status
+#   push ${o.stagingBranch.padEnd(9)}tests the branch after each push
+#   nightly       the full nightly suite
+# Needs: secret QA_PLATFORM_API_KEY${secrets.length ? `; your app's secrets ${secrets.join(", ")}` : ""}
+name: QA
+
+on:
+  pull_request:
+  push:
+    branches: [${q(o.stagingBranch)}]
+  schedule:
+    - cron: "41 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+env:
+  QA_PLATFORM_URL: ${q(o.platformUrl)}${envId ? `
+  QA_PLATFORM_ENV: ${envId}` : ""}
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45${dbs.length ? `
+    # A fresh database for every run: tests may create and change data freely
+    services:
+${dbs.map((d) => SERVICES[d]).join("\n")}` : ""}
+    # What your app gets while it runs here${secrets.length ? " (add these secrets in Settings → Secrets and variables → Actions)" : ""}
+    env:
+${Object.entries(appEnv).map(([k, v]) => `      ${k}: ${j(v)}`).join("\n")}${secrets.map((n) => `\n      ${n}: \${{ secrets.${n} }}`).join("")}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+${GET_VERIQ}
+      - uses: ./.veriq-action
+        with:
+          suite: \${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'schedule' && 'nightly' || 'staging' }}
+          # Start the app here, wait until ${url} answers, test it, stop it
+          app-start: ${j(a.start.trim())}${opt("app-install", a.install)}${opt("app-build", a.build)}${opt("app-seed", a.seed)}${a.dir && a.dir !== "." ? `\n          app-dir: ${j(a.dir)}` : ""}
+          app-url: ${j(url + (a.readyPath && a.readyPath !== "/" ? a.readyPath : "/"))}${o.frontend ? `
+          install-browser: "true"` : `
+          base-url: ${url}`}
+          platform-url: \${{ env.QA_PLATFORM_URL }}
+          platform-api-key: \${{ secrets.QA_PLATFORM_API_KEY }}${envId ? `
+          platform-environment: \${{ env.QA_PLATFORM_ENV }}
+          platform-accounts: "${o.platformAccounts}"` : ""}
+`;
+}
+
 /** Layouts written out in full for stacks whose routes VeriQ's Express discovery can't read */
 const EXPRESS_LAYOUT = { routesIndex: "src/app/routes/index.ts", appFile: "src/app.ts", modulesDir: "src/app/modules", apiPrefix: "/api/v1" };
 const NEST_LAYOUT = { routesIndex: "src/app.module.ts", appFile: "src/main.ts", modulesDir: "src", apiPrefix: "/api" };
 
 export interface ConfigWebApp { name: string; baseUrl: string; loginPath?: string; account?: string | null; /** The VeriQ environment the app belongs to (frontend projects that test several) */ environmentId?: string }
 
-export function configTs(o: { projectName: string; stack: string; accounts: Array<{ name: string; role: string; environmentId?: string }>; webApps?: ConfigWebApp[] }): string {
+/** appInGitHub: the app runs in GitHub's runner, so pull requests test it live too */
+export function configTs(o: { projectName: string; stack: string; accounts: Array<{ name: string; role: string; environmentId?: string }>; webApps?: ConfigWebApp[]; appInGitHub?: boolean }): string {
   const env = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
   // Account names may contain "-" (staging-admin): such a key has to be quoted
   const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
@@ -197,7 +366,7 @@ export function configTs(o: { projectName: string; stack: string; accounts: Arra
   const accounts = unique.length
     ? unique.map((a) => `    ${key(a.name)}: { identifier: process.env.QA_${env(a.name)}_ID, password: process.env.QA_${env(a.name)}_PASS, role: ${JSON.stringify(a.role)} },`).join("\n")
     : `    // userA: { identifier: process.env.QA_USER_A_ID, password: process.env.QA_USER_A_PASS, role: "USER" },`;
-  if (isFrontend(o.stack)) return frontendConfigTs(o.projectName, accounts, o.accounts, o.webApps ?? []);
+  if (isFrontend(o.stack)) return frontendConfigTs(o.projectName, accounts, o.accounts, o.webApps ?? [], !!o.appInGitHub);
   // Express and unknown stacks: VeriQ reads the layout from the code on each run, nothing to fill in
   const layout = o.stack === "node-express" || o.stack === "other" ? undefined : o.stack === "nestjs" ? NEST_LAYOUT : EXPRESS_LAYOUT;
   const pair = o.accounts.length >= 2 ? `owner: ${JSON.stringify(o.accounts[0].name)}, attacker: ${JSON.stringify(o.accounts[1].name)}` : `owner: "userA", attacker: "userB"`;
@@ -248,7 +417,7 @@ ${accounts}
 }
 
 /** A frontend repository: no backend source; the staging dashboards are opened in a real browser */
-function frontendConfigTs(projectName: string, accountLines: string, accounts: Array<{ name: string; environmentId?: string }>, webApps: ConfigWebApp[]): string {
+function frontendConfigTs(projectName: string, accountLines: string, accounts: Array<{ name: string; environmentId?: string }>, webApps: ConfigWebApp[], appInGitHub: boolean): string {
   const fallback = accounts[0]?.name ?? "userA";
   // An app without its own account logs in with the first account of its own environment
   const accountFor = (w: ConfigWebApp) => w.account || accounts.find((a) => w.environmentId && a.environmentId === w.environmentId)?.name || fallback;
@@ -277,7 +446,7 @@ ${apps}
     ]${several ? `.filter((app) => !process.env.QA_PLATFORM_ENV || app.environment === process.env.QA_PLATFORM_ENV), // this job's environment` : ","}
   },
   suites: {
-    pr: ["secrets"],
+    pr: ${appInGitHub ? `["secrets", "web-crawl", "web-a11y"], // the app runs in GitHub, so pull requests open it too` : `["secrets"]`},
     staging: ["web-crawl", "web-a11y"],
     nightly: ["secrets", "web-crawl", "web-a11y", "lighthouse"],
     local: ["secrets", "web-crawl", "web-a11y"],

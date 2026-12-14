@@ -65,6 +65,12 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 This repository is the product only. It holds no project's configuration in its root:
 each project gets its own `qa.config.ts`. Three ways to get there, easiest first:
 
+> **No server or domain yet?** You don't need one. Choose
+> CI setup → *Not hosted yet: start it in GitHub for each test*: every run starts the app
+> inside GitHub (with a fresh database) and tests it there (see "Apps that aren't hosted yet" below). On free hosting (Vercel, Netlify,
+> Cloudflare Pages, Render…) use the address it gives you as the environment's URL. Either way
+> every pull request also gets the checks that read only the code.
+
 1. **Connect GitHub repo** (no commands). In the dashboard, open the project's **CI setup**
    tab, choose **Install VeriQ on GitHub** and pick the repository. VeriQ creates the API
    key, stores it as the repository secret `QA_PLATFORM_API_KEY`, sets `QA_STAGING_URL`, and
@@ -193,6 +199,27 @@ checked with Cloudflare when saved and encrypted in the vault like test-account 
 only the project's CI key reads it. For bot protection other than Cloudflare's, run those jobs
 on your own runner with a fixed IP instead: CI setup → *Runner for staging and nightly* (see
 [deploy/SELF-HOSTED-RUNNER.md](deploy/SELF-HOSTED-RUNNER.md)).
+
+**Apps that aren't hosted yet** (CI setup → *Not hosted yet: start it in GitHub for each test*).
+The workflow has one job, run on every pull request, every push to the chosen branch and
+nightly. It starts the app inside the runner and tests it at `http://127.0.0.1:<port>`.
+- The job's `services:` start the ticked databases (PostgreSQL 16, MySQL 8, MongoDB 7,
+  Redis 7) empty for every run. The app gets `PORT`, their URLs (`DATABASE_URL`,
+  `MONGODB_URI`, `REDIS_URL`…) and the repository secrets you name, as environment variables.
+- The action's `app-*` inputs do the rest, in order:
+  - copy `.env.example` to `.env` if there is no `.env`;
+  - install (from the lockfile unless `app-install` is set), then `app-build`, then
+    `app-seed`, which should create the environment's test accounts;
+  - start `app-start` in the background and wait until `app-url` answers (any HTTP status);
+  - test it (a pull request tests the PR's own code: for a frontend, `web-crawl` and
+    `web-a11y` join the pr suite);
+  - print the end of the app's output and stop it.
+- If preparing, starting or answering fails, the job fails with the reason. The run is also
+  uploaded as "Couldn't test" with that reason (`qa report-problem`).
+- The environment's URLs are on 127.0.0.1, so it needs no domain verification. Runs from
+  VeriQ's server (Run now, schedules) can't reach it and say so.
+- The typed commands reach the job only as environment variables. They are checked to be one
+  printable line without `${{`, and run with `bash -c`.
 
 The workflow needs `permissions: { contents: read, pull-requests: write, statuses: write }`
 (plus `checks: read` with `wait-for-checks`).

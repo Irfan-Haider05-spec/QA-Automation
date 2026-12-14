@@ -42,3 +42,38 @@ test("the checklist follows the organization's setup, for owners and admins only
   const other = await signup(api, "other");
   assert.equal((await api.call("GET", `/orgs/${o.orgId}/onboarding`, { token: other.token })).status, 404);
 });
+
+test("an app that runs in GitHub has no domain to verify: that step is done", async () => {
+  for (const env of [
+    { name: "github", apiBaseUrl: "http://127.0.0.1:3000" },
+    { name: "github-web", webApps: [{ name: "admin", baseUrl: "http://localhost:4173" }] },
+  ]) {
+    const o = await signup(api, `onb-gh-${env.name}`);
+    const p = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name: "Solo app" } })).body.project;
+    const e = await api.call("POST", `/orgs/${o.orgId}/projects/${p.id}/environments`, { token: o.token, body: env });
+    assert.equal(e.status, 201, JSON.stringify(e.body));
+    assert.equal((await api.call("GET", `/orgs/${o.orgId}/onboarding`, { token: o.token })).body.steps.verified, true, env.name);
+  }
+  // A look-alike host is not this machine
+  const o = await signup(api, "onb-gh-lookalike");
+  const p = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name: "App" } })).body.project;
+  await api.call("POST", `/orgs/${o.orgId}/projects/${p.id}/environments`, { token: o.token, body: { name: "s", apiBaseUrl: "https://127.0.0.1.example.com" } });
+  assert.equal((await api.call("GET", `/orgs/${o.orgId}/onboarding`, { token: o.token })).body.steps.verified, false);
+});
+
+test("with ALLOW_LOCAL_TARGETS (dev and tests) 127.0.0.1 is an ordinary server: verify it, run it from VeriQ; refused in production", async () => {
+  const dev = await startApi({ ALLOW_LOCAL_TARGETS: "true" });
+  try {
+    const o = await signup(dev, "onb-local-dev");
+    const p = (await dev.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name: "App" } })).body.project;
+    const e = await dev.call("POST", `/orgs/${o.orgId}/projects/${p.id}/environments`, { token: o.token, body: { name: "s", apiBaseUrl: "http://127.0.0.1:3000" } });
+    assert.equal(e.body.environment.runsInGitHub, false);
+    assert.equal((await dev.call("GET", `/orgs/${o.orgId}/onboarding`, { token: o.token })).body.steps.verified, false);
+    const hosted = (await dev.call("GET", `/orgs/${o.orgId}/projects/${p.id}/hosted`, { token: o.token })).body.environments[0];
+    assert.match(hosted.reasons[0], /^Verify the domain of s first/);
+  } finally { await dev.close(); }
+  const { loadConfig } = await import("../src/config.js");
+  const prod = { NODE_ENV: "production", DATABASE_URL: "postgres://x/y", JWT_SECRET: "x".repeat(32), VAULT_MASTER_KEY: Buffer.alloc(32, 1).toString("base64") };
+  assert.doesNotThrow(() => loadConfig(prod));
+  assert.throws(() => loadConfig({ ...prod, ALLOW_LOCAL_TARGETS: "true" }), /ALLOW_LOCAL_TARGETS: must be false in production/);
+});

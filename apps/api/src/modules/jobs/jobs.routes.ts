@@ -44,7 +44,7 @@ JobsRouter.post(
     const { environmentId, suite } = req.body;
     const job = await scoped(req, async (q) => {
       const env = await loadEnvironment(q, req, req.params.projectId, environmentId);
-      const r = await readiness(q, req.params.projectId, env);
+      const r = await readiness(q, req.params.projectId, env, { allowLocal: deps(req).config.ALLOW_LOCAL_TARGETS });
       if (!r.canRun) throw unprocessable(r.reasons.join(" "));
       const [dup] = await q("select id from run_jobs where environment_id = $1 and suite = $2 and status in ('queued', 'running')", [environmentId, suite]);
       if (dup) throw conflict(`A ${suite} run of ${env.name} is already queued or running`);

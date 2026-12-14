@@ -20,7 +20,7 @@ import { fetchAccounts, fetchCloudflareToken, fetchDeployWords, fetchWebApps, re
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
-import { waitForChecks, type EnvironmentWords, type WaitChecksResult } from "./core/deploy-checks.js";
+import { waitForChecks, type EnvironmentWords } from "./core/deploy-checks.js";
 import { pushChanges, veriqFiles } from "./core/push-changes.js";
 import { discoverRoutes } from "./discovery/express-routes.js";
 import { importRoutes } from "./discovery/import.js";
@@ -61,6 +61,7 @@ const { values: opt, positionals } = parseArgs({
     timeout: { type: "string", default: "900" },
     fresh: { type: "boolean", default: false },
     checks: { type: "string" },
+    "message-file": { type: "string" },
     before: { type: "string" },
     "config-file": { type: "string" },
     state: { type: "string" },
@@ -365,31 +366,45 @@ async function cmdWaitChecks() {
   if (result.ok) { log.info(result.message); return 0; }
   if (process.env.GITHUB_ACTIONS === "true") console.log(`::error title=VeriQ: deploy not ready::${result.message}`);
   else log.warn(result.message);
-  if (p) await reportDeployProblem(p, result, started);
+  if (p) {
+    const buildLog = result.failed?.details_url && /^https:\/\//.test(result.failed.details_url) ? ` Build log: ${result.failed.details_url.slice(0, 300)}` : "";
+    await reportProblem(p, `${result.failed ? "Your deploy failed, so nothing new was tested. " : ""}${result.message}${buildLog}`, started, true);
+  }
   return 3;
 }
 
+/** A step before the test found a setup problem (the app didn't start in GitHub): report it as "Couldn't test". */
+async function cmdReportProblem() {
+  const file = opt["message-file"];
+  if (!file) throw new Error("--message-file is required");
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
+  const p = platform();
+  if (!p) { log.warn("report-problem needs QA_PLATFORM_URL and QA_PLATFORM_API_KEY; nothing reported"); return 0; }
+  await reportProblem(p, text || "The app couldn't be started in GitHub; see the job's log.", Date.now());
+  return 0;
+}
+
 /**
- * The deploy failed or never finished: tell the platform, so the run shows there as "Couldn't
- * test" with the reason (and alerts go out), not only in the GitHub job's log. Opens no issues
- * and fixes none. An upload problem is logged; the job still fails on the deploy.
+ * The code couldn't be tested (the deploy failed, the app didn't start): tell the platform, so
+ * the run shows there as "Couldn't test" with the reason (and alerts go out), not only in the
+ * GitHub job's log. Opens no issues and fixes none. An upload problem is logged; the job still
+ * fails on its own.
  */
-async function reportDeployProblem(p: NonNullable<ReturnType<typeof platform>>, result: WaitChecksResult, started: number) {
-  const log_ = result.failed?.details_url && /^https:\/\//.test(result.failed.details_url) ? ` Build log: ${result.failed.details_url.slice(0, 300)}` : "";
-  const envError = `${result.failed ? "Your deploy failed, so nothing new was tested. " : ""}${result.message}${log_}`.slice(0, 1000);
+async function reportProblem(p: NonNullable<ReturnType<typeof platform>>, reason: string, started: number, afterDeploy = false) {
+  const envError = reason.replace(/\s+/g, " ").trim().slice(0, 1000);
   const gh = githubContext();
   const summary: RunSummary = {
     project: process.env.GITHUB_REPOSITORY ?? "project", suite: opt.suite as Suite, target: "unreachable",
     startedAt: new Date(started).toISOString(), durationMs: Date.now() - started,
-    routesTotal: 0, routesSelected: 0, selectionReason: "waiting for the deploy", requests: 0, results: [],
+    routesTotal: 0, routesSelected: 0, selectionReason: afterDeploy ? "waiting for the deploy" : "starting the app", requests: 0, results: [],
     gate: { failOn: "high", passed: false, blocking: 0, envError },
     git: gh ? gitInfo(gh) : { sha: process.env.GITHUB_SHA, ref: process.env.GITHUB_REF_NAME },
   };
   try {
-    const up = await uploadRun(summary, { ...p, trigger: gh ? triggerFrom(gh.eventName, true) : "deploy" });
+    const up = await uploadRun(summary, { ...p, trigger: gh ? triggerFrom(gh.eventName, afterDeploy) : afterDeploy ? "deploy" : undefined });
     log.info(`Reported to the platform as "Couldn't test": run ${up.runId}${up.runUrl ? ` · ${up.runUrl}` : ""}`);
   } catch (e) {
-    log.warn(`Couldn't report the deploy problem to the platform: ${(e as Error).message}`);
+    log.warn(`Couldn't report the problem to the platform: ${(e as Error).message}`);
   }
 }
 
@@ -563,6 +578,8 @@ const USAGE = `qa: plugin-first QA agent.
   qa wait-for --url <base> [--fresh]                   wait until a deploy is live
   qa wait-checks --checks "Workers Builds: *staging*"  in GitHub Actions: wait until the host's deploy checks
                                                        on this commit have passed (comma-separated, * wildcards)
+  qa report-problem --message-file <file>              send a "Couldn't test" run with that reason to the platform
+                                                       (the action uses it when your app didn't start in GitHub)
   qa run --only web-crawl,web-visual --update-visual   approve current dashboard screenshots
   qa run --suite staging --upload                      also send the run to the QA platform
                                                        (QA_PLATFORM_URL, QA_PLATFORM_API_KEY, optional QA_PLATFORM_ENV)
@@ -658,7 +675,7 @@ function cmdUptimeExport() {
   return 0;
 }
 
-const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, "push-changes": cmdPushChanges, "cloudflare-allow": cmdCloudflareAllow, "cloudflare-revoke": cmdCloudflareRevoke, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
+const commands: Record<string, () => Promise<number> | number> = { run: cmdRun, discover: cmdDiscover, "wait-for": cmdWaitFor, "wait-checks": cmdWaitChecks, "report-problem": cmdReportProblem, "push-changes": cmdPushChanges, "cloudflare-allow": cmdCloudflareAllow, "cloudflare-revoke": cmdCloudflareRevoke, plugins: cmdPlugins, init: cmdInit, setup: cmdSetup, record: cmdRecord, "flow-import": cmdFlowImport, "uptime-export": cmdUptimeExport, help };
 const fn = opt.help ? help : commands[cmd];
 if (!fn) {
   console.error(`Unknown command "${cmd}". Try: qa help`);

@@ -23,6 +23,8 @@ export interface WebApp { name: string; baseUrl: string; loginPath: string; acco
 export interface Environment {
   id: string; projectId: string; name: string; apiBaseUrl: string | null; webApps: WebApp[]; disposable: boolean;
   domain: string | null; verifiedAt: string | null; createdAt: string;
+  /** Its URLs are on 127.0.0.1: the app runs inside GitHub for each CI run (no domain to verify) */
+  runsInGitHub?: boolean;
 }
 export interface Verification {
   verified: boolean; verifiedAt: string | null;

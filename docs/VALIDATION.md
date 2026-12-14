@@ -1,5 +1,107 @@
 # VeriQ validation and fixes
 
+## Testing without hosting: apps that run in GitHub, free hosting, code-only checks — 13 December 2026
+
+**Why:** a developer with code only on GitHub (no server, no domain) couldn't use VeriQ beyond
+static checks. Live tests needed a running staging, and the checklist pushed domain
+verification, which only VeriQ's own server runs need.
+
+**Change:**
+- **Option 1, the app runs in GitHub.** CI setup asks "Where does your app run for tests?"
+  The choice is picked automatically when the project has an environment on 127.0.0.1.
+  - "Not hosted yet" generates one `app` job for pull requests, pushes to the chosen branch
+    and the nightly run. It replaces the separate PR job, so there is still one PR comment
+    and one gate status.
+  - The job's `services:` start fresh PostgreSQL 16, MySQL 8, MongoDB 7 or Redis 7 with
+    health checks. The app gets `PORT`, each database's URL and the named repository secrets
+    (never `GITHUB_*` or `QA_PLATFORM_*`).
+  - New action inputs: `app-start`, `app-dir`, `app-install`, `app-build`, `app-seed`,
+    `app-url`, `app-timeout`. They run `action/app.sh`:
+    - copy `.env.example` to `.env` if there is none;
+    - install from the lockfile; build; seed;
+    - start the app in its own process group;
+    - wait until it answers. Any HTTP status counts. An app that exits with an error fails
+      at once with its last output line; an app that daemonises (exit 0) is still waited for.
+    - After the test (always), print its output and stop the whole group.
+  - The commands reach the script only as environment variables. The generator and the API
+    accept a command only as one printable line of up to 300 characters without `${{`.
+    Ports, folders, ready paths, secret names and databases are validated too.
+  - A failed prepare, start or wait writes the reason. The new step "Tell VeriQ the app
+    didn't start" uploads it as a "Couldn't test" run (`qa report-problem`); it opens no
+    issues and fixes none. Deploy failures go through the same upload (`reportProblem`).
+  - Cloudflare allow/revoke are skipped for app runs. The revoke step still directly follows
+    the test.
+  - For frontends in this mode, the PR suite also runs `web-crawl` and `web-a11y`.
+  - Connect GitHub accepts `app`. It refuses an environment whose URLs aren't on 127.0.0.1 or
+    whose port differs, sets no `QA_STAGING_URL`, and the PR body lists the start command,
+    databases, seed and the secrets to add.
+  - Environments on 127.0.0.1 show "Runs in GitHub" instead of the verify panel. Hosted
+    readiness says those tests run in GitHub. The onboarding "verify" step counts as done
+    for such an environment or once CI runs exist.
+- **Option 2, free hosting.** The verify panel says tests from GitHub work without
+  verification and that vercel.app, netlify.app, onrender.com… work with the route method.
+  The environment form says what to enter when not hosted. The guide's new "Which way fits
+  your project?" section covers free hosting, including where a static site puts the file.
+- **Option 3, code-only checks.** The guide, the onboarding and the CI tab's no-environment
+  text say that every pull request already gets the code-only checks, and that
+  `qa run --suite local --upload` tests on the developer's computer.
+- Docs-drift now also reads `action.yml` and `action/*.sh`, since the guide names messages
+  printed by them.
+
+**Runs:**
+- `test/app-in-github.test.ts`: 7/7.
+  - The workflow for an API and for a frontend: jobs, triggers, services, env and secrets,
+    inputs all declared, actionlint clean.
+  - Twelve attempts to break out of the workflow are refused.
+  - The action's step order and conditions.
+  - Real runs of `app.sh`: npm ci from the lockfile; `.env` from `.env.example`, with the job
+    env winning; the seed sees the database URL and secret; start; answer; stop with nothing
+    left listening.
+  - Failures: a failing seed (exit 7) with the exact reason and the team's `.env` untouched;
+    a crashing app fails in under 15 s with its last line; a silent app fails after the
+    timeout and is killed; a daemonising start is waited for.
+- Mutations caught:
+  - killing only the top process instead of the group (the server stayed up);
+  - dropping the crash fast-path;
+  - letting `${{` through.
+- API `github.test.ts`: 8/8. The new test checks:
+  - wrong environment, wrong port and six bad app settings are refused, with nothing set up;
+  - the workflow and PR text are right, with no `QA_STAGING_URL`;
+  - hosted status explains the GitHub environment and still asks to verify the hosted one.
+- API `onboarding.test.ts`: 2/2. A 127.0.0.1 API or a localhost dashboard completes the
+  verify step; a look-alike host `127.0.0.1.example.com` does not.
+- Action simulation:
+  - the not-hosted workflow passes actionlint and uses only declared inputs;
+  - the action's own report step uploads the app problem as "Couldn't test" (pr trigger,
+    environment, no findings);
+  - the Cloudflare step order holds.
+- Dashboard e2e `github.spec.ts`:
+  - an environment on 127.0.0.1 shows "Runs in GitHub" without a verify button;
+  - the CI tab picks "Not hosted yet", the environment, port 3000 and branch main;
+  - PostgreSQL, the seed and the secrets appear in the workflow and in the manual steps;
+  - a bad command, a port mismatch or a hosted environment disable the button, with the
+    reason;
+  - the connect body carries `app`;
+  - switching back to "On a server" restores the deploy wait and the Cloudflare card;
+  - axe is clean.
+- Screenshot of the CI tab checked.
+
+- Runs from VeriQ's server never target 127.0.0.1 now. Before, that was only implied by
+  verification being impossible there; now readiness refuses it, so VeriQ's server never
+  tests its own localhost. The dev/test flag `ALLOW_LOCAL_TARGETS` (refused in production,
+  like `ALLOW_PRIVATE_WEBHOOKS`) keeps 127.0.0.1 an ordinary server where VeriQ and the test
+  site share one machine: the runner tests and the dashboard e2e use it.
+  - Environment responses carry `runsInGitHub`, computed by the server with that flag, and
+    the verify panel uses it.
+  - `onboarding.test.ts` checks the flag (no "runs in GitHub", verification asked, readiness
+    as before) and its refusal in production.
+  - The e2e for the "Runs in GitHub" panel sets the field the way a customer's server returns
+    it.
+
+**Not verified here:** a real GitHub runner starting real service containers. The services
+block passes actionlint and follows GitHub's documented format, but the end-to-end run in
+GitHub is the customer's first run.
+
 ## Each environment waits for its own deploy; a failed deploy shows in VeriQ — 13 December 2026
 
 **Why:** Rewaldo's push failed with `Deploy check "Workers Builds: rewaldo-staging-business"

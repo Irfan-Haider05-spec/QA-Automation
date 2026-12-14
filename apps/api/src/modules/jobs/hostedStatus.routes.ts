@@ -25,7 +25,7 @@ HostedStatusRouter.get(
       );
       const envs = await q<any>("select * from environments where project_id = $1 order by created_at", [req.params.projectId]);
       const environments = [];
-      for (const e of envs) environments.push({ id: e.id, name: e.name, ...(await readiness(q, req.params.projectId, e)) });
+      for (const e of envs) environments.push({ id: e.id, name: e.name, ...(await readiness(q, req.params.projectId, e, { allowLocal: deps(req).config.ALLOW_LOCAL_TARGETS })) });
       return {
         enabled: !!deps(req).config.RUNNER_TOKEN,
         profile: p ? {

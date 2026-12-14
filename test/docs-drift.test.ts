@@ -16,9 +16,10 @@ const files = (dir: string, ext: RegExp): string[] => fs.readdirSync(path.join(r
 const read = (f: string) => fs.readFileSync(f, 'utf8');
 const guideFile = path.join(root, 'apps/dashboard/src/pages/Guide.tsx');
 const tourFile = path.join(root, 'apps/dashboard/src/components/Tour.tsx');
-// Where a name can live: the dashboard (not the guide itself), the engine's messages, shared code
+// Where a name can live: the dashboard (not the guide itself), the engine's messages, shared code,
+// and the GitHub Action's steps and scripts (its step names and messages show in the job's log)
 const app = files('apps/dashboard/src', /\.tsx?$/).filter((f) => f !== guideFile).map(read).join('\n').replace(/\s+/g, ' ');
-const engine = [...files('src', /\.ts$/), ...files('packages/shared/src', /\.ts$/)].map(read).join('\n').replace(/\s+/g, ' ');
+const engine = [...files('src', /\.ts$/), ...files('packages/shared/src', /\.ts$/), path.join(root, 'action.yml'), ...files('action', /\.sh$/)].map(read).join('\n').replace(/\s+/g, ' ');
 const has = (text: string, term: string) => term.split('…').map((p) => p.trim()).filter(Boolean).every((p) => text.toLowerCase().includes(p.toLowerCase()));
 
 test('every name the integration guide marks as part of the app exists in the app, or in what a run prints', () => {

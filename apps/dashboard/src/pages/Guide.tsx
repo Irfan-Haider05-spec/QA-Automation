@@ -36,6 +36,29 @@ export function GuidePage() {
         </div>
       </section>
 
+      <section className="panel" aria-labelledby="ways-h">
+        <div className="panel-head"><h2 id="ways-h">Which way fits your project?</h2></div>
+        <div className="panel-body">
+          <p>You don't need a server or a domain to start. Pick the first one that matches where your code is today:</p>
+          <ul className="bullets">
+            <li>
+              <b>Only on GitHub, not hosted yet.</b> In <Ui>CI setup</Ui>, choose <Ui>Not hosted yet: start it in GitHub for each test</Ui>.
+              Each pull request, push and night, GitHub starts your app (with a fresh database if you tick one), VeriQ tests it there and stops it.
+              Give the environment the URL <code>http://127.0.0.1:&lt;port&gt;</code> and create its test accounts in your <Ui>Seed command</Ui>. No domain, no verification, no server cost.
+            </li>
+            <li>
+              <b>On free hosting</b> (Vercel, Netlify, Cloudflare Pages, Render…). Use the address it gives you (e.g. <code>my-app.vercel.app</code>) as the environment's URL and keep
+              <Ui> On a server: your staging, or free hosting such as Vercel, Netlify or Render</Ui>. Tests from GitHub need no verification; to also run tests from VeriQ (<Ui>Run now</Ui>, schedules), verify it with the route method: for a static site, put the file in <code>public/.well-known/</code>.
+            </li>
+            <li><b>On your own staging server.</b> The fast path below.</li>
+            <li>
+              <b>Any of these, from the first minute:</b> every pull request already gets the checks that only read the code (committed secrets, routes without auth, missing validation),
+              with nothing running at all. And <code>qa run --suite local --upload</code> tests the app on your own computer and sends the result here.
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <section className="panel" aria-labelledby="fast-h" data-testid="guide-fast-path">
         <div className="panel-head"><h2 id="fast-h">{github ? "Fastest: connect a GitHub repository" : "Set up a project on this platform"}</h2></div>
         <div className="panel-body">
@@ -82,6 +105,7 @@ export function GuidePage() {
         <div className="panel-body">
           <p>The code wasn't tested: the environment couldn't be reached or a test account couldn't log in. The run's page and the GitHub job's log say why:</p>
           <ul className="bullets">
+            <li><Ui>Your app couldn't be prepared in GitHub</Ui>, <Ui>Your app stopped right after starting in GitHub</Ui> or <Ui>Your app didn't answer</Ui>: for an app that runs in GitHub. The job's <Ui>Your app's log, then stop it</Ui> step shows its output. Usually a missing secret (add it under <Ui>Secrets your app needs</Ui>), a wrong <Ui>Start command</Ui>, or an app that doesn't listen on the <Ui>Port</Ui> (it gets PORT).</li>
             <li><Ui>Your deploy failed, so nothing new was tested</Ui>: your host's build of this commit failed (for example a Cloudflare Workers build), so VeriQ didn't test the old version. Open the build log the message links to, fix the build, then push again. Each environment waits only for its own build: a failed build of one dashboard doesn't stop the test of another.</li>
             <li><Ui>Cloudflare's bot check stopped the browser</Ui>: add a token under <Ui>Cloudflare bot protection</Ui> in <Ui>CI setup</Ui>.</li>
             <li><b>the login request … answered 401</b> (or "Invalid credentials"): the test account's email or password doesn't match staging. Fix it in <Ui>Environments</Ui>.</li>

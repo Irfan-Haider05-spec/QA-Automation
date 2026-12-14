@@ -5,7 +5,7 @@ import { keys, useApiKeys, useDeployments, useEnvironments, useGitHub } from "..
 import { api, PLATFORM_URL } from "../../api/client";
 import type { Credential, Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
-import { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, RUNNER_LABELS_RE, isFrontend, workflowYaml } from "../../lib/ci";
+import { APP_DATABASES, appProblem, configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppDatabase, type AppInGitHub } from "../../lib/ci";
 import { Button, Empty, ErrorAlert, Field, Input, Loading, RunStatusLabel, When } from "../../components/ui";
 import { ConnectGitHub } from "./ConnectGitHub";
 import { CloudflareCard } from "./CloudflareCard";
@@ -73,7 +73,11 @@ export function CiTab() {
   const keysQ = useApiKeys(orgId, projectId, can("apiKeys.manage"));
   // null = not chosen yet (pick the first environment); "" = the user chose pull requests only
   const [picked, setPicked] = useState<string | null>(null);
-  const [branch, setBranch] = useState("staging");
+  // Where the app runs for tests: on a server (staging, free hosting) or started in GitHub (not hosted yet). null = from the environment
+  const [modePicked, setMode] = useState<"hosted" | "github" | null>(null);
+  const [branchTyped, setBranch] = useState<string | null>(null);
+  const [appForm, setAppForm] = useState({ start: "", port: "", build: "", seed: "", install: "", dir: "", readyPath: "", secrets: "" });
+  const [databases, setDatabases] = useState<AppDatabase[]>([]);
   const [deployChecks, setDeployChecks] = useState(DEFAULT_DEPLOY_CHECKS);
   const frontend = isFrontend(project.stack);
   const checksValid = DEPLOY_CHECKS_RE.test(deployChecks.trim());
@@ -83,9 +87,15 @@ export function CiTab() {
   const github = useGitHub(orgId);
   // Frontend: one environment per dashboard host, all tested (by default every one with dashboards)
   const [pickedMany, setPickedMany] = useState<string[] | null>(null);
-  const envId = picked ?? envs.data?.[0]?.id ?? "";
+  const urlsOf = (e: { apiBaseUrl: string | null; webApps: Array<{ baseUrl: string }> }) => [e.apiBaseUrl, ...e.webApps.map((w) => w.baseUrl)].filter(Boolean) as string[];
+  const local = (e: { apiBaseUrl: string | null; webApps: Array<{ baseUrl: string }> }) => urlsOf(e).some((u) => isLoopbackUrl(u));
+  // An environment on 127.0.0.1 means the app runs in GitHub: start there and pick it
+  const mode = modePicked ?? ((envs.data ?? []).some(local) ? "github" : "hosted");
+  const inGitHub = mode === "github";
+  const branch = branchTyped ?? (inGitHub ? "main" : "staging");
+  const envId = picked ?? (inGitHub ? (envs.data ?? []).find(local)?.id : undefined) ?? envs.data?.[0]?.id ?? "";
   const setEnvId = (v: string) => setPicked(v);
-  const selected = frontend
+  const selected = frontend && !inGitHub
     ? (envs.data ?? []).filter((e) => (pickedMany ? pickedMany.includes(e.id) : e.webApps.length > 0))
     : (envs.data ?? []).filter((e) => e.id === envId);
   const env = selected[0] ?? null;
@@ -106,25 +116,48 @@ export function CiTab() {
   const base = `/o/${orgId}/projects/${projectId}`;
 
   const selectedIds = selected.map((e) => e.id).join(",");
+  // The app in GitHub: its port comes from the environment's 127.0.0.1 URL when there is one
+  const envUrl = env ? (frontend ? env.webApps[0]?.baseUrl : env.apiBaseUrl) : null;
+  const envPort = envUrl && isLoopbackUrl(envUrl) ? Number(new URL(envUrl).port || 80) : null;
+  const defaults = frontend
+    ? { start: "npx vite preview --host 127.0.0.1 --port " + (envPort ?? 4173), build: "npm run build" }
+    : { start: "npm start", build: "" };
+  const appSettings: AppInGitHub = {
+    start: (appForm.start || defaults.start).trim(), port: Number(appForm.port || envPort || (frontend ? 4173 : 3000)),
+    build: (appForm.build || defaults.build).trim() || undefined, seed: appForm.seed.trim() || undefined, install: appForm.install.trim() || undefined,
+    dir: appForm.dir.trim() || undefined, readyPath: appForm.readyPath.trim() || undefined,
+    databases: databases.length ? databases : undefined,
+    secrets: appForm.secrets.split(",").map((x) => x.trim()).filter(Boolean),
+  };
+  if (!appSettings.secrets!.length) delete appSettings.secrets;
+  const appError = inGitHub ? appProblem(appSettings) : null;
+  // The environment must point into GitHub's runner, on the app's port
+  const envAway = inGitHub && env ? urlsOf(env).find((u) => !isLoopbackUrl(u)) : undefined;
+  const portMismatch = inGitHub && !envAway && envPort !== null && !frontend && envPort !== appSettings.port;
   const workflow = useMemo(
-    () => workflowYaml({
-      platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, environmentIds: frontend ? selected.map((e) => e.id) : undefined,
-      stagingBranch: branch.trim() || "staging", platformAccounts, frontend, deployChecks: checksValid ? deployChecks : DEFAULT_DEPLOY_CHECKS,
-      runnerLabels: runnerValid ? runner : "",
-    }),
+    () => {
+      if (appError) return `# Fix the setting above first: ${appError}\n`;
+      return workflowYaml({
+        platformUrl: PLATFORM_URL, environmentId: env?.id ?? null, environmentIds: frontend ? selected.map((e) => e.id) : undefined,
+        stagingBranch: branch.trim() || (inGitHub ? "main" : "staging"), platformAccounts, frontend, deployChecks: checksValid ? deployChecks : DEFAULT_DEPLOY_CHECKS,
+        runnerLabels: runnerValid ? runner : "", app: inGitHub ? appSettings : undefined,
+      });
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedIds, branch, platformAccounts, frontend, deployChecks, checksValid, runner, runnerValid],
+    [selectedIds, branch, platformAccounts, frontend, deployChecks, checksValid, runner, runnerValid, inGitHub, JSON.stringify(appSettings), appError],
   );
   const config = useMemo(
     () => configTs({
       projectName: project.name, stack: project.stack,
       accounts: selected.flatMap((e, i) => (credQueries[i]?.data ?? []).map((c) => ({ name: c.name, role: c.role, environmentId: e.id }))),
       webApps: frontend ? selected.flatMap((e) => e.webApps.map((w) => ({ ...w, environmentId: e.id }))) : undefined,
+      appInGitHub: inGitHub,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [project.name, project.stack, selectedIds, credsKey, frontend],
+    [project.name, project.stack, selectedIds, credsKey, frontend, inGitHub],
   );
   const bare = frontend ? selected.filter((e) => !e.webApps.length) : [];
+  const setApp = (k: keyof typeof appForm) => (e: { target: { value: string } }) => setAppForm({ ...appForm, [k]: e.target.value });
 
   if (envs.isLoading) return <Loading />;
   if (envs.error) return <ErrorAlert error={envs.error} />;
@@ -133,9 +166,14 @@ export function CiTab() {
       <section className="panel" aria-labelledby="ci-h">
         <div className="panel-head"><h2 id="ci-h">Run the QA agent in GitHub Actions</h2></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
-          <p className="muted">Every pull request gets a comment and a "QA gate" check; every staging deploy is tested and recorded here.</p>
+          <p className="muted">Every pull request gets a comment and a "QA gate" check; every run is recorded here.</p>
+          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend style={{ padding: 0 }}>Where does your app run for tests?</legend>
+            <label className="check"><input type="radio" name="where" checked={!inGitHub} onChange={() => setMode("hosted")} /><span>On a server: your staging, or free hosting such as Vercel, Netlify or Render <span className="muted small">(tested after each deploy)</span></span></label>
+            <label className="check"><input type="radio" name="where" checked={inGitHub} onChange={() => setMode("github")} /><span>Not hosted yet: start it in GitHub for each test <span className="muted small">(no server, domain or verification; every pull request is tested running)</span></span></label>
+          </fieldset>
           <div className="form-grid">
-            {frontend ? (
+            {frontend && !inGitHub ? (
               <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend style={{ padding: 0 }}>Staging environments</legend>
                 {envs.data!.map((e) => (
@@ -147,17 +185,49 @@ export function CiTab() {
                 <span className="hint">One per dashboard host; each gets its own staging job. None = pull-request checks only.</span>
               </fieldset>
             ) : (
-              <Field label="Staging environment" hint="Leave empty for pull-request checks only">
+              <Field label={inGitHub ? "Environment" : "Staging environment"} hint={inGitHub ? `Its URL${frontend ? "s" : ""} on http://127.0.0.1 and its test accounts. ${frontend ? "" : "None: no test accounts, so only checks without a login run."}` : "Leave empty for pull-request checks only"}>
                 {(id) => (
                   <select id={id} className="input" value={envId} onChange={(e) => setEnvId(e.target.value)}>
-                    <option value="">None (pull requests only)</option>
+                    <option value="">{inGitHub ? "None" : "None (pull requests only)"}</option>
                     {envs.data!.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                   </select>
                 )}
               </Field>
             )}
-            <Field label="Branch that deploys to staging" hint="A push to it runs the staging check. The setup pull request opens into it.">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!env} />}</Field>
-            {frontend && (
+            {inGitHub ? (
+              <Field label="Branch to test on every push" hint="Pull requests are tested too. The setup pull request opens into it.">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} />}</Field>
+            ) : (
+              <Field label="Branch that deploys to staging" hint="A push to it runs the staging check. The setup pull request opens into it.">{(id) => <Input id={id} value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!env} />}</Field>
+            )}
+            {inGitHub && (
+              <>
+                <Field label="Start command" hint={frontend ? "Serves the built dashboards and keeps running." : "Starts your API and keeps running. It gets PORT and, for each database below, its URL (DATABASE_URL…)."}>
+                  {(id) => <Input id={id} value={appForm.start || defaults.start} onChange={setApp("start")} />}
+                </Field>
+                <Field label="Port" hint={envPort ? `From ${env!.name}'s URL.` : "The port it listens on."}>
+                  {(id) => <Input id={id} inputMode="numeric" value={appForm.port || String(envPort ?? (frontend ? 4173 : 3000))} onChange={setApp("port")} />}
+                </Field>
+                <Field label="Build command" hint="Optional. Runs before the start.">{(id) => <Input id={id} value={appForm.build || defaults.build} placeholder="None" onChange={setApp("build")} />}</Field>
+                <Field label="Seed command" hint="Optional. Fills the fresh database before the start; create the environment's test accounts here.">{(id) => <Input id={id} value={appForm.seed} placeholder="e.g. npm run seed" onChange={setApp("seed")} />}</Field>
+                <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+                  <legend style={{ padding: 0 }}>Databases</legend>
+                  {(Object.keys(APP_DATABASES) as AppDatabase[]).map((d) => (
+                    <label key={d} className="check">
+                      <input type="checkbox" checked={databases.includes(d)} onChange={(e) => setDatabases(e.target.checked ? [...databases, d] : databases.filter((x) => x !== d))} />
+                      <span>{APP_DATABASES[d].label} <span className="muted small mono">{Object.keys(APP_DATABASES[d].env).join(", ")}</span></span>
+                    </label>
+                  ))}
+                  <span className="hint">A fresh, empty one for every run, so tests may create and change data.</span>
+                </fieldset>
+                <Field label="Secrets your app needs" hint="Optional. Names of repository secrets (comma-separated, e.g. JWT_SECRET, STRIPE_TEST_KEY); the app gets each as an environment variable. Use test keys, never live ones.">
+                  {(id) => <Input id={id} value={appForm.secrets} placeholder="None" onChange={setApp("secrets")} />}
+                </Field>
+                <Field label="Install command" hint="Optional. Empty: from your lockfile (npm ci, yarn or pnpm).">{(id) => <Input id={id} value={appForm.install} placeholder="From the lockfile" onChange={setApp("install")} />}</Field>
+                <Field label="App folder" hint="Optional. Where the app is in the repository.">{(id) => <Input id={id} value={appForm.dir} placeholder="The repository root" onChange={setApp("dir")} />}</Field>
+                <Field label="Ready path" hint="Optional. VeriQ waits until it answers.">{(id) => <Input id={id} value={appForm.readyPath} placeholder="/" onChange={setApp("readyPath")} />}</Field>
+              </>
+            )}
+            {frontend && !inGitHub && (
               <Field
                 label="Deploy checks to wait for"
                 hint="The check your host adds to each commit while it deploys staging, e.g. Cloudflare's “Workers Builds: <worker>”, Vercel or Netlify. * matches anything; separate several with commas. Each environment waits only for its own: a check named after another environment (e.g. …-business) is skipped by the other environments' jobs."
@@ -166,24 +236,33 @@ export function CiTab() {
                 {(id) => <Input id={id} value={deployChecks} onChange={(e) => setDeployChecks(e.target.value)} disabled={!env} />}
               </Field>
             )}
-            <Field
+            {!inGitHub && <Field
               label="Runner for staging and nightly"
               hint="Empty: GitHub's runners (the usual choice; with Cloudflare, use Cloudflare bot protection below). For other bot protection, run these jobs on your own runner with a fixed IP that you allow: give its labels, e.g. self-hosted, veriq. Pull request checks stay on GitHub's runners."
               error={runnerValid ? undefined : "Up to 5 labels, comma-separated: letters, digits, _ . or -"}
             >
               {(id) => <Input id={id} value={runner} placeholder="GitHub's runners" onChange={(e) => setRunner(e.target.value)} disabled={!env} />}
-            </Field>
+            </Field>}
           </div>
+          {appError && <div className="alert" role="alert">{appError}</div>}
+          {envAway && (
+            <div className="alert" role="alert">
+              <b>{env!.name}</b> points to {envAway}. When the app runs in GitHub, its URL is http://127.0.0.1:{appSettings.port}{frontend ? " (one per dashboard)" : ""}: use an environment with that URL, or add one on the <Link to={`${base}/environments`}>Environments</Link> tab.
+            </div>
+          )}
+          {portMismatch && <div className="alert" role="alert"><b>{env!.name}</b> uses port {envPort}, but the app is started on port {appSettings.port}. Make them the same.</div>}
+          {inGitHub && frontend && !env && <div className="alert" role="alert">Pick the environment with your dashboards on http://127.0.0.1:{appSettings.port}, or add one on the <Link to={`${base}/environments`}>Environments</Link> tab.</div>}
           {bare.length > 0 && (
             <div className="alert" role="alert">
               Add the staging dashboards to <b>{bare.map((e) => e.name).join(" and ")}</b> on the <Link to={`${base}/environments`}>Environments</Link> tab (web apps: URL, login page, test account), or untick {bare.length > 1 ? "them" : "it"}. The staging job opens them in a browser.
             </div>
           )}
-          {!envs.data!.length && <p className="muted small">No environments yet. <Link to={`${base}/environments`}>Add staging</Link> to also test deploys.</p>}
+          {!envs.data!.length && <p className="muted small">No environments yet: pull requests still get the checks that read the code. <Link to={`${base}/environments`}>Add an environment</Link> with your staging or free-hosting URL, or with http://127.0.0.1:&lt;port&gt; if the app isn't hosted, to test the running app with its test accounts.</p>}
         </div>
       </section>
-      <ConnectGitHub project={project} env={env} environments={frontend ? selected : undefined} branch={branch} deployChecks={frontend ? (checksValid ? deployChecks.trim() : null) : undefined} runnerLabels={runnerValid ? runner.trim() : null} />
-      <CloudflareCard project={project} />
+      <ConnectGitHub project={project} env={env} environments={frontend ? selected : undefined} branch={branch} deployChecks={frontend ? (checksValid ? deployChecks.trim() : null) : undefined} runnerLabels={runnerValid ? runner.trim() : null}
+        app={inGitHub ? (appError || envAway || portMismatch || (frontend && !env) ? null : appSettings) : undefined} />
+      {!inGitHub && <CloudflareCard project={project} />}
       <section className="panel" aria-labelledby="ci-manual-h">
         <div className="panel-head"><h2 id="ci-manual-h">{github.data?.enabled ? "Or set it up by hand" : "Set it up"}</h2></div>
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
@@ -192,7 +271,8 @@ export function CiTab() {
               {activeKeys.length ? <>Use an API key from <Link to={`${base}/api-keys`}>API keys</Link> ({activeKeys.length} active).</> : <><Link to={`${base}/api-keys`}>Create an API key</Link> for this project.</>}{" "}
               Add it to the repository as the secret <code>QA_PLATFORM_API_KEY</code> (Settings → Secrets and variables → Actions).
             </li>
-            {env && !frontend && <li>Add the repository variable <code>QA_STAGING_URL</code>{env.apiBaseUrl && <> = <code>{env.apiBaseUrl}</code></>}.</li>}
+            {env && !frontend && !inGitHub && <li>Add the repository variable <code>QA_STAGING_URL</code>{env.apiBaseUrl && <> = <code>{env.apiBaseUrl}</code></>}.</li>}
+            {inGitHub && appSettings.secrets?.length ? <li>Add your app's secrets to the repository: {appSettings.secrets.map((n, i) => <span key={n}>{i ? ", " : ""}<code>{n}</code></span>)}.</li> : null}
             <li>Commit the two files below to the repository.</li>
           </ol>
           {!platformAccounts && env && (

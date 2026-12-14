@@ -79,6 +79,7 @@ and run `npm run api:migrate` before `npm run api:dev`.
 | `SMTP_URL` / `MAIL_FROM` | – | – / `QA Platform <qa@localhost>` | outgoing mail for email notifications, e.g. `smtp://user:pass@smtp.example.com:587`; unset = email channels off |
 | `NOTIFY_INTERVAL_MS` | – | `10000` | how often queued notifications are sent |
 | `ALLOW_PRIVATE_WEBHOOKS` | – | `false` | allow webhooks/Slack to http or private addresses (dev/tests only; refused in production) |
+| `ALLOW_LOCAL_TARGETS` | – | `false` | treat 127.0.0.1/localhost environments as ordinary servers that runs from VeriQ may test (dev/tests only; refused in production). Off: such an environment "runs in GitHub" and only CI tests it |
 | `LOG_FORMAT` | – | `json` in production, `off` in tests, `text` otherwise | request logs: `json`, `text` or `off` |
 | `METRICS_TOKEN` | – | – | turns on `GET /metrics` (Prometheus), Bearer token ≥ 16 chars |
 | `APP_URL` | – | – | public dashboard URL, e.g. `https://qa.example.com`; runs then return a `runUrl` used in PR comments and commit statuses |
