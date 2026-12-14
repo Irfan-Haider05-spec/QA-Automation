@@ -8,6 +8,7 @@ export * from "./billing.js";
 export * from "./ci.js";
 export * from "./checks.js";
 export * from "./cloudflare.js";
+export * from "./readiness.js";
 
 // ─── Roles & permissions ──────────────────────────────────────────────────────
 
@@ -37,6 +38,8 @@ export const PERMISSIONS = {
   "uat.record": ["owner", "admin", "developer"],
   /** Sign off, reject or reopen a UAT release */
   "uat.decide": ["owner", "admin"],
+  /** Confirm a readiness item the team owns, or mark any item not applicable */
+  "readiness.mark": ["owner", "admin", "developer"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (role: Role, p: Permission) => (PERMISSIONS[p] as readonly Role[]).includes(role);
@@ -61,6 +64,8 @@ export const FindingUploadSchema = z.object({
   owasp: z.array(z.string().max(100)).max(20).optional(),
   remediation: z.string().max(5000).optional(),
   flaky: z.boolean().optional(),
+  /** Production-readiness items the finding is about; ids this platform doesn't know are dropped */
+  readiness: z.array(z.string().regex(/^[a-z0-9-]{1,50}$/)).max(10).optional(),
 });
 
 export const PluginResultUploadSchema = z.object({
@@ -77,6 +82,9 @@ export const PluginResultUploadSchema = z.object({
     tags: z.array(z.string().min(1).max(50)).max(20).optional(),
     ms: z.number().int().nonnegative().optional(),
   })).max(2000).optional(),
+  /** Production-readiness items the run exercised, with how many tests did so */
+  readiness: z.record(z.string().regex(/^[a-z0-9-]{1,50}$/), z.number().int().nonnegative().max(1_000_000))
+    .refine((r) => Object.keys(r).length <= 150, "At most 150 readiness items").optional(),
 });
 
 export const RUN_TRIGGERS = ["pr", "push", "deploy", "schedule", "manual"] as const;

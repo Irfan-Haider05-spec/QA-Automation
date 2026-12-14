@@ -94,9 +94,23 @@ export function GuidePage() {
           <ul className="bullets">
             <li><Ui>Runs</Ui>: every run, from GitHub or this platform. <Ui>Test runs</Ui> tested the code; <Ui>Couldn't test</Ui> lists runs stopped by a setup problem, with what stopped each one. Those open no issues.</li>
             <li><Ui>Issues</Ui>: each problem once, however often it's found, with where it is (pages and elements, or file and line), how to fix it and how it was found.</li>
-            <li><Ui>Reports</Ui>: quality over a period for a client or a project. The pass rate counts only runs that tested the code; download it as PDF or CSV, or share a link.</li>
+            <li><Ui>Readiness</Ui>: a 103-item production checklist and what is shown to be in place, by VeriQ's tests or the team's word.</li>
+            <li><Ui>Reports</Ui>: quality over a period for a client or a project, with its production readiness. The pass rate counts only runs that tested the code; download it as PDF or CSV, or share a link.</li>
             <li>In GitHub: a "QA gate" status on each commit and the job's log, which names every problem and its cause.</li>
           </ul>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="rd-guide-h">
+        <div className="panel-head"><h2 id="rd-guide-h">Production readiness</h2></div>
+        <div className="panel-body">
+          <p>The <Ui>Readiness</Ui> tab of a project lists 103 things a team should have before real users arrive, and how each one is known:</p>
+          <ul className="bullets">
+            <li><b>VeriQ checks it</b> (CORS, cross-site scripting, upload limits, certificates…): <Ui>Verified by VeriQ</Ui> only when a run in the last 30 days actually tested it and found nothing. A check that was skipped, or not set up for that item, proves nothing; <Ui>Not tested yet</Ui> names the check to turn on. Such an item can be marked not applicable, never "in place".</li>
+            <li><b>Your test</b> (refunds, plan limits, transactions…): tag an API scenario or a DB rule with <code>readiness:</code> and the item's id (for example <code>readiness:refunds</code>). A passing one verifies the item; a failing one is a problem. Or confirm it yourself.</li>
+            <li><b>Team confirms</b> (backups, postmortems, feature flags): press <Ui>Confirm</Ui> and say what is in place, with a link if you have one. It is asked again after 90 days.</li>
+          </ul>
+          <p className="muted small">Items marked <Ui>Check in development</Ui> get their own VeriQ check soon. The client report shows only each item's status, never the team's notes or links.</p>
         </div>
       </section>
 

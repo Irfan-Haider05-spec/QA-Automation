@@ -524,6 +524,12 @@ steps and mongo-indexes live mode against the real server.
 - Cloudflare bot protection without a runner of your own: a Cloudflare token set once in CI
   setup lets each staging or nightly run allow its own GitHub runner's IP for the run and
   remove it afterwards. No workflow change is needed and VeriQ's servers do no extra work.
+- Production readiness: every project shows a 103-item checklist with how each item is known.
+  - An item VeriQ checks counts only when a recent run actually tested it.
+  - Business items count through tagged scenarios and DB rules.
+  - What no tool can test, the team confirms, and it expires after 90 days.
+  - Client reports and share links carry the statuses only.
+  - 27 items are marked "check in development" until their checks exist.
 - No server or domain needed. An app that isn't hosted yet runs inside GitHub for every pull
   request, push and night (fresh databases, the secrets the team names) and is tested there.
   Free hosting addresses work as environment URLs, and tests from GitHub never need domain

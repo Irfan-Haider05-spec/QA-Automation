@@ -3,7 +3,8 @@
  * printed to PDF (see the print rules in app.css). Plain language, no evidence.
  */
 import { useEffect, useRef, useState } from "react";
-import type { Report } from "../api/types";
+import { READINESS_AREAS } from "@qa/shared";
+import type { Report, ReadinessStatus } from "../api/types";
 import { SeverityLabel } from "./ui";
 
 const SEV = ["critical", "high", "medium", "low", "info"] as const;
@@ -108,6 +109,61 @@ export function Linked({ text }: { text: string }) {
   return <>{text.split(/(https:\/\/[^\s<>"]+)/).map((part, i) => (i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part))}</>;
 }
 
+const RD_LABEL: Record<ReadinessStatus, string> = {
+  verified: "Verified by VeriQ", issue: "Problem found", accepted: "Accepted risk", confirmed: "Confirmed by the team", expired: "Confirmation expired",
+  not_applicable: "Not applicable", not_tested: "Not checked", coming: "Not checked", needs_evidence: "Not confirmed",
+};
+
+/** Production readiness: what is shown to be in place, and by whom. A client sees statuses only. */
+function ReadinessSection({ readiness, single }: { readiness: NonNullable<Report["readiness"]>; single: boolean }) {
+  return (
+    <section aria-labelledby="rr-h">
+      <h2 id="rr-h">Production readiness</h2>
+      <p className="small muted">
+        Of a {readiness[0].summary.total}-item production checklist: "Verified by VeriQ" means a VeriQ test of the item ran in the 30 days before the report's end and found no problem.
+        "Confirmed by the team" covers what no outside tool can test (backups, incident practice), as stated by the team.
+      </p>
+      <div className="table-wrap"><table className="table compact">
+        <thead><tr>{!single && <th>Project</th>}<th className="num">Shown in place</th><th className="num">Verified by VeriQ</th><th className="num">Confirmed by the team</th><th className="num">Problems</th><th className="num">Not checked</th><th className="num">Not applicable</th></tr></thead>
+        <tbody>
+          {readiness.map((p) => (
+            <tr key={p.project}>
+              {!single && <td>{p.project}</td>}
+              <td className="num" data-testid="readiness-ready"><strong>{p.summary.ready}%</strong></td>
+              <td className="num">{p.summary.verified}</td>
+              <td className="num">{p.summary.confirmed}</td>
+              <td className="num">{p.summary.issues}</td>
+              <td className="num">{p.summary.notTested + p.summary.coming + p.summary.needsEvidence + p.summary.expired}</td>
+              <td className="num">{p.summary.notApplicable}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      {single && readiness[0].items.length > 0 && (
+        <div style={{ display: "grid", gap: 12 }} data-testid="readiness-items">
+          {Object.entries(READINESS_AREAS).map(([area, label]) => {
+            const items = readiness[0].items.filter((i) => i.area === area);
+            return items.length ? (
+              <div key={area} className="table-wrap"><table className="table compact" aria-label={label}>
+                <thead><tr><th colSpan={3}>{label}</th></tr></thead>
+                <tbody>
+                  {items.map((i) => (
+                    <tr key={`${i.n}-${i.title}`}>
+                      <td className="num muted" style={{ width: 40 }}>{i.n || "+"}</td>
+                      <td>{i.title}{i.problems > 0 && <span className="small muted"> · {i.problems} open problem{i.problems === 1 ? "" : "s"}</span>}</td>
+                      <td className="nowrap"><span className={`status rd-${i.status}`}>{RD_LABEL[i.status]}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            ) : null;
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ReportView({ report: r }: { report: Report }) {
   const t = r.totals;
   return (
@@ -162,6 +218,8 @@ export function ReportView({ report: r }: { report: Report }) {
           </table></div>
         </section>
       )}
+
+      {!!r.readiness?.length && <ReadinessSection readiness={r.readiness} single={r.scope.type === "project"} />}
 
       {!!r.checks?.length && (
         <section aria-labelledby="rc-h">

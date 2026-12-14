@@ -265,6 +265,23 @@ A criterion linked to an API scenario shows the scenario's latest uploaded resul
 link to its run; one click attaches that run as evidence. The criterion form suggests the
 scenario names from recent runs.
 
+## Production readiness
+
+Each project's **Readiness** tab tracks a 103-item production checklist (database, performance,
+reliability, security, delivery, payments, privacy, AI) plus VeriQ's own extra checks, and says
+how each item is known: VeriQ's tests, the team's own tagged tests, or the team's confirmation.
+- An item VeriQ checks is verified only by a run in the last 30 days that actually tested it
+  and found nothing. The engine records per check which items it exercised (from its settings,
+  e.g. `web-client-security` tests cross-site scripting only with XSS cases), and tags each
+  finding with its item (the check's tags, its rules, the CWE).
+- API scenarios and DB rules tagged `readiness:<id>` verify business items such as refunds.
+- Items no tool can test (backups, postmortems) are confirmed by the team, with a note and an
+  optional link, and asked again after 90 days.
+- Reports and share links include the statuses, never the notes or links.
+
+The full list, with each item's id, how it is known and today's limits, is in
+[docs/READINESS.md](docs/READINESS.md) (generated from `packages/shared/src/readiness.ts`).
+
 ## Running the platform on a server
 
 `deploy/` has everything for one server with Docker Compose: PostgreSQL, the API, the

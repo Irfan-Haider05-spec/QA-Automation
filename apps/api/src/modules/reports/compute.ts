@@ -11,6 +11,7 @@ import type { Query } from "../../db/index.js";
 import { notFound } from "../../lib/http.js";
 import { loadProject } from "../../lib/context.js";
 import { checkInfo } from "@qa/shared";
+import { computeReadiness } from "../readiness/compute.js";
 
 const SEV = ["critical", "high", "medium", "low", "info"] as const;
 type Sev = (typeof SEV)[number];
@@ -108,6 +109,21 @@ export async function computeReport(q: Query, scope: Scope, from: string, to: st
     days.push({ date, passed: dr.filter((r) => r.status === "passed").length, failed: dr.filter((r) => r.status === "failed").length, envError: dr.filter((r) => r.status === "env_error").length });
   }
 
+  // Production readiness at the end of the period. Only statuses and dates leave the team: the
+  // team's notes, evidence links and run details stay in the dashboard.
+  const asOf = new Date(Math.min(Date.now(), new Date(end).getTime()));
+  const readiness = await Promise.all(scope.projects.map(async (p) => {
+    const r = await computeReadiness(q, p.id, null, asOf);
+    return {
+      project: p.name, summary: r.summary,
+      items: scope.type === "project" ? r.items.map((i) => ({
+        n: i.n, area: i.area, title: i.title, status: i.status, mode: i.mode, limit: i.limit,
+        problems: i.problems.filter((x) => !x.accepted).length,
+        since: i.status === "verified" || i.status === "issue" || i.status === "accepted" ? i.evidence?.at ?? null : i.status === "confirmed" ? i.mark?.at ?? null : null,
+      })) : [],
+    };
+  }));
+
   const openBySeverity = zeroSev();
   for (const p of projects) for (const s of SEV) openBySeverity[s] += p.open[s];
   const totalRuns = runs.length;
@@ -117,6 +133,7 @@ export async function computeReport(q: Query, scope: Scope, from: string, to: st
 
   return {
     version: 1 as const,
+    readiness,
     org: { name: orgName },
     scope: { type: scope.type, id: scope.id, name: scope.name },
     period: { from, to },

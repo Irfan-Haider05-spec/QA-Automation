@@ -23,6 +23,7 @@ import { ProjectSettingsTab } from "./pages/project/ProjectSettings";
 import { CiTab } from "./pages/project/CiTab";
 import { SchedulesTab } from "./pages/project/SchedulesTab";
 import { UatTab, UatReleasePage } from "./pages/project/UatTab";
+import { ReadinessTab } from "./pages/project/ReadinessTab";
 import { ClientsPage } from "./pages/Clients";
 import { MembersPage } from "./pages/Members";
 import { AuditPage } from "./pages/Audit";
@@ -82,6 +83,7 @@ export function App() {
           <Route path="ci" element={<CiTab />} />
           <Route path="schedules" element={<SchedulesTab />} />
           <Route path="uat" element={<UatTab />} />
+          <Route path="readiness" element={<ReadinessTab />} />
           <Route path="uat/:releaseId" element={<UatReleasePage />} />
           <Route path="settings" element={<ProjectSettingsTab />} />
         </Route>

@@ -24,7 +24,8 @@ import { checkedPlugin } from "./support.js";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const relPattern = z.string().min(1).max(1024).refine((p) => !path.isAbsolute(p) && !p.split(/[\\/]/).includes(".."), "Use a path relative to the configuration directory");
-const tag = z.string().min(1).max(50).regex(/^[A-Za-z0-9_.-]+$/);
+// readiness:<item> links a scenario or rule to a production-readiness item
+const tag = z.string().min(1).max(50).regex(/^[A-Za-z0-9_.:-]+$/);
 const varName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, "Variable names use letters, digits and _");
 
 export const apiScenariosSchema = z.object({
@@ -179,6 +180,9 @@ export interface StepResult {
   name: string; method: string; path: string; account: string | null; status?: number; ms?: number;
   ok: boolean; errors: string[]; skipped?: string; snapshot?: "written" | "matched" | "missing" | "changed";
 }
+/** A failed scenario is a failed business flow, and a problem with each item it is tagged with (readiness:<id>) */
+const readinessOf = (tags: string[]) => ({ readiness: [...new Set(["business-flows", ...tags.flatMap((t) => t.startsWith("readiness:") ? [t.slice(10)] : [])])].slice(0, 10) });
+
 export interface ScenarioResult { name: string; file: string; tags: string[]; status: "passed" | "failed" | "skipped"; reason?: string; ms: number; steps: StepResult[]; cleanup: StepResult[] }
 
 interface RunState { vars: Record<string, unknown>; snapshotMissing: string[]; evidence?: { req: HttpRequest; res: HttpResponse }; db?: () => Promise<DbConn> }
@@ -383,7 +387,7 @@ export async function apiScenarios(ctx: RunContext, c: Config) {
         : `Scenario setup failed: ${result.reason}`;
       const ev = state.evidence;
       findings.push({
-        plugin: "api-scenarios", severity: s.severity as Severity, title: `API scenario failed: ${s.name}`, target: `${s.file} › ${s.name}`,
+        plugin: "api-scenarios", severity: s.severity as Severity, title: `API scenario failed: ${s.name}`, target: `${s.file} › ${s.name}`, ...readinessOf(s.tags),
         detail: `${detail}${s.description ? `\n\nScenario: ${s.description}` : ""}`, category: "regression", confidence: "high",
         remediation: "Fix the API behaviour, or, if the expected behaviour changed on purpose, update the scenario (and its snapshot with qa run --only api-scenarios --baseline).",
         ...(ev && failed ? { evidence: { url: ev.res.url, status: ev.res.status || undefined, curl: ctx.http.curl(ev.req), responseSnippet: ev.res.networkError ? undefined : responseEvidence(ev.res) } } : {}),

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import type { RunContext } from "./context.js";
 import type { PluginResult, QaPlugin } from "./types.js";
 import { findingSchema } from "./plugin-sdk.js";
+import { applyReadiness } from "./readiness.js";
 import { redactText, redactValue } from "./redact.js";
 import { sanitizeEvidenceText } from "./http.js";
 
@@ -94,7 +95,8 @@ async function runOne(p: QaPlugin, ctx: RunContext): Promise<PluginResult> {
     if (cases && (!Array.isArray(cases) || cases.length > 2000)) throw new Error("Plugin output must contain at most 2000 cases");
     const durationMs = Date.now() - started;
     ctx.log.info(`  ${p.name}: ${findings.length} finding(s) in ${(durationMs / 1000).toFixed(1)}s`);
-    return { plugin: p.name, status: findings.length ? "failed" : "passed", durationMs, findings, stats, ...(cases?.length ? { cases } : {}) };
+    return applyReadiness({ plugin: p.name, status: findings.length ? "failed" : "passed", durationMs, findings, stats, ...(cases?.length ? { cases } : {}) },
+      ctx.config.pluginSettings?.[p.name] as Record<string, unknown> | undefined);
   } catch (e: any) {
     if (e?.name === "SkipError") {
       ctx.log.info(`○ ${p.name}: skipped (${e.message})`);

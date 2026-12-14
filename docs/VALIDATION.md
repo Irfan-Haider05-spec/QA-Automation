@@ -1,5 +1,88 @@
 # VeriQ validation and fixes
 
+## Production readiness: catalog, evidence, team marks, client report (Phase 0a) — 14 December 2026
+
+**Why:** management will pitch VeriQ to software houses with a production-readiness checklist
+(103 items). A report that says "verified" must mean a test ran; nothing else may count.
+
+**Change:**
+- **Catalog**, `packages/shared/src/readiness.ts`: 103 items in VeriQ's own words, plus 18
+  "beyond the checklist" items (tenant isolation, committed secrets, …). Each item has an area
+  and a mode:
+  - auto 63, of which 27 are planned and have no check yet;
+  - scenario 17;
+  - team 23.
+
+  Each item also lists the checks that verify it, and an honest `limit` where today's checks
+  stop. `docs/READINESS.md` is generated from the catalog by `scripts/readiness-doc.ts`, and a
+  test keeps the two equal.
+- **Engine**, `src/core/readiness.ts`: every check result gets `readiness` (the items it
+  exercised, with test counts). Every finding gets the items it is about.
+  - Exercised is judged from the check's settings and outcome. `web-client-security` counts
+    for XSS only with XSS cases, `auth-session` for token rotation only with refresh settings,
+    `tls-dns-mail` for email only with a mail domain, and so on.
+  - Skipped or errored checks exercise nothing. A code scan (`sast`) proves no item clean by
+    itself.
+  - A finding's item comes, in order, from: the check's own tags; title rules for multi-item
+    checks; the CWE (37 mappings); the check's single item.
+  - `api-scenarios` and `db-checks` accept `readiness:<id>` tags. `db-checks` now reports each
+    rule as a case. A failed scenario is also a failed business flow.
+- **Platform:**
+  - Migration 020 adds `plugin_results.readiness` and `findings.readiness`, and the
+    `readiness_marks` table (RLS, one mark per project and item; "done" carries an expiry).
+  - Ingest drops item ids this platform doesn't know (version skew), and coverage from
+    skipped or errored checks.
+  - `computeReadiness`: per check, its latest result in runs that tested the code within
+    30 days, for the environment or with none. Open findings make an item "issue"; accepted
+    or ignored ones make it "accepted". CI, staging and pull requests tested running come from
+    VeriQ's own records. A 127.0.0.1 environment is not a staging server.
+  - Marks: "done" is refused for VeriQ-checked items, with the check to run; not applicable
+    is allowed for any item. A note is required, and a link must be https. Owner, admin and
+    developer may mark (a new `readiness.mark` permission); every mark and removal is audited.
+  - Reports (live and share links) add readiness per project: statuses, dates and problem
+    counts only, never notes, links, run ids or issue ids.
+- **Dashboard:**
+  - A Readiness tab with: the score, with VeriQ-verified and team-confirmed counted apart;
+    filters (needs attention first); items by area with evidence (checks, test counts, the
+    run), problems linked to their issues, the mark with expiry, "turn on <check>" for
+    untested items and the tag hint for scenario items.
+  - A mark dialog that offers only "not applicable" for VeriQ-checked items.
+  - A "Report for clients" link; the Reports page opens `?scope=project&id=`.
+  - The report view's readiness section prints every item for a project report.
+  - Audit labels for marks.
+- 30 checks had no plain-language name (reports showed their ids). Every check has one now,
+  and a test keeps it that way.
+- Docs updated: the guide's Readiness section, Where the results show, the Reports tour step,
+  README, PLUGINS (tags) and READINESS.md.
+
+**Runs:**
+- API `readiness.test.ts`: 9/9.
+  - Catalog shape: 103 in order, unique ids, mode counts, auto items name checks or are
+    planned.
+  - Nothing claimed before runs.
+  - Exercised-only verification, the latest result per check, two checks on one item,
+    accepted risk, and per-environment evidence (none = everywhere).
+  - Runs that couldn't test the code, and evidence older than 30 days, prove nothing.
+  - Platform items.
+  - Tagged scenarios and DB rules.
+  - Marks: refusals with reasons, validation, 90-day expiry, roles, removal, audit.
+  - Isolation from other organizations and other projects' environments.
+  - The report and share link carry statuses and leave out notes and links.
+- Engine `readiness-map.test.ts`: 6/6. Every catalog check exists; every check has a name;
+  coverage from settings; finding mapping; applyReadiness; the doc matches the catalog.
+- Dashboard e2e `readiness.spec.ts`: 3/3.
+  - The tab: summary, a problem linked to its issue, turn-on hint, filters, axe clean.
+  - Confirm with evidence; auto item only not applicable; remove.
+  - The client report: statuses present, notes and links absent.
+- Mutations caught:
+  - counting runs that couldn't test the code;
+  - allowing "done" on VeriQ-checked items;
+  - leaking the mark into reports;
+  - counting CSRF as tested without cases.
+
+**Not done yet (next phases):** the 27 planned checks; completing the partial ones (MongoDB-only
+indexes, pooling seen only under load, …); the setup wizard (Phase 0b).
+
 ## Testing without hosting: apps that run in GitHub, free hosting, code-only checks — 13 December 2026
 
 **Why:** a developer with code only on GitHub (no server, no domain) couldn't use VeriQ beyond

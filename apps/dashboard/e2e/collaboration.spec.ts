@@ -39,7 +39,9 @@ test("issue discussion displays comment markup as text and posts it", async () =
   await page.getByLabel("Add a comment").fill(comment);
   await page.getByRole("button", { name: "Post comment" }).click();
   const discussion = page.getByRole("region", { name: "Issue discussion" });
-  await expect(discussion.getByText(comment, { exact: true })).toBeVisible();
+  // The posted comment (a paragraph), not the box it was typed in, which is then emptied
+  await expect(discussion.getByRole("paragraph").filter({ hasText: comment })).toHaveText(comment);
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
   await expect(discussion.locator("img")).toHaveCount(0);
 });
 

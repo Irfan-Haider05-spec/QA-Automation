@@ -71,6 +71,8 @@ export interface Finding {
   owasp?: string[];
   remediation?: string;
   flaky?: boolean;
+  /** Production-readiness items this finding is about (src/core/readiness.ts fills it) */
+  readiness?: string[];
 }
 
 /** One named test a check ran (an API scenario), for evidence such as UAT criteria. */
@@ -90,6 +92,8 @@ export interface PluginResult {
   stats?: Record<string, number | string>;
   /** Named tests the check ran and their outcome (at most 2000). */
   cases?: CaseResult[];
+  /** Production-readiness items this run exercised, with how many tests did so */
+  readiness?: Record<string, number>;
 }
 
 export interface Logger {

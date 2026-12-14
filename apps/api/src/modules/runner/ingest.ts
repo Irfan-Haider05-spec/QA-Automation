@@ -11,9 +11,18 @@
  * - Setup problems (category "env": a test account that couldn't log in, a request that got
  *   no answer) are kept on the run but open no issue: they say nothing about the code.
  */
-import type { RunUpload } from "@qa/shared";
+import { isReadinessId, type RunUpload } from "@qa/shared";
 import type { Query } from "../../db/index.js";
 import { recordRunUsage, type BillingConfig } from "../../lib/billing.js";
+
+/** Readiness item ids this platform knows (a newer engine may send more); null when none */
+const readinessIds = (ids: string[] | undefined) => { const known = [...new Set((ids ?? []).filter(isReadinessId))]; return known.length ? known : null; };
+/** What a check exercised, limited to known items; null when nothing */
+function readinessCoverage(pr: { status: string; readiness?: Record<string, number> }) {
+  if (pr.status !== "passed" && pr.status !== "failed") return null;
+  const known = Object.entries(pr.readiness ?? {}).filter(([id, n]) => isReadinessId(id) && n > 0);
+  return known.length ? JSON.stringify(Object.fromEntries(known)) : null;
+}
 
 export interface IngestResult {
   runId: string;
@@ -51,8 +60,8 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
 
   for (const pr of run.results) {
     await q(
-      "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count) values (app_org(), $1, $2, $3, $4, $5, $6, $7)",
-      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, pr.stats ? JSON.stringify(pr.stats) : null, pr.findings.length],
+      "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count, readiness) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8)",
+      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, pr.stats ? JSON.stringify(pr.stats) : null, pr.findings.length, readinessCoverage(pr)],
     );
     if (pr.cases?.length) {
       // One statement per check: names, outcomes and tags of every scenario it ran.
@@ -99,8 +108,8 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
       if (issue.inserted) { newIssues++; newIssueIds.push(issue.id); }
       else if (issue.reopened) { reopenedIssues++; reopenedIssueIds.push(issue.id); }
       await q(
-        "insert into findings (org_id, run_id, issue_id, plugin, severity, category, title, detail, target, fingerprint, evidence, known) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-        [runId, issue.id, f.plugin, f.severity, f.category, f.title, f.detail ?? null, f.target, f.fingerprint, JSON.stringify(evidence), !!f.known],
+        "insert into findings (org_id, run_id, issue_id, plugin, severity, category, title, detail, target, fingerprint, evidence, known, readiness) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        [runId, issue.id, f.plugin, f.severity, f.category, f.title, f.detail ?? null, f.target, f.fingerprint, JSON.stringify(evidence), !!f.known, readinessIds(f.readiness)],
       );
     }
   }

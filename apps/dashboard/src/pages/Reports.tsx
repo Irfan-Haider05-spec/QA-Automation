@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { keys, useAction, useClients, useProjects, useReport, useShares } from "../api/queries";
 import type { ReportShare } from "../api/types";
@@ -87,7 +88,10 @@ export function ReportsPage() {
   const { orgId, can } = useCurrentOrg();
   const clients = useClients(orgId).data ?? [];
   const projects = useProjects(orgId).data ?? [];
-  const [target, setTarget] = useState("");
+  // ?scope=project&id=… opens that project's report (the Readiness tab links here)
+  const [params] = useSearchParams();
+  const linked = params.get("scope") && params.get("id") && /^(project|client)$/.test(params.get("scope")!) ? `${params.get("scope")}:${params.get("id")}` : "";
+  const [target, setTarget] = useState(linked);
   const [period, setPeriod] = useState("30");
   const [custom, setCustom] = useState(PERIODS.custom.range());
   const [sharing, setSharing] = useState(false);

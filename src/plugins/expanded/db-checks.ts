@@ -20,7 +20,8 @@ import { checkedPlugin } from "./support.js";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const relPattern = z.string().min(1).max(1024).refine((p) => !path.isAbsolute(p) && !p.split(/[\\/]/).includes(".."), "Use a path relative to the configuration directory");
-const tag = z.string().min(1).max(50).regex(/^[A-Za-z0-9_.-]+$/);
+// readiness:<item> links a scenario or rule to a production-readiness item
+const tag = z.string().min(1).max(50).regex(/^[A-Za-z0-9_.:-]+$/);
 
 export const databaseSpec = z.object({
   type: z.enum(["mongodb", "postgres", "mysql"]),
@@ -117,7 +118,7 @@ export async function dbChecks(ctx: RunContext, c: Config) {
   if (!selected.length) throw new SkipError(`No data check matches tags ${c.tags.join(", ") || "(any)"} (${all.length} defined)`);
   const conn: DbConn = await openDb(c.database, c.timeoutMs);
   const findings: Finding[] = [];
-  const report: { name: string; file: string; count?: number; truncated?: boolean; passed: boolean; error?: string; ms: number }[] = [];
+  const report: { name: string; file: string; tags: string[]; count?: number; truncated?: boolean; passed: boolean; error?: string; ms: number }[] = [];
   try {
     for (const chk of selected) {
       const started = Date.now();
@@ -126,16 +127,18 @@ export async function dbChecks(ctx: RunContext, c: Config) {
       try { result = await conn.run(dbQueryFor(c.database.type, chk)); }
       catch (e) {
         const msg = scrubDbError((e as Error).message);
-        report.push({ name: chk.name, file: chk.file, passed: false, error: msg, ms: Date.now() - started });
+        report.push({ name: chk.name, file: chk.file, tags: chk.tags, passed: false, error: msg, ms: Date.now() - started });
         findings.push({ plugin: "db-checks", severity: "high", title: `Data check could not run: ${chk.name}`, target, category: "config", confidence: "high",
           detail: `${chk.file}: ${msg}`, remediation: "Fix the query (collection, table and column names, parameters) or the database permissions of the QA user." });
         continue;
       }
       const errs = checkResult(result, chk.expect);
-      report.push({ name: chk.name, file: chk.file, count: result.count, truncated: result.truncated, passed: !errs.length, ms: Date.now() - started });
+      report.push({ name: chk.name, file: chk.file, tags: chk.tags, count: result.count, truncated: result.truncated, passed: !errs.length, ms: Date.now() - started });
       if (errs.length) {
         const sample = samples(result, chk.sampleField, c.database.type);
+        const readiness = chk.tags.flatMap((t) => t.startsWith("readiness:") ? [t.slice(10)] : []).slice(0, 10);
         findings.push({ plugin: "db-checks", severity: chk.severity as Severity, title: `Data integrity check failed: ${chk.name}`, target, category: "regression", confidence: "high",
+          ...(readiness.length ? { readiness } : {}),
           detail: `${errs.map((e) => `- ${sanitizeEvidenceText(e, 300)}`).join("\n")}${sample ? `\n${sample}` : ""}${chk.description ? `\n\n${chk.description}` : ""}`,
           remediation: "Repair the affected records and fix the code path that allowed them (validation, cascading delete, a missing unique index, a transaction)." });
       }
@@ -143,7 +146,9 @@ export async function dbChecks(ctx: RunContext, c: Config) {
   } finally { await conn.close(); }
   fs.mkdirSync(ctx.outDir, { recursive: true });
   fs.writeFileSync(path.join(ctx.outDir, "db-checks.json"), JSON.stringify({ database: c.database.type, checks: report }, null, 2));
-  return { findings, stats: { checks: report.length, passed: report.filter((r) => r.passed).length, failed: report.filter((r) => !r.passed && !r.error).length, errors: report.filter((r) => r.error).length } };
+  // Rules that ran (not those that errored) are cases; their readiness:<id> tags say what they proved
+  const cases = report.filter((r) => !r.error).slice(0, 2000).map((r) => ({ name: r.name.slice(0, 200), status: r.passed ? "passed" as const : "failed" as const, tags: r.tags.slice(0, 20), ms: r.ms }));
+  return { findings, cases, stats: { checks: report.length, passed: report.filter((r) => r.passed).length, failed: report.filter((r) => !r.passed && !r.error).length, errors: report.filter((r) => r.error).length } };
 }
 
 export const dbChecksPlugin = checkedPlugin("db-checks", "static", "Read-only data-integrity rules on MongoDB, PostgreSQL or MySQL (orphans, duplicates, impossible values) with expected counts",

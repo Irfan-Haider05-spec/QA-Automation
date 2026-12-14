@@ -86,12 +86,31 @@ export interface Channel {
 export interface Delivery { id: string; event: NotifyEvent; status: "queued" | "sending" | "sent" | "failed"; attempts: number; lastError: string | null; createdAt: string; sentAt: string | null; nextAttemptAt: string; projectName: string | null; runUrl: string | null }
 
 type SevCounts = Record<Severity, number>;
+
+// ─── Production readiness ───
+export type ReadinessStatus = "verified" | "issue" | "accepted" | "confirmed" | "expired" | "not_applicable" | "not_tested" | "coming" | "needs_evidence";
+export type ReadinessMode = "auto" | "scenario" | "team";
+export interface ReadinessSummary {
+  total: number; applicable: number; verified: number; confirmed: number; issues: number; accepted: number; notApplicable: number;
+  notTested: number; coming: number; needsEvidence: number; expired: number; ready: number; beyond: { verified: number; issues: number };
+}
+export interface ReadinessItemStatus {
+  id: string; n: number; area: string; title: string; what: string; mode: ReadinessMode; limit: string | null; planned: boolean; checks: string[];
+  status: ReadinessStatus;
+  evidence: { runId: string; at: string; checks: Array<{ check: string; tests: number }> } | null;
+  problems: Array<{ issueId: string | null; title: string; severity: Severity; accepted: boolean }>;
+  mark: { state: "done" | "not_applicable"; note: string; evidenceUrl: string | null; by: string | null; at: string; expiresAt: string | null } | null;
+}
+export interface Readiness { asOf: string; environmentId: string | null; summary: ReadinessSummary; items: ReadinessItemStatus[] }
+
 export interface Report {
   version: 1; org: { name: string }; scope: { type: "project" | "client"; id: string; name: string }; period: { from: string; to: string }; generatedAt: string;
   /** tested: runs that reached the environment (absent in share links made before it was added) */
   totals: { projects: number; runs: number; tested?: number; passed: number; failed: number; envErrors: number; passRate: number | null; openIssues: number; openBySeverity: SevCounts; newIssues: number; fixedIssues: number; regressions: number };
   days: Array<{ date: string; passed: number; failed: number; envError: number }>;
   projects: Array<{ id: string; name: string; clientName: string | null; runs: number; passed: number; passRate: number | null; lastRun: { status: RunStatus; at: string } | null; open: SevCounts; accepted: number; newInPeriod: number; fixedInPeriod: number; regressions: number }>;
+  /** Production readiness at the end of the period: statuses only (absent in older share links) */
+  readiness?: Array<{ project: string; summary: ReadinessSummary; items: Array<{ n: number; area: string; title: string; status: ReadinessStatus; mode: ReadinessMode; limit: string | null; problems: number; since: string | null }> }>;
   /** The checks that ran in the period (absent in older share links) */
   checks?: Array<{ plugin: string; name: string; how: string; kind: "live" | "source"; ran: number; skipped: number }>;
   openIssues: Array<{

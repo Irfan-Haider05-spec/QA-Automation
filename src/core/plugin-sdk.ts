@@ -17,6 +17,7 @@ export const findingSchema = z.object({
   confidence: z.enum(["high", "medium", "low"]).optional(), cwe: z.array(z.string()).optional(),
   owasp: z.array(z.string()).optional(), remediation: z.string().optional(), flaky: z.boolean().optional(),
   known: z.object({ reason: z.string(), since: z.string().optional() }).optional(),
+  readiness: z.array(z.string().regex(/^[a-z0-9-]{1,50}$/)).max(10).optional(),
 });
 
 /** Loading a plugin is explicit trusted code execution, like loading qa.config.ts. */

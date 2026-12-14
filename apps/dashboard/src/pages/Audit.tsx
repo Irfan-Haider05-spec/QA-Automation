@@ -38,11 +38,14 @@ const ACTION_TEXT: Record<string, string> = {
   "schedule.created": "created a schedule",
   "schedule.updated": "changed a schedule",
   "schedule.deleted": "deleted a schedule",
+  "readiness.marked": "marked a readiness item",
+  "readiness.unmarked": "removed a readiness mark",
 };
 
 /** The one most useful detail of an event, shown after the action */
 function detail(e: AuditEvent): string {
   const d = e.data ?? {};
+  if (d.item) return `${d.item}${d.state ? ` (${d.state === "done" ? "in place" : "not applicable"})` : ""}`;
   return d.name ?? d.email ?? d.domain ?? d.prefix ?? (d.status ? `status ${d.status}` : d.role ? `role ${d.role}` : "");
 }
 
