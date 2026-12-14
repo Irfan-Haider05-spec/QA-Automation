@@ -9,7 +9,7 @@
  */
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { APP_DATABASES, appProblem, configTs, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppInGitHub, type Role } from "@qa/shared";
+import { APP_DATABASES, APP_LANGUAGES, appProblem, configTs, detectApps, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppInGitHub, type Role } from "@qa/shared";
 import { auth } from "../../middleware/auth.js";
 import { ApiError, badRequest, forbidden, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps, loadEnvironment, loadProject, scoped } from "../../lib/context.js";
@@ -174,15 +174,18 @@ const zConnect = z.object({
   replaceExisting: z.boolean().default(true),
   /** The app isn't hosted yet: every run starts it in GitHub and tests it there */
   app: z.object({
+    language: z.enum(APP_LANGUAGES).optional(),
     start: z.string().trim(),
     port: z.number().int(),
     install: z.string().trim().optional(),
     build: z.string().trim().optional(),
+    migrate: z.string().trim().optional(),
     seed: z.string().trim().optional(),
     dir: z.string().trim().optional(),
     readyPath: z.string().trim().optional(),
     databases: z.array(z.enum(Object.keys(APP_DATABASES) as [keyof typeof APP_DATABASES])).max(4).optional(),
     secrets: z.array(z.string().trim()).max(20).optional(),
+    env: z.record(z.string(), z.string()).optional(),
   }).strict().superRefine((a, ctx) => { const p = appProblem(a); if (p) ctx.addIssue({ code: "custom", message: p }); }).optional(),
 }).strict();
 
@@ -199,6 +202,30 @@ GitHubProjectRouter.get(
       return r;
     });
     res.json({ connection: row.repo ? { ...row, installationId: row.installationId ? Number(row.installationId) : null } : null });
+  }),
+);
+
+/**
+ * Detect: read the repository and suggest the setup (framework, commands, port, databases,
+ * login path). Read-only: nothing is stored or changed, and no file content is returned. Owners
+ * and admins, like the repository list it reads from.
+ */
+GitHubProjectRouter.post(
+  "/detect",
+  auth("owner", "admin"),
+  validate({ body: z.object({ installationId: zInstallation, repo: z.string().trim().regex(REPO_RE, "must look like owner/name"), ref: zRef.optional() }).strict() }),
+  handle(async (req, res) => {
+    const github = app(req), { installationId, repo, ref } = req.body as { installationId: number; repo: string; ref?: string };
+    await scoped(req, async (q) => {
+      await loadProject(q, req, req.params.projectId);
+      await orgInstallation(q, installationId);
+    });
+    try {
+      const files = await github.files(installationId, repo, ref);
+      const found = await detectApps(files);
+      const notes = files.truncated ? [`${repo} is very large: only part of its file list was read.`, ...found.notes] : found.notes;
+      res.json({ repo, ref: files.ref, apps: found.apps, notes });
+    } catch (e) { throw fromGitHub(e); }
   }),
 );
 
@@ -272,7 +299,7 @@ GitHubProjectRouter.post(
           ...(base.updated.length ? [``, `It replaces your current ${base.updated.map((f) => `\`${f}\``).join(" and ")} with VeriQ's up-to-date version${base.updated.length > 1 ? "s" : ""}. Review the changes in this pull request; if you had edited ${base.updated.length > 1 ? "them" : "it"} (for example login selectors in \`qa.config.ts\`), keep your edits before merging.`] : []),
           ``,
           ...(appRun ? [
-            `- \`.github/workflows/qa.yml\`: your app isn't hosted yet, so every run starts it inside GitHub (\`${appRun.start}\` on port ${appRun.port}${appRun.databases?.length ? `, with a fresh ${appRun.databases.map((d) => APP_DATABASES[d].label).join(" and ")}` : ""}${appRun.seed ? `, filled by \`${appRun.seed}\`` : ""}) and tests it there${frontend ? " in a real browser" : ""}: each pull request's code, each push to \`${body.stagingBranch}\`, and a nightly run. No server, domain or verification is needed.`,
+            `- \`.github/workflows/qa.yml\`: your app isn't hosted yet, so every run starts it inside GitHub (\`${appRun.start}\` on port ${appRun.port}${appRun.databases?.length ? `, with a fresh ${appRun.databases.map((d) => APP_DATABASES[d].label).join(" and ")}` : ""}${appRun.migrate ? `, its schema from \`${appRun.migrate}\`` : ""}${appRun.seed ? `, filled by \`${appRun.seed}\`` : ""}) and tests it there${frontend ? " in a real browser" : ""}: each pull request's code, each push to \`${body.stagingBranch}\`, and a nightly run. No server, domain or verification is needed.`,
             `- \`qa.config.ts\`: ${frontend ? "the dashboards and the test account each one logs in with" : "VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in"}.`,
             ...(appRun.secrets?.length ? [``, `Add these repository secrets before merging (Settings → Secrets and variables → Actions); the app gets them as environment variables: ${appRun.secrets.map((n) => `\`${n}\``).join(", ")}.`] : []),
             ...(env ? [``, `The test accounts in ${env.name} must exist in the app's fresh database: create them in your seed command.`] : []),

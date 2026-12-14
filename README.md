@@ -203,13 +203,30 @@ on your own runner with a fixed IP instead: CI setup → *Runner for staging and
 **Apps that aren't hosted yet** (CI setup → *Not hosted yet: start it in GitHub for each test*).
 The workflow has one job, run on every pull request, every push to the chosen branch and
 nightly. It starts the app inside the runner and tests it at `http://127.0.0.1:<port>`.
-- The job's `services:` start the ticked databases (PostgreSQL 16, MySQL 8, MongoDB 7,
-  Redis 7) empty for every run. The app gets `PORT`, their URLs (`DATABASE_URL`,
-  `MONGODB_URI`, `REDIS_URL`…) and the repository secrets you name, as environment variables.
+- **Fill in from your repository** (with the GitHub App, owners and admins): VeriQ reads the
+  repository's code through the API, without changing anything or keeping any file, and suggests
+  the settings: Node.js (Express, NestJS, Fastify, Koa, hapi, AdonisJS; Next.js, Nuxt, Remix,
+  Angular, Astro, SvelteKit, Vite, Create React App), Python (Django, FastAPI, Flask; pip,
+  Poetry, uv, Pipenv) and PHP (Laravel, Symfony, Slim). It finds the install, build, migration
+  (Prisma, Knex, Sequelize, Drizzle, project scripts, Django, Alembic, Flask-Migrate, Artisan,
+  Doctrine), seed, start command, port, health route, a dashboard's login page, the databases
+  and the `DB_*` variables the framework reads, and names `.env.example` keys of outside
+  services (Stripe, SendGrid, AWS…) as secrets to give test values. Each value shows the file
+  (and line) it came from; what can't be found is listed to check. One app per workflow: in a
+  repository with several, you pick which.
+- The job's `services:` start the ticked databases empty for every run: PostgreSQL 16, MySQL 8,
+  MariaDB 11, MongoDB 7, Redis 7, SQL Server 2022 and Oracle 23 Free (SQLite is a file, nothing
+  to start; MySQL and MariaDB share port 3306, so one of them). The app gets `PORT`, their URLs
+  (`DATABASE_URL`, `MONGODB_URI`, `REDIS_URL`, `ORACLE_CONNECT_STRING`…), the plain
+  *Environment variables* you set (they win over the database ones) and the repository secrets
+  you name, as environment variables.
+- Language: Node.js is on GitHub's runner. Python apps get `actions/setup-python` (3.12) and PHP
+  apps `shivammathur/setup-php` (8.3, Composer, and the extensions of the ticked databases).
 - The action's `app-*` inputs do the rest, in order:
   - copy `.env.example` to `.env` if there is no `.env`;
   - install (from the lockfile unless `app-install` is set), then `app-build`, then
-    `app-seed`, which should create the environment's test accounts;
+    `app-migrate` (the schema), then `app-seed`, which should create the environment's test
+    accounts;
   - start `app-start` in the background and wait until `app-url` answers (any HTTP status);
   - test it (a pull request tests the PR's own code: for a frontend, `web-crawl` and
     `web-a11y` join the pr suite);

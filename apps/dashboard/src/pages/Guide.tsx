@@ -45,6 +45,7 @@ export function GuidePage() {
               <b>Only on GitHub, not hosted yet.</b> In <Ui>CI setup</Ui>, choose <Ui>Not hosted yet: start it in GitHub for each test</Ui>.
               Each pull request, push and night, GitHub starts your app (with a fresh database if you tick one), VeriQ tests it there and stops it.
               Give the environment the URL <code>http://127.0.0.1:&lt;port&gt;</code> and create its test accounts in your <Ui>Seed command</Ui>. No domain, no verification, no server cost.
+              With the GitHub App, <Ui>Fill in from your repository</Ui> → <Ui>Read the repository</Ui> suggests the <Ui>Language</Ui>, commands (including the <Ui>Migration command</Ui>), port, databases and <Ui>Environment variables</Ui> for Node.js, Python and PHP apps, each with the file it came from; check them, then <Ui>Use these settings</Ui>.
             </li>
             <li>
               <b>On free hosting</b> (Vercel, Netlify, Cloudflare Pages, Render…). Use the address it gives you (e.g. <code>my-app.vercel.app</code>) as the environment's URL and keep

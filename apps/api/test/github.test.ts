@@ -16,7 +16,7 @@ const APP_ID = "424242", CLIENT_ID = "Iv1.fake", CLIENT_SECRET = "fake-client-se
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
-interface FakeRepo { full: string; installation: number; archived?: boolean; keys: { publicKey: Uint8Array; privateKey: Uint8Array }; secrets: Map<string, string>; variables: Map<string, string>; main: Map<string, string>; branches: Map<string, Map<string, string>>; from: Map<string, string>; pulls: Array<{ head: string; base: string; title: string; body: string }>; replaced: Array<{ path: string; sha: string; branch: string; message: string }> }
+interface FakeRepo { full: string; installation: number; archived?: boolean; empty?: boolean; keys: { publicKey: Uint8Array; privateKey: Uint8Array }; secrets: Map<string, string>; variables: Map<string, string>; main: Map<string, string>; branches: Map<string, Map<string, string>>; from: Map<string, string>; pulls: Array<{ head: string; base: string; title: string; body: string }>; replaced: Array<{ path: string; sha: string; branch: string; message: string }> }
 
 /** Each fake branch's head commit */
 const shaOf = (branch: string) => crypto.createHash("sha1").update(branch).digest("hex");
@@ -28,8 +28,8 @@ function fakeGitHub() {
   const repos = new Map<string, FakeRepo>();
   const users = new Map<string, number[]>(); // OAuth code → installations that GitHub account can access
   const seen: string[] = [];
-  const repo = (full: string, installation: number, opts: { archived?: boolean } = {}) => {
-    const r: FakeRepo = { full, installation, archived: opts.archived, keys: sodium.crypto_box_keypair(), secrets: new Map(), variables: new Map(), main: new Map(), branches: new Map(), from: new Map(), pulls: [], replaced: [] };
+  const repo = (full: string, installation: number, opts: { archived?: boolean; empty?: boolean } = {}) => {
+    const r: FakeRepo = { full, installation, archived: opts.archived, empty: opts.empty, keys: sodium.crypto_box_keypair(), secrets: new Map(), variables: new Map(), main: new Map(), branches: new Map(), from: new Map(), pulls: [], replaced: [] };
     repos.set(full, r);
     return r;
   };
@@ -88,6 +88,19 @@ function fakeGitHub() {
       const text = (ref === "main" ? r.main : r.branches.get(ref))?.get(content[1]);
       if (text === undefined) return send(404, { message: "Not Found" });
       return send(200, { path: content[1], sha: blobSha(text), encoding: "base64", content: Buffer.from(text, "utf8").toString("base64").replace(/(.{60})/g, "$1\n") });
+    }
+    // The file list of a branch, and each file by its blob sha (git/trees, git/blobs)
+    const tree = /^\/git\/trees\/(.+)$/.exec(rest);
+    if (req.method === "GET" && tree) {
+      if (r.empty) return send(409, { message: "Git Repository is empty." });
+      const files = tree[1] === "main" ? r.main : r.branches.get(tree[1]);
+      if (!files) return send(404, { message: "Not Found" });
+      return send(200, { truncated: false, tree: [...files].map(([path, text]) => ({ path, type: "blob", sha: blobSha(text), size: Buffer.byteLength(text) })) });
+    }
+    const blob = /^\/git\/blobs\/([a-f0-9]{40})$/.exec(rest);
+    if (req.method === "GET" && blob) {
+      const text = [r.main, ...r.branches.values()].flatMap((f) => [...f.values()]).find((t) => blobSha(t) === blob[1]);
+      return text === undefined ? send(404, { message: "Not Found" }) : send(200, { sha: blob[1], encoding: "base64", content: Buffer.from(text, "utf8").toString("base64").replace(/(.{60})/g, "$1\n") });
     }
     const head = /^\/git\/ref\/heads\/(.+)$/.exec(rest);
     if (req.method === "GET" && head) return head[1] === "main" || r.branches.has(head[1]) ? send(200, { object: { sha: shaOf(head[1]) } }) : send(404, { message: "Not Found" });
@@ -425,7 +438,7 @@ test("an app that isn't hosted: the setup pull request starts it in GitHub; the 
   assert.equal(away.status, 400); assert.match(away.body.error.message, /Staging points to https:\/\/staging\.solo\.example\.test\. When the app runs in GitHub, its URLs are http:\/\/127\.0\.0\.1:3000/);
   const port = await api.call("POST", p("/github/connect"), { token: u.token, body: body({ app: { ...app, port: 4000 } }) });
   assert.equal(port.status, 400); assert.match(port.body.error.message, /GitHub uses http:\/\/127\.0\.0\.1:3000, but the app is started on port 4000/);
-  for (const bad of [{ start: "npm start ${{ secrets.X }}" }, { seed: "a\nb" }, { secrets: ["GITHUB_TOKEN"] }, { databases: ["oracle"] }, { port: 0 }, { extra: 1 }]) {
+  for (const bad of [{ start: "npm start ${{ secrets.X }}" }, { seed: "a\nb" }, { secrets: ["GITHUB_TOKEN"] }, { databases: ["cassandra"] }, { language: "ruby" }, { env: { PORT: "1" } }, { port: 0 }, { extra: 1 }]) {
     const r = await api.call("POST", p("/github/connect"), { token: u.token, body: body({ app: { ...app, ...bad } }) });
     assert.equal(r.status, 400, JSON.stringify(bad));
   }
@@ -453,6 +466,65 @@ test("an app that isn't hosted: the setup pull request starts it in GitHub; the 
   assert.equal(env.canRun, false);
   assert.deepEqual(env.reasons, ["GitHub runs inside GitHub (http://127.0.0.1:3000): its tests run in GitHub Actions on every pull request, push and night, not from here. No domain verification is needed."]);
   assert.match(status.body.environments.find((e: any) => e.id === hosted).reasons[0], /^Verify the domain of Staging first/, "a hosted environment still needs verification for runs from VeriQ");
+});
+
+test("detect: VeriQ reads the repository and suggests the setup, read-only, for owners and admins", async () => {
+  const u = await owner();
+  const p = (path: string) => `/orgs/${u.orgId}/projects/${u.projectId}${path}`;
+  assert.equal((await link(u, "code-detect", [7007])).complete.status, 200);
+  const repo = gh.repo("acct-7007/shop", 7007);
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({ name: "shop", scripts: { build: "tsc", start: "node dist/server.js", "db:migrate": "knex migrate:latest", "db:seed": "knex seed:run" }, dependencies: { express: "4", pg: "8", knex: "3" } }),
+    "src/server.ts": "app.listen(process.env.PORT || 4000);",
+    "src/routes.ts": "router.get('/api/health', ok)",
+    ".env.example": "DATABASE_URL=\nSTRIPE_SECRET_KEY=\n",
+    "logo.png": "\u0000PNG binary",
+    // Binary (NUL bytes): never read as text, so its "port" is not taken
+    "src/main.ts": "\u0000\u0001 app.listen(9999)",
+  };
+  for (const [k, v] of Object.entries(files)) repo.main.set(k, v);
+  repo.branches.set("develop", new Map([["package.json", JSON.stringify({ name: "web", scripts: { build: "vite build" }, devDependencies: { vite: "5" } })], ["src/App.tsx", "<Route path=\"/signin\" />"]]));
+  const before = gh.seen.length;
+
+  const res = await api.call("POST", p("/github/detect"), { token: u.token, body: { installationId: 7007, repo: "acct-7007/shop" } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.ref, "main", "the default branch when none is given");
+  assert.equal(res.body.apps.length, 1);
+  const a = res.body.apps[0];
+  assert.deepEqual({ framework: a.framework, stack: a.stack, start: a.start, build: a.build, migrate: a.migrate, seed: a.seed, port: a.port, readyPath: a.readyPath, databases: a.databases, secretHints: a.secretHints },
+    { framework: "Express", stack: "node-express", start: "npm run start", build: "npm run build", migrate: "npm run db:migrate", seed: "npm run db:seed", port: 4000, readyPath: "/api/health", databases: ["postgres"], secretHints: ["STRIPE_SECRET_KEY"] });
+  assert.equal(a.evidence.port, "src/server.ts:1");
+  assert.ok(!JSON.stringify(res.body).includes("app.listen"), "no file content comes back, only what was found and where");
+  const calls = gh.seen.slice(before).map((s) => s.split(" ").slice(0, 2).join(" "));
+  assert.ok(calls.every((c) => c.startsWith("GET ") || c.startsWith("POST /app/installations/")), `read-only on GitHub: ${calls.filter((c) => !c.startsWith("GET "))}`);
+  assert.ok(!calls.some((c) => c.includes("logo.png")), "files the detection doesn't need are not read");
+  assert.equal(repo.pulls.length + repo.secrets.size + repo.branches.size, 1, "nothing was created on GitHub");
+
+  const dev = await api.call("POST", p("/github/detect"), { token: u.token, body: { installationId: 7007, repo: "acct-7007/shop", ref: "develop" } });
+  assert.deepEqual(dev.body.apps.map((x: any) => [x.framework, x.loginPath]), [["Vite", "/signin"]]);
+  assert.equal((await api.call("POST", p("/github/detect"), { token: u.token, body: { installationId: 7007, repo: "acct-7007/shop", ref: "nope" } })).status, 404);
+
+  gh.repo("acct-7007/empty", 7007, { empty: true });
+  const empty = await api.call("POST", p("/github/detect"), { token: u.token, body: { installationId: 7007, repo: "acct-7007/empty" } });
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.body.apps, []);
+  assert.match(empty.body.notes[0], /No package.json, composer.json or Python project file/);
+
+  // Like the repository list: an admin may read the setup, a developer or viewer may not; another org's installation is not reachable
+  const ad = await addMember(api, u, "admin");
+  assert.equal((await api.call("POST", p("/github/detect"), { token: ad.token, body: { installationId: 7007, repo: "acct-7007/shop" } })).status, 200);
+  for (const role of ["developer", "viewer"] as const) {
+    const m = await addMember(api, u, role);
+    assert.equal((await api.call("POST", p("/github/detect"), { token: m.token, body: { installationId: 7007, repo: "acct-7007/shop" } })).status, 403, role);
+  }
+  const other = await owner();
+  assert.equal((await api.call("POST", `/orgs/${other.orgId}/projects/${other.projectId}/github/detect`, { token: other.token, body: { installationId: 7007, repo: "acct-7007/shop" } })).status, 404);
+  assert.equal((await api.call("POST", p("/github/detect"), { token: u.token, body: { installationId: 7007, repo: "acct-7007/not-shared" } })).status, 404);
+  // "." and ".." would walk out of /repos/… in GitHub's API URL
+  for (const bad of ["../etc", "acct-7007/..", "./x", "acct-7007/."]) {
+    assert.equal((await api.call("POST", p("/github/detect"), { token: u.token, body: { installationId: 7007, repo: bad } })).status, 400, bad);
+    assert.equal((await api.call("POST", p("/github/connect"), { token: u.token, body: { installationId: 7007, repo: bad, environmentId: null } })).status, 400, bad);
+  }
 });
 
 test("uninstall webhook: signature required, installation forgotten everywhere", async () => {

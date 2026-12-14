@@ -530,6 +530,11 @@ steps and mongo-indexes live mode against the real server.
   - What no tool can test, the team confirms, and it expires after 90 days.
   - Client reports and share links carry the statuses only.
   - 27 items are marked "check in development" until their checks exist.
+- Setup from the repository: VeriQ reads a Node.js, Python or PHP app's code and suggests its
+  commands, port, databases and variables, each with the file it came from. The team checks them
+  and uses them in one click. Apps that aren't hosted run in GitHub with PostgreSQL, MySQL,
+  MariaDB, MongoDB, Redis, SQL Server, Oracle or SQLite, a migration step, and Python 3.12 or
+  PHP 8.3 set up. These images are not yet proven in a real runner.
 - No server or domain needed. An app that isn't hosted yet runs inside GitHub for every pull
   request, push and night (fresh databases, the secrets the team names) and is tested there.
   Free hosting addresses work as environment URLs, and tests from GitHub never need domain

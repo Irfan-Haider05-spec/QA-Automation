@@ -428,3 +428,11 @@ pre.code { margin: 0; background: var(--sunken); border: 1px solid var(--rule); 
 .tour-pop-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .icon-btn { border: 0; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 6px; border-radius: 6px; }
 .icon-btn:hover { color: var(--ink); background: var(--sunken); }
+
+/* "Fill in from your repository": each found value with the file it came from */
+.detect-list { display: grid; gap: 6px; margin: 0; }
+.detect-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.detect-row dt { color: var(--muted); font-size: 13px; }
+.detect-row dd { margin: 0; overflow-wrap: anywhere; }
+.detect-notes { margin: 0; padding-left: 18px; font-size: 13px; }
+@media (max-width: 560px) { .detect-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } }

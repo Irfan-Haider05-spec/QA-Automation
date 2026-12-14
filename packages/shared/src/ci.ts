@@ -35,10 +35,20 @@ export const APP_DATABASES = {
   mysql: { label: "MySQL", env: { DATABASE_URL: "mysql://app:app@127.0.0.1:3306/app" } },
   mongodb: { label: "MongoDB", env: { DATABASE_URL: "mongodb://127.0.0.1:27017/app", MONGODB_URI: "mongodb://127.0.0.1:27017/app", MONGO_URI: "mongodb://127.0.0.1:27017/app" } },
   redis: { label: "Redis", env: { REDIS_URL: "redis://127.0.0.1:6379" } },
+  mariadb: { label: "MariaDB", env: { DATABASE_URL: "mysql://app:app@127.0.0.1:3306/app" } },
+  sqlserver: { label: "SQL Server", env: { DATABASE_URL: "sqlserver://127.0.0.1:1433;database=master;user=sa;password=VeriQ_test_pw1;trustServerCertificate=true" } },
+  oracle: { label: "Oracle", env: { DATABASE_URL: "oracle://app:app@127.0.0.1:1521/FREEPDB1", ORACLE_CONNECT_STRING: "127.0.0.1:1521/FREEPDB1" } },
+  sqlite: { label: "SQLite", env: { DATABASE_URL: "file:./veriq-test.db" } },
 } as const;
 export type AppDatabase = keyof typeof APP_DATABASES;
 
+/** Languages the runner sets up before the app's own commands (Node.js is already on GitHub's runner) */
+export const APP_LANGUAGES = ["node", "python", "php"] as const;
+export type AppLanguage = (typeof APP_LANGUAGES)[number];
+
 export interface AppInGitHub {
+  /** node (default), python (3.12) or php (8.3 with the database drivers) */
+  language?: AppLanguage;
   /** Starts the app and keeps it running, e.g. "npm start" or "npm run build && npx vite preview --port 4173" */
   start: string;
   /** The port it listens on (the environment's URL on 127.0.0.1 says the same) */
@@ -46,6 +56,8 @@ export interface AppInGitHub {
   /** Install command; empty = detected from the lockfile (npm ci, yarn, pnpm) */
   install?: string;
   build?: string;
+  /** Creates the schema in the fresh database before the seed: "npx prisma migrate deploy" */
+  migrate?: string;
   /** Fills the fresh database, e.g. creates the test accounts: "npm run seed" */
   seed?: string;
   /** Folder of the app in the repository (default the root) */
@@ -55,6 +67,8 @@ export interface AppInGitHub {
   databases?: AppDatabase[];
   /** Names of repository secrets the app needs, passed to it as environment variables of the same name */
   secrets?: string[];
+  /** Plain (not secret) environment variables, e.g. DB_HOST=127.0.0.1 for frameworks that don't read DATABASE_URL */
+  env?: Record<string, string>;
 }
 
 /** A command typed in VeriQ, written into the workflow: one line of printable text, no GitHub expressions */
@@ -62,17 +76,28 @@ export const APP_COMMAND_RE = /^(?!.*\$\{\{)[\x20-\x7E]{1,300}$/;
 export const APP_DIR_RE = /^(?!.*\.\.)[\w./-]{1,100}$/;
 export const APP_PATH_RE = /^\/[\w./-]{0,100}$/;
 export const APP_SECRET_RE = /^(?!GITHUB_)(?!QA_PLATFORM_)[A-Z_][A-Z0-9_]{0,63}$/;
+/** Plain environment variable names: any case, not GitHub's or VeriQ's own, not PORT (set from the port) */
+export const APP_ENV_RE = /^(?!GITHUB_)(?!QA_PLATFORM_)(?!PORT$)[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+export const APP_ENV_VALUE_RE = /^(?!.*\$\{\{)[\x20-\x7E]{0,300}$/;
 
 /** Why the app settings can't be used, or null */
 export function appProblem(a: AppInGitHub): string | null {
   if (!APP_COMMAND_RE.test(a.start ?? "")) return "Start command: one line of plain text (up to 300 characters, no ${{ … }})";
   if (!Number.isInteger(a.port) || a.port < 1 || a.port > 65535) return "Port: a whole number from 1 to 65535";
-  for (const [label, v] of [["Install command", a.install], ["Build command", a.build], ["Seed command", a.seed]] as const) {
+  for (const [label, v] of [["Install command", a.install], ["Build command", a.build], ["Migration command", a.migrate], ["Seed command", a.seed]] as const) {
     if (v && !APP_COMMAND_RE.test(v)) return `${label}: one line of plain text (up to 300 characters, no \${{ … }})`;
   }
+  if (a.language && !APP_LANGUAGES.includes(a.language)) return "Language: Node.js, Python or PHP";
   if (a.dir && !APP_DIR_RE.test(a.dir)) return "App folder: letters, digits, . _ / and - only, no ..";
   if (a.readyPath && !APP_PATH_RE.test(a.readyPath)) return "Ready path: starts with /, letters, digits, . _ / and - only";
   if ((a.databases ?? []).some((d) => !(d in APP_DATABASES))) return "Unknown database";
+  if (a.databases?.includes("mysql") && a.databases.includes("mariadb")) return "MySQL and MariaDB both use port 3306: pick one";
+  const env = Object.entries(a.env ?? {});
+  if (env.length > 30) return "Up to 30 environment variables";
+  const badName = env.find(([k]) => !APP_ENV_RE.test(k));
+  if (badName) return `Environment variable names: letters, digits and _ (not PORT, GITHUB_… or QA_PLATFORM_…); "${badName[0]}" isn't one`;
+  const badValue = env.find(([, v]) => typeof v !== "string" || !APP_ENV_VALUE_RE.test(v));
+  if (badValue) return `Environment variable ${badValue[0]}: one line of plain text (up to 300 characters, no \${{ … }})`;
   if ((a.secrets ?? []).length > 20) return "Up to 20 secrets";
   const bad = (a.secrets ?? []).find((n) => !APP_SECRET_RE.test(n));
   if (bad !== undefined) return `Secret names: capital letters, digits and _ (not GITHUB_… or QA_PLATFORM_…); "${bad}" isn't one`;
@@ -88,7 +113,7 @@ export function isLoopbackUrl(url: string | null | undefined): boolean {
   } catch { return false; }
 }
 
-const SERVICES: Record<AppDatabase, string> = {
+const SERVICES: Record<AppDatabase, string | null> = {
   postgres: `      postgres:
         image: postgres:16
         env:
@@ -114,7 +139,60 @@ const SERVICES: Record<AppDatabase, string> = {
         image: redis:7
         ports: ["6379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20`,
+  mariadb: `      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: app
+          MARIADB_DATABASE: app
+          MARIADB_USER: app
+          MARIADB_PASSWORD: app
+        ports: ["3306:3306"]
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 30`,
+  // A throwaway server inside the job: its password is not a secret
+  sqlserver: `      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: VeriQ_test_pw1
+        ports: ["1433:1433"]
+        options: --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P VeriQ_test_pw1 -Q 'SELECT 1'" --health-interval 10s --health-timeout 5s --health-retries 30`,
+  oracle: `      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env:
+          ORACLE_PASSWORD: app
+          APP_USER: app
+          APP_USER_PASSWORD: app
+        ports: ["1521:1521"]
+        options: --health-cmd healthcheck.sh --health-interval 10s --health-timeout 5s --health-retries 60`,
+  // A file next to the app: nothing to start
+  sqlite: null,
 };
+
+/** PHP extensions for each database (the runner's PHP lacks SQL Server, MongoDB, Redis and Oracle drivers) */
+const PHP_EXTENSIONS: Record<AppDatabase, string> = {
+  postgres: "pdo_pgsql", mysql: "pdo_mysql", mariadb: "pdo_mysql", mongodb: "mongodb", redis: "redis",
+  sqlserver: "pdo_sqlsrv, sqlsrv", oracle: "oci8, pdo_oci", sqlite: "pdo_sqlite",
+};
+
+/** Steps that set up the app's language before VeriQ runs its commands */
+function languageSetup(a: AppInGitHub, dbs: AppDatabase[]): string {
+  if (a.language === "python") return `      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+`;
+  if (a.language === "php") {
+    const ext = [...new Set(["mbstring", "intl", "bcmath", "zip", ...dbs.flatMap((d) => PHP_EXTENSIONS[d].split(", "))])];
+    return `      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: ${ext.join(", ")}
+          tools: composer
+
+`;
+  }
+  return "";
+}
 
 /** The project stack of a frontend repository (React, Vue, Angular… dashboards) */
 export const FRONTEND_STACK = "web-frontend";
@@ -289,7 +367,10 @@ function appWorkflowYaml(o: WorkflowOptions, a: AppInGitHub): string {
   const url = `http://127.0.0.1:${a.port}`;
   const appEnv: Record<string, string> = { PORT: String(a.port) };
   for (const d of dbs) Object.assign(appEnv, APP_DATABASES[d].env);
+  // The team's own values win (e.g. a DATABASE_URL with ?schema=public)
+  Object.assign(appEnv, a.env ?? {});
   const secrets = [...new Set(a.secrets ?? [])].filter((n) => !(n in appEnv));
+  const services = dbs.map((d) => SERVICES[d]).filter((s): s is string => !!s);
   const j = (v: string) => JSON.stringify(v);
   const opt = (name: string, v?: string) => (v?.trim() ? `\n          ${name}: ${j(v.trim())}` : "");
   return `# VeriQ: generated by the QA platform (CI setup tab or Connect GitHub repo).
@@ -322,10 +403,10 @@ env:
 jobs:
   app:
     runs-on: ubuntu-latest
-    timeout-minutes: 45${dbs.length ? `
+    timeout-minutes: 45${services.length ? `
     # A fresh database for every run: tests may create and change data freely
     services:
-${dbs.map((d) => SERVICES[d]).join("\n")}` : ""}
+${services.join("\n")}` : ""}
     # What your app gets while it runs here${secrets.length ? " (add these secrets in Settings → Secrets and variables → Actions)" : ""}
     env:
 ${Object.entries(appEnv).map(([k, v]) => `      ${k}: ${j(v)}`).join("\n")}${secrets.map((n) => `\n      ${n}: \${{ secrets.${n} }}`).join("")}
@@ -334,12 +415,12 @@ ${Object.entries(appEnv).map(([k, v]) => `      ${k}: ${j(v)}`).join("\n")}${sec
         with:
           fetch-depth: 0
 
-${GET_VERIQ}
+${languageSetup(a, dbs)}${GET_VERIQ}
       - uses: ./.veriq-action
         with:
           suite: \${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'schedule' && 'nightly' || 'staging' }}
           # Start the app here, wait until ${url} answers, test it, stop it
-          app-start: ${j(a.start.trim())}${opt("app-install", a.install)}${opt("app-build", a.build)}${opt("app-seed", a.seed)}${a.dir && a.dir !== "." ? `\n          app-dir: ${j(a.dir)}` : ""}
+          app-start: ${j(a.start.trim())}${opt("app-install", a.install)}${opt("app-build", a.build)}${opt("app-migrate", a.migrate)}${opt("app-seed", a.seed)}${a.dir && a.dir !== "." ? `\n          app-dir: ${j(a.dir)}` : ""}
           app-url: ${j(url + (a.readyPath && a.readyPath !== "/" ? a.readyPath : "/"))}${o.frontend ? `
           install-browser: "true"` : `
           base-url: ${url}`}

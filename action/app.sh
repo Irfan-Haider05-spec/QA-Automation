@@ -3,7 +3,7 @@
 # for the length of the job. Commands come in as env vars and are run with bash -c, so nothing
 # typed in VeriQ is pasted into this script. Kept as a file so test/action-sim.ts runs it as is.
 #
-#   prepare  copy .env.example to .env (if there is no .env), install, build, seed
+#   prepare  copy .env.example to .env (if there is no .env), install, build, migrate, seed
 #   start    start the app in the background, its output in $RUNNER_TEMP/veriq-app.log
 #   wait     until APP_URL answers (any HTTP status), the app stops, or APP_TIMEOUT passes
 #   stop     print the end of the app's log in a folded group, stop the app
@@ -42,6 +42,7 @@ case "${1:-}" in
     fi
     [ -n "$install" ] && step install "$install"
     [ -n "${APP_BUILD:-}" ] && step build "$APP_BUILD"
+    [ -n "${APP_MIGRATE:-}" ] && step migration "$APP_MIGRATE"
     [ -n "${APP_SEED:-}" ] && step seed "$APP_SEED"
     exit 0
     ;;

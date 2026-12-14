@@ -9,6 +9,7 @@ export * from "./ci.js";
 export * from "./checks.js";
 export * from "./cloudflare.js";
 export * from "./readiness.js";
+export * from "./detect.js";
 
 // ─── Roles & permissions ──────────────────────────────────────────────────────
 

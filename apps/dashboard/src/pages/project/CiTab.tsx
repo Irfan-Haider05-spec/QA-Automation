@@ -5,10 +5,26 @@ import { keys, useApiKeys, useDeployments, useEnvironments, useGitHub } from "..
 import { api, PLATFORM_URL } from "../../api/client";
 import type { Credential, Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
-import { APP_DATABASES, appProblem, configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppDatabase, type AppInGitHub } from "../../lib/ci";
+import { APP_DATABASES, APP_LANGUAGES, appProblem, configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppDatabase, type AppInGitHub, type AppLanguage, type DetectedApp } from "../../lib/ci";
 import { Button, Empty, ErrorAlert, Field, Input, Loading, RunStatusLabel, When } from "../../components/ui";
 import { ConnectGitHub } from "./ConnectGitHub";
 import { CloudflareCard } from "./CloudflareCard";
+import { DetectSetup } from "./DetectSetup";
+
+const LANGUAGE_LABEL: Record<AppLanguage, string> = { node: "Node.js", python: "Python 3.12", php: "PHP 8.3" };
+
+/** "KEY=value" lines; blank lines and # comments are skipped. null: a line that isn't KEY=value */
+function parseEnv(text: string): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const at = line.indexOf("=");
+    if (at < 1) return null;
+    out[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+  return out;
+}
 
 /** A generated file: shown in full, with copy and download */
 function FileBlock({ name, content, label }: { name: string; content: string; label: string }) {
@@ -76,7 +92,7 @@ export function CiTab() {
   // Where the app runs for tests: on a server (staging, free hosting) or started in GitHub (not hosted yet). null = from the environment
   const [modePicked, setMode] = useState<"hosted" | "github" | null>(null);
   const [branchTyped, setBranch] = useState<string | null>(null);
-  const [appForm, setAppForm] = useState({ start: "", port: "", build: "", seed: "", install: "", dir: "", readyPath: "", secrets: "" });
+  const [appForm, setAppForm] = useState({ language: "node" as AppLanguage, start: "", port: "", build: "", migrate: "", seed: "", install: "", dir: "", readyPath: "", secrets: "", env: "" });
   const [databases, setDatabases] = useState<AppDatabase[]>([]);
   const [deployChecks, setDeployChecks] = useState(DEFAULT_DEPLOY_CHECKS);
   const frontend = isFrontend(project.stack);
@@ -122,15 +138,29 @@ export function CiTab() {
   const defaults = frontend
     ? { start: "npx vite preview --host 127.0.0.1 --port " + (envPort ?? 4173), build: "npm run build" }
     : { start: "npm start", build: "" };
+  const appEnv = parseEnv(appForm.env);
   const appSettings: AppInGitHub = {
+    ...(appForm.language !== "node" ? { language: appForm.language } : {}),
     start: (appForm.start || defaults.start).trim(), port: Number(appForm.port || envPort || (frontend ? 4173 : 3000)),
-    build: (appForm.build || defaults.build).trim() || undefined, seed: appForm.seed.trim() || undefined, install: appForm.install.trim() || undefined,
+    build: (appForm.build || defaults.build).trim() || undefined, migrate: appForm.migrate.trim() || undefined, seed: appForm.seed.trim() || undefined, install: appForm.install.trim() || undefined,
     dir: appForm.dir.trim() || undefined, readyPath: appForm.readyPath.trim() || undefined,
     databases: databases.length ? databases : undefined,
     secrets: appForm.secrets.split(",").map((x) => x.trim()).filter(Boolean),
+    ...(appEnv && Object.keys(appEnv).length ? { env: appEnv } : {}),
   };
   if (!appSettings.secrets!.length) delete appSettings.secrets;
-  const appError = inGitHub ? appProblem(appSettings) : null;
+  const appError = !inGitHub ? null : appEnv === null ? "Environment variables: one KEY=value per line" : appProblem(appSettings);
+  /** The detected setup fills the form; the team checks it before opening the pull request */
+  const useDetected = (a: DetectedApp) => {
+    setMode("github");
+    setAppForm({
+      language: a.language, start: a.start, port: String(a.port), build: a.build ?? "", migrate: a.migrate ?? "", seed: a.seed ?? "", install: a.install ?? "",
+      dir: a.dir === "." ? "" : a.dir, readyPath: a.readyPath === "/" ? "" : a.readyPath, secrets: a.secretHints.join(", "),
+      env: Object.entries(a.env).map(([k, v]) => `${k}=${v}`).join("\n"),
+    });
+    // MySQL and MariaDB share a port: keep the first
+    setDatabases(a.databases.filter((d, i, all) => !(d === "mariadb" && all.includes("mysql")) && all.indexOf(d) === i));
+  };
   // The environment must point into GitHub's runner, on the app's port
   const envAway = inGitHub && env ? urlsOf(env).find((u) => !isLoopbackUrl(u)) : undefined;
   const portMismatch = inGitHub && !envAway && envPort !== null && !frontend && envPort !== appSettings.port;
@@ -201,6 +231,13 @@ export function CiTab() {
             )}
             {inGitHub && (
               <>
+                <Field label="Language" hint={appForm.language === "node" ? "Node.js is already on GitHub's runner." : "Set up before your commands run."}>
+                  {(id) => (
+                    <select id={id} className="input" value={appForm.language} onChange={(e) => setAppForm({ ...appForm, language: e.target.value as AppLanguage })}>
+                      {APP_LANGUAGES.map((l) => <option key={l} value={l}>{LANGUAGE_LABEL[l]}</option>)}
+                    </select>
+                  )}
+                </Field>
                 <Field label="Start command" hint={frontend ? "Serves the built dashboards and keeps running." : "Starts your API and keeps running. It gets PORT and, for each database below, its URL (DATABASE_URL…)."}>
                   {(id) => <Input id={id} value={appForm.start || defaults.start} onChange={setApp("start")} />}
                 </Field>
@@ -208,6 +245,7 @@ export function CiTab() {
                   {(id) => <Input id={id} inputMode="numeric" value={appForm.port || String(envPort ?? (frontend ? 4173 : 3000))} onChange={setApp("port")} />}
                 </Field>
                 <Field label="Build command" hint="Optional. Runs before the start.">{(id) => <Input id={id} value={appForm.build || defaults.build} placeholder="None" onChange={setApp("build")} />}</Field>
+                <Field label="Migration command" hint="Optional. Creates the tables in the fresh database, after the build and before the seed.">{(id) => <Input id={id} value={appForm.migrate} placeholder="e.g. npx prisma migrate deploy" onChange={setApp("migrate")} />}</Field>
                 <Field label="Seed command" hint="Optional. Fills the fresh database before the start; create the environment's test accounts here.">{(id) => <Input id={id} value={appForm.seed} placeholder="e.g. npm run seed" onChange={setApp("seed")} />}</Field>
                 <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
                   <legend style={{ padding: 0 }}>Databases</legend>
@@ -222,7 +260,10 @@ export function CiTab() {
                 <Field label="Secrets your app needs" hint="Optional. Names of repository secrets (comma-separated, e.g. JWT_SECRET, STRIPE_TEST_KEY); the app gets each as an environment variable. Use test keys, never live ones.">
                   {(id) => <Input id={id} value={appForm.secrets} placeholder="None" onChange={setApp("secrets")} />}
                 </Field>
-                <Field label="Install command" hint="Optional. Empty: from your lockfile (npm ci, yarn or pnpm).">{(id) => <Input id={id} value={appForm.install} placeholder="From the lockfile" onChange={setApp("install")} />}</Field>
+                <Field label="Environment variables" hint="Optional. Plain values, one KEY=value per line, e.g. DB_HOST=127.0.0.1 for frameworks that don't read DATABASE_URL. Yours win over the database ones. Never put real keys here: use secrets.">
+                  {(id) => <textarea id={id} className="input mono" rows={Math.min(8, Math.max(2, appForm.env.split("\n").length))} value={appForm.env} placeholder="None" onChange={setApp("env")} />}
+                </Field>
+                <Field label="Install command" hint="Optional. Empty: from your lockfile (npm ci, yarn or pnpm). Python and PHP apps need one, e.g. pip install -r requirements.txt or composer install.">{(id) => <Input id={id} value={appForm.install} placeholder="From the lockfile" onChange={setApp("install")} />}</Field>
                 <Field label="App folder" hint="Optional. Where the app is in the repository.">{(id) => <Input id={id} value={appForm.dir} placeholder="The repository root" onChange={setApp("dir")} />}</Field>
                 <Field label="Ready path" hint="Optional. VeriQ waits until it answers.">{(id) => <Input id={id} value={appForm.readyPath} placeholder="/" onChange={setApp("readyPath")} />}</Field>
               </>
@@ -260,6 +301,7 @@ export function CiTab() {
           {!envs.data!.length && <p className="muted small">No environments yet: pull requests still get the checks that read the code. <Link to={`${base}/environments`}>Add an environment</Link> with your staging or free-hosting URL, or with http://127.0.0.1:&lt;port&gt; if the app isn't hosted, to test the running app with its test accounts.</p>}
         </div>
       </section>
+      {inGitHub && <DetectSetup project={project} onUse={useDetected} />}
       <ConnectGitHub project={project} env={env} environments={frontend ? selected : undefined} branch={branch} deployChecks={frontend ? (checksValid ? deployChecks.trim() : null) : undefined} runnerLabels={runnerValid ? runner.trim() : null}
         app={inGitHub ? (appError || envAway || portMismatch || (frontend && !env) ? null : appSettings) : undefined} />
       {!inGitHub && <CloudflareCard project={project} />}

@@ -292,3 +292,76 @@ test("an app that isn't hosted yet: the CI tab starts it in GitHub, with its dat
   await expect(page.getByRole("region", { name: "Cloudflare bot protection" })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("fill in from the repository: VeriQ reads a Laravel app's setup, shows where each value came from, and fills the form", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const auth = { authorization: `Bearer ${owner.token}` };
+  const project = (await (await request.post(`${API}/orgs/${owner.orgId}/projects`, { headers: auth, data: { name: "Shop PHP", stack: "node-express" } })).json()).project;
+  await request.post(`${API}/orgs/${owner.orgId}/projects/${project.id}/environments`, { headers: auth, data: { name: "GitHub", apiBaseUrl: "http://127.0.0.1:8000" } });
+  let detectBody: any;
+  await page.route("**/api/v1/orgs/*/github", (r) => json(r, { enabled: true, slug: "veriq", githubUrl: "https://github.com", installations: [{ installationId: 88, account: "acme", accountType: "Organization", createdAt: new Date().toISOString() }] }));
+  await page.route("**/api/v1/orgs/*/github/installations/88/repos", (r) => json(r, { repos: [{ fullName: "acme/shop", private: true, defaultBranch: "main", archived: false }, { fullName: "acme/empty", private: true, defaultBranch: "main", archived: false }] }));
+  await page.route("**/api/v1/orgs/*/projects/*/github", (r) => json(r, { connection: null }));
+  await page.route("**/api/v1/orgs/*/projects/*/github/detect", async (r) => {
+    detectBody = r.request().postDataJSON();
+    if (detectBody.repo === "acme/empty") return json(r, { repo: "acme/empty", ref: "main", apps: [], notes: ["No package.json, composer.json or Python project file was found."] });
+    await json(r, { repo: "acme/shop", ref: detectBody.ref ?? "main", notes: [], apps: [{
+      dir: ".", name: "shop", kind: "backend", language: "php", framework: "Laravel", stack: "laravel",
+      install: "composer install --no-interaction --prefer-dist --no-progress", build: "php artisan key:generate --force", migrate: "php artisan migrate --force", seed: "php artisan db:seed --force",
+      start: "php artisan serve --host=127.0.0.1 --port=8000", port: 8000, readyPath: "/up", databases: ["mysql", "redis"],
+      env: { DB_CONNECTION: "mysql", DB_HOST: "127.0.0.1", DB_DATABASE: "app" }, secretHints: ["STRIPE_SECRET_KEY"], envFile: ".env.example",
+      evidence: { framework: "composer.json (laravel/framework)", migrate: "database/migrations", readyPath: "bootstrap/app.php:3", "db:mysql": ".env.example:2" },
+      notes: ["Check that APP_KEY is generated before the start."],
+    }] });
+  });
+  await login(page, owner.email);
+  await page.goto(`/o/${owner.orgId}/projects/${project.id}/ci`);
+  const card = page.getByRole("region", { name: "Fill in from your repository" });
+  await expect(card).toBeVisible();
+  const read = card.getByRole("button", { name: "Read the repository" });
+  await expect(read).toBeDisabled();
+
+  await card.getByLabel("Repository to read").selectOption("acme/empty");
+  await read.click();
+  await expect(card.getByTestId("detect-result")).toContainText("No app VeriQ can start was found in acme/empty (main)");
+  await expect(card.getByRole("button", { name: "Use these settings" })).toHaveCount(0);
+
+  await card.getByLabel("Repository to read").selectOption("acme/shop");
+  await card.getByLabel("Branch").fill("develop");
+  await read.click();
+  expect(detectBody).toEqual({ installationId: 88, repo: "acme/shop", ref: "develop" });
+  const found = card.getByRole("definition");
+  await expect(card.getByLabel("What VeriQ found for shop")).toContainText("Laravel backend (PHP)");
+  await expect(found.filter({ hasText: "php artisan migrate --force" })).toContainText("from database/migrations");
+  await expect(found.filter({ hasText: "/up" })).toContainText("from bootstrap/app.php:3");
+  await expect(card).toContainText("STRIPE_SECRET_KEY");
+  await expect(card.getByRole("list", { name: "Check these" })).toContainText("APP_KEY");
+  await card.getByLabel(/Also change this project's stack from Node.js \/ Express to PHP \/ Laravel/).check();
+
+  const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(a11y.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+
+  await card.getByRole("button", { name: "Use these settings" }).click();
+  await toast(page, "Filled in from acme/shop: check the settings above");
+  await expect(page.getByLabel("Language")).toHaveValue("php");
+  await expect(page.getByLabel("Start command")).toHaveValue("php artisan serve --host=127.0.0.1 --port=8000");
+  await expect(page.getByLabel("Port")).toHaveValue("8000");
+  await expect(page.getByLabel("Migration command")).toHaveValue("php artisan migrate --force");
+  await expect(page.getByLabel("Environment variables")).toHaveValue("DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_DATABASE=app");
+  await expect(page.getByLabel("Secrets your app needs")).toHaveValue("STRIPE_SECRET_KEY");
+  await expect(page.getByLabel(/^MySQL/)).toBeChecked();
+  await expect(page.getByLabel(/^Redis/)).toBeChecked();
+  const wf = page.getByTestId("file-.github/workflows/qa.yml");
+  await expect(wf).toContainText("uses: shivammathur/setup-php@v2");
+  await expect(wf).toContainText("extensions: mbstring, intl, bcmath, zip, pdo_mysql, redis");
+  await expect(wf).toContainText('app-migrate: "php artisan migrate --force"');
+  await expect(wf).toContainText('DB_HOST: "127.0.0.1"');
+  await expect(wf).toContainText("app-url: \"http://127.0.0.1:8000/up\"");
+  const stack = (await (await request.get(`${API}/orgs/${owner.orgId}/projects/${project.id}`, { headers: auth })).json()).project.stack;
+  expect(stack).toBe("laravel");
+
+  // A line that isn't KEY=value keeps the pull request button off, with the reason
+  await page.getByLabel("Environment variables").fill("DB_HOST 127.0.0.1");
+  await expect(page.getByRole("alert").filter({ hasText: "Environment variables: one KEY=value per line" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

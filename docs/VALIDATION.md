@@ -1,5 +1,116 @@
 # VeriQ validation and fixes
 
+## Setup from the repository; Python, PHP and every database in GitHub (Phase 0b) — 14 December 2026
+
+**Why:** a new team should not have to work out the start, migration and seed commands, the
+port and the databases by hand. VeriQ reads them from the code. Node.js, Python and PHP apps
+and every common database must also run inside GitHub.
+
+**Change:**
+- **Detector**, `packages/shared/src/detect.ts` (pure, works on any file source):
+  - Finds apps up to 3 folders deep. It skips `node_modules`, `vendor`, build output,
+    examples, fixtures and test folders.
+  - Node.js: Express, NestJS, Fastify, Koa, hapi and AdonisJS backends; Next.js, Nuxt, Remix,
+    Angular, Astro, SvelteKit, Vite and CRA frontends; npm, yarn and pnpm, and workspaces that
+    install from the root lockfile.
+  - Python: Django, FastAPI and Flask; pip, Poetry, uv and Pipenv.
+  - PHP: Laravel, Symfony and Slim.
+  - Per app it finds:
+    - install, build, migration, seed and start commands;
+    - port (`listen()` or the `PORT` default) and health route;
+    - a frontend's login page (router or file-based route);
+    - databases, from driver packages, the Prisma provider, Django `ENGINE`, Laravel
+      `DB_CONNECTION` and Symfony `DATABASE_URL`;
+    - the `DB_*` variables the framework reads;
+    - `.env.example` keys of outside services, as secrets to give test values.
+  - Every value carries the file (and line) it came from. Anything not found is a note, never a
+    silent guess. Examples: no seed, port not in code, Angular dev server, a script that runs
+    `prisma migrate dev` (it prompts, so `migrate deploy` is used).
+  - At most 90 files are read; when the cap is reached, the note says so.
+- **API**, `POST /orgs/:o/projects/:p/github/detect`:
+  - Owners and admins only, like the repository list.
+  - Read-only: it uses `git/trees` and `git/blobs`. Files over 300 KB and binary files are not
+    read.
+  - The response holds only the findings and where they came from, never file content.
+- **Security fix (found by the new test):** `REPO_RE` accepted `../etc` and `owner/..`. In
+  GitHub's API URL these resolve out of `/repos/…` and reach other endpoints with the
+  installation token. Names that are only `.` or `..` are now refused (400) on connect and
+  detect.
+- **Workflow:**
+  - `app-migrate` runs after the build and before the seed.
+  - Plain environment variables: up to 30, with the same one-line and no-`${{` rules. The
+    team's values win over the database ones.
+  - Language set-up: `actions/setup-python` 3.12, and `shivammathur/setup-php` 8.3 with
+    Composer and the extensions of the ticked databases. Python needs its own set-up because
+    the runner's system pip refuses installs (PEP 668).
+  - New databases: MariaDB 11, SQL Server 2022 and Oracle 23 Free, each with a health check.
+    SQLite is a file and starts no service. MySQL and MariaDB together are refused (port 3306).
+- **Dashboard:**
+  - CI setup, *Not hosted yet* → **Fill in from your repository** → **Read the repository**.
+    It shows each value with its source, the notes and the secret hints, and lets you pick one
+    app when there are several.
+  - **Use these settings** fills the form and can also set the project's stack.
+  - New fields: **Language**, **Migration command** and **Environment variables** (KEY=value
+    lines).
+  - Guide and README are updated.
+
+**Tests:**
+- `test/detect.test.ts`, 11 tests:
+  - Express+Mongo with Redis (Rewaldo's shape); Nest+Prisma on PostgreSQL.
+  - Two Vite dashboards in a workspace; Next.js with a route-group login page.
+  - Django+gunicorn with a seed command; FastAPI+Poetry+Alembic+MySQL.
+  - Laravel+MySQL+Redis with `/up`; SQL Server, Oracle and SQLite drivers.
+  - Empty and unknown repositories; Django trailing slash; a `'status'` JSON key not taken as a
+    route.
+  - The read cap on a 40-app monorepo, and on 500 route files.
+- `test/app-in-github.test.ts`:
+  - Laravel, Django and big-DB workflows, all passing actionlint.
+  - Migration order and a migration failure (the seed must not run).
+  - 10 more injection and validation cases (env names, values, count; language; migration;
+    MySQL+MariaDB).
+- API `github.test.ts`: detect is read-only on GitHub, returns no content, skips binary files,
+  handles a branch and an empty repository, enforces roles and org scope, and refuses
+  traversal names.
+- e2e `github.spec.ts`: a Laravel repository fills the form, the workflow gets PHP set-up and
+  the migration, the stack changes, a bad env line is refused, and axe finds nothing.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck | 0 errors |
+| test:expanded | 278/287. Only the 2 known Firefox/WebKit failures remain (open gap) |
+| API (PGlite) | 155/155 |
+| API (PostgreSQL 16) | 155/155 |
+| test:action | all pass |
+| selftest | pass |
+| runner | 13/13 |
+| Dashboard e2e | 90 passed, 1 skipped |
+
+**Mutations caught (12):**
+- Detector:
+  - `node_modules` not skipped;
+  - `prisma migrate dev` allowed in CI;
+  - a bare `status` taken as a route;
+  - the read cap removed;
+  - Laravel `DB_*` not set;
+  - the Prisma provider ignored.
+- Workflow:
+  - seed before migration;
+  - no PHP set-up;
+  - env names unchecked;
+  - team values losing to database ones;
+  - SQLite starting a service.
+- API: the old `REPO_RE`, developers allowed to detect, binary files read as text.
+
+**Not established (open gaps):**
+- The new service images (MariaDB, SQL Server, Oracle) and `setup-php`/`setup-python` are
+  checked by actionlint and YAML tests only. They have not run in a real GitHub runner.
+- Detection is static reading. It cannot see ports or commands built at run time, and it can
+  be wrong for unusual layouts. The team checks the values before **Use these settings**; the
+  notes say what to check.
+- One app per workflow: a repository with several apps runs the one you pick.
+
 ## Production readiness: catalog, evidence, team marks, client report (Phase 0a) — 14 December 2026
 
 **Why:** management will pitch VeriQ to software houses with a production-readiness checklist

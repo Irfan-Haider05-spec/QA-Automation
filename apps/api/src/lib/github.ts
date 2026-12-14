@@ -44,6 +44,9 @@ export interface SetupBase { branch: string; defaultBranch: string; updated: str
 /** added: new files; updated: existing VeriQ files replaced; skipped: files left as they are (the same, or kept) */
 export interface SetupResult { pullRequestUrl: string | null; branch: string | null; baseBranch: string; added: string[]; updated: string[]; skipped: string[] }
 
+/** A repository's files at one commit, read on demand (VeriQ never stores them) */
+export interface RepoFiles { ref: string; truncated: boolean; paths: string[]; read(path: string): Promise<string | null> }
+
 export interface GitHubApp {
   slug: string;
   installUrl(state: string): string;
@@ -54,6 +57,8 @@ export interface GitHubApp {
   /** The repository, if the installation can reach it (else GitHubError 404) */
   repository(installationId: number, repo: string): Promise<GitHubRepo>;
   setUp(req: SetupRequest): Promise<SetupResult>;
+  /** The files of a branch (the default branch when none is given), for reading the app's setup */
+  files(installationId: number, repo: string, ref?: string): Promise<RepoFiles>;
 }
 
 /** A failed GitHub call. `message` is safe to show: no tokens, keys or request bodies. */
@@ -61,8 +66,11 @@ export class GitHubError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-export const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+/** owner/name. "." and ".." are never names on GitHub: in a URL they would walk out of /repos/… */
+export const REPO_RE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const PAGE = 100;
+/** Setup detection reads small text files only */
+const MAX_FILE_BYTES = 300_000, MAX_PATHS = 20_000;
 
 /** GitHub's webhook signature header: "sha256=<hex HMAC of the raw body>" */
 export function verifyWebhookSignature(secret: string, body: Buffer, header: string | undefined): boolean {
@@ -180,6 +188,37 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
     },
 
     repository,
+
+    async files(installationId, repo, ref) {
+      const r = await repository(installationId, repo);
+      const t = await installationToken(installationId);
+      const base = `${api}/repos/${segments(repo)}`;
+      const branch = ref || r.defaultBranch;
+      const tree = await call<{ truncated?: boolean; tree?: Array<{ path?: string; type?: string; sha?: string; size?: number }> }>(
+        "GET", `${base}/git/trees/${encodeURIComponent(branch)}?recursive=1`, t, undefined, [404, 409]);
+      if (tree.status === 404) throw new GitHubError(404, `${repo} has no branch named "${branch}"`);
+      // 409: an empty repository (no commits yet)
+      const blobs = new Map<string, { sha: string; size: number }>();
+      for (const e of tree.status === 409 ? [] : tree.data?.tree ?? []) {
+        if (e.type !== "blob" || typeof e.path !== "string" || typeof e.sha !== "string") continue;
+        if (blobs.size >= MAX_PATHS) break;
+        blobs.set(e.path, { sha: e.sha, size: e.size ?? 0 });
+      }
+      return {
+        ref: branch,
+        truncated: !!tree.data?.truncated || blobs.size >= MAX_PATHS,
+        paths: [...blobs.keys()],
+        async read(path) {
+          const b = blobs.get(path);
+          if (!b || b.size > MAX_FILE_BYTES) return null;
+          const { data } = await call<{ content?: string; encoding?: string }>("GET", `${base}/git/blobs/${b.sha}`, t, undefined, [404]);
+          if (data?.encoding !== "base64" || typeof data.content !== "string") return null;
+          const buf = Buffer.from(data.content.replace(/\s/g, ""), "base64");
+          // A binary file is not read as text
+          return buf.includes(0) ? null : buf.toString("utf8");
+        },
+      };
+    },
 
     async setUp(req) {
       const repo = await repository(req.installationId, req.repo);

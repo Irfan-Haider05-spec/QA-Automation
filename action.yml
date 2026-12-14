@@ -84,6 +84,9 @@ inputs:
   app-build:
     description: Build command run before the app starts (optional)
     default: ""
+  app-migrate:
+    description: Command that creates the schema in the fresh database, run after the build and before the seed (optional)
+    default: ""
   app-seed:
     description: Command that fills the fresh database before the app starts, e.g. creates the test accounts (optional)
     default: ""
@@ -156,6 +159,7 @@ runs:
       env:
         APP_INSTALL: ${{ inputs.app-install }}
         APP_BUILD: ${{ inputs.app-build }}
+        APP_MIGRATE: ${{ inputs.app-migrate }}
         APP_SEED: ${{ inputs.app-seed }}
         PROBLEM: ${{ runner.temp }}/veriq-app-problem.txt
       run: bash "$GITHUB_ACTION_PATH/action/app.sh" prepare

@@ -92,7 +92,16 @@ test('what is typed in VeriQ can never break out of the workflow', () => {
     [{ secrets: ['GITHUB_TOKEN'] }, /Secret names/],
     [{ secrets: ['QA_PLATFORM_API_KEY'] }, /Secret names/],
     [{ secrets: ['jwt-secret'] }, /Secret names/],
-    [{ databases: ['oracle' as any] }, /Unknown database/],
+    [{ databases: ['cassandra' as any] }, /Unknown database/],
+    [{ databases: ['mysql', 'mariadb'] }, /MySQL and MariaDB both use port 3306/],
+    [{ migrate: 'npx prisma migrate deploy ${{ secrets.X }}' }, /Migration command/],
+    [{ language: 'ruby' as any }, /Language/],
+    [{ env: { PORT: '9000' } }, /Environment variable names/],
+    [{ env: { GITHUB_TOKEN: 'x' } }, /Environment variable names/],
+    [{ env: { 'DB-HOST': 'x' } }, /Environment variable names/],
+    [{ env: { DB_HOST: '${{ secrets.QA_PLATFORM_API_KEY }}' } }, /Environment variable DB_HOST/],
+    [{ env: { DB_HOST: '127.0.0.1\n      EVIL: x' } }, /Environment variable DB_HOST/],
+    [{ env: Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`V${i}`, 'x'])) }, /Up to 30 environment variables/],
   ];
   for (const [change, why] of tries) {
     const a = { ...APP, ...change };
@@ -103,8 +112,51 @@ test('what is typed in VeriQ can never break out of the workflow', () => {
   const y = workflowYaml({ ...base, app: { ...APP, start: `node -e "console.log('a: b # c')" && echo $HOME` } });
   assert.equal(parse(y).jobs.app.steps.find((s: any) => s.uses === './.veriq-action').with['app-start'], `node -e "console.log('a: b # c')" && echo $HOME`);
   for (const step of action.runs.steps.filter((s: any) => /app\.sh/.test(s.run ?? ''))) {
-    assert.ok(!/\$\{\{\s*inputs\.app-(start|install|build|seed)/.test(step.run), `${step.name}: commands come in as env vars, never into the script`);
+    assert.ok(!/\$\{\{\s*inputs\.app-(start|install|build|migrate|seed)/.test(step.run), `${step.name}: commands come in as env vars, never into the script`);
   }
+});
+
+test('Laravel, Django and the other databases: language set-up, a migration before the seed, plain variables, every service healthy', () => {
+  const laravel = workflowYaml({ ...base, app: {
+    language: 'php', start: 'php artisan serve --host=127.0.0.1 --port=8000', port: 8000, install: 'composer install --no-interaction',
+    build: 'php artisan key:generate --force', migrate: 'php artisan migrate --force', seed: 'php artisan db:seed --force', readyPath: '/up',
+    databases: ['mariadb', 'redis'], env: { DB_CONNECTION: 'mysql', DB_HOST: '127.0.0.1', DB_DATABASE: 'app', DB_USERNAME: 'app', DB_PASSWORD: 'app' },
+  } });
+  const doc = parse(laravel);
+  const steps = doc.jobs.app.steps;
+  const php = steps.findIndex((s: any) => s.uses === 'shivammathur/setup-php@v2');
+  assert.ok(php > 0 && php < steps.findIndex((s: any) => s.uses === './.veriq-action'), 'PHP is set up before VeriQ runs the commands');
+  assert.equal(steps[php].with['php-version'], '8.3');
+  assert.equal(steps[php].with.extensions, 'mbstring, intl, bcmath, zip, pdo_mysql, redis');
+  const w = steps.find((s: any) => s.uses === './.veriq-action').with;
+  assert.equal(w['app-migrate'], 'php artisan migrate --force');
+  assert.equal(w['app-url'], 'http://127.0.0.1:8000/up');
+  assert.equal(doc.jobs.app.services.mariadb.image, 'mariadb:11');
+  assert.equal(doc.jobs.app.env.DB_HOST, '127.0.0.1', 'Laravel reads DB_HOST, not DATABASE_URL');
+  assert.equal(doc.jobs.app.env.DATABASE_URL, 'mysql://app:app@127.0.0.1:3306/app');
+  let l = lint(laravel);
+  if (l) assert.equal(l.status, 0, l.stdout);
+
+  const django = parse(workflowYaml({ ...base, app: {
+    language: 'python', start: 'gunicorn shop.wsgi --bind 127.0.0.1:8000', port: 8000, install: 'pip install -r requirements.txt',
+    migrate: 'python manage.py migrate --noinput', databases: ['postgres'], env: { DATABASE_URL: 'postgres://app:app@127.0.0.1:5432/app?sslmode=disable' },
+  } }));
+  assert.equal(django.jobs.app.steps.find((s: any) => s.uses === 'actions/setup-python@v5').with['python-version'], '3.12');
+  assert.equal(django.jobs.app.env.DATABASE_URL, 'postgres://app:app@127.0.0.1:5432/app?sslmode=disable', "the team's own value wins");
+  assert.equal(django.jobs.app.steps.some((s: any) => /setup-php/.test(s.uses ?? '')), false);
+  assert.equal(parse(workflowYaml({ ...base, app: APP })).jobs.app.steps.some((s: any) => /setup-(php|python)/.test(s.uses ?? '')), false, 'Node.js is already on the runner');
+
+  // SQL Server and Oracle run as services; SQLite is a file, so no service
+  const big = workflowYaml({ ...base, app: { language: 'php', start: 'php -S 127.0.0.1:8000 -t public', port: 8000, databases: ['sqlserver', 'oracle', 'sqlite'] } });
+  const bd = parse(big);
+  assert.deepEqual(Object.keys(bd.jobs.app.services), ['sqlserver', 'oracle']);
+  assert.match(bd.jobs.app.services.sqlserver.options, /--health-cmd/);
+  assert.match(bd.jobs.app.services.oracle.options, /--health-cmd/);
+  assert.equal(bd.jobs.app.env.ORACLE_CONNECT_STRING, '127.0.0.1:1521/FREEPDB1');
+  assert.equal(bd.jobs.app.env.DATABASE_URL, 'file:./veriq-test.db', 'the last database ticked sets DATABASE_URL');
+  assert.match(bd.jobs.app.steps.find((s: any) => s.uses === 'shivammathur/setup-php@v2').with.extensions, /pdo_sqlsrv, sqlsrv, oci8, pdo_oci, pdo_sqlite/);
+  l = lint(big);
+  if (l) assert.equal(l.status, 0, l.stdout);
 });
 
 test('127.0.0.1, localhost and ::1 are this machine; look-alike hosts are not', () => {
@@ -156,10 +208,11 @@ test('app.sh: install from the lockfile, .env from .env.example, seed with the j
   const port = await freePort();
   const jobEnv = { PORT: String(port), DATABASE_URL: 'postgres://app:app@127.0.0.1:5432/app', JWT_SECRET: 'test-secret' };
   try {
-    const prep = step('prepare', dir, { ...jobEnv, APP_SEED: 'npm run seed' }, temp);
+    const prep = step('prepare', dir, { ...jobEnv, APP_MIGRATE: 'test -f .env && echo "schema for $DATABASE_URL" > schema.txt', APP_SEED: 'npm run seed' }, temp);
     assert.equal(prep.code, 0, prep.out);
     assert.match(prep.out, /Copied \.env\.example to \.env/);
-    assert.match(prep.out, /::group::install: npm ci/);
+    assert.match(prep.out, /::group::install: npm ci[\s\S]*::group::migration: [\s\S]*::group::seed: npm run seed/, 'install, then the schema, then the seed');
+    assert.equal(fs.readFileSync(path.join(dir, 'schema.txt'), 'utf8'), 'schema for postgres://app:app@127.0.0.1:5432/app\n', 'the migration sees .env and the job\'s database');
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'seeded.json'), 'utf8')), { db: 'postgres://app:app@127.0.0.1:5432/app', secret: 'test-secret' }, 'the seed sees the job\'s database and secret');
     assert.equal(step('start', dir, { ...jobEnv, APP_START: 'npm start' }, temp).code, 0);
     const wait = step('wait', dir, { APP_URL: `http://127.0.0.1:${port}/`, APP_TIMEOUT: '30' }, temp);
@@ -190,6 +243,11 @@ test('app.sh: an existing .env is kept; each failure stops fast with the reason 
     assert.equal(fs.readFileSync(path.join(dir, '.env'), 'utf8'), 'GREETING=mine\n', 'the team\'s .env is never replaced');
     assert.equal(seedFails.problem, 'Your app couldn\'t be prepared in GitHub: the seed command (echo seeding; exit 7) failed with exit code 7. Its output is in the job\'s "Prepare your app" step.');
     assert.match(seedFails.out, /::error title=VeriQ: your app::Your app couldn't be prepared/);
+    temp = fresh();
+    const migrationFails = step('prepare', dir, { APP_MIGRATE: 'exit 3', APP_SEED: 'touch should-not-run' }, temp);
+    assert.equal(migrationFails.code, 1);
+    assert.equal(migrationFails.problem, 'Your app couldn\'t be prepared in GitHub: the migration command (exit 3) failed with exit code 3. Its output is in the job\'s "Prepare your app" step.');
+    assert.equal(fs.existsSync(path.join(dir, 'should-not-run')), false, 'no seed into a database without its schema');
 
     temp = fresh();
     step('start', dir, { APP_START: 'echo "Error: Cannot find module express" >&2; exit 4' }, temp);
