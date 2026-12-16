@@ -37,7 +37,7 @@ export interface DbConn {
   command?(cmd: Record<string, unknown>, admin?: boolean): Promise<Record<string, unknown>>;
   close(): Promise<void>;
 }
-const MONGO_COMMANDS = new Set(["serverStatus", "listCollections", "listIndexes", "top", "collStats", "dbStats", "buildInfo", "ping"]);
+const MONGO_COMMANDS = new Set(["serverStatus", "listCollections", "listIndexes", "top", "collStats", "dbStats", "buildInfo", "ping", "connectionStatus"]);
 
 export const MAX_ROWS = 10_000;
 
@@ -209,7 +209,11 @@ export async function openDb(spec: DbSpec, timeoutMs: number): Promise<DbConn> {
   if (!/^(mysql|mariadb):\/\//.test(url)) throw new Error(`${spec.urlEnv} is not a MySQL connection string`);
   const mysql = await optionalImport("mysql2/promise", "A MySQL check");
   let conn: any;
-  try { conn = await mysql.createConnection({ uri: url.replace(/^mariadb:/, "mysql:"), connectTimeout: ms, supportBigNumbers: true, dateStrings: false }); }
+  // MySQL 8's caching_sha2_password needs the server's RSA key at a user's first login without TLS. Fetching it
+  // over the network could hand the password to whoever swaps the key, so only for a server on this machine;
+  // a remote one needs TLS (?ssl={"rejectUnauthorized":true} in the URL)
+  const loopback = /^(mysql|mariadb):\/\/(?:[^@/]*@)?(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//i.test(url);
+  try { conn = await mysql.createConnection({ uri: url.replace(/^mariadb:/, "mysql:"), connectTimeout: ms, supportBigNumbers: true, dateStrings: false, ...(loopback ? { allowPublicKeyRetrieval: true } : {}) }); }
   catch (e) { throw new Error(`Cannot connect to MySQL: ${scrubDbError((e as Error).message)}`); }
   // MySQL limits SELECTs with max_execution_time (ms), MariaDB with max_statement_time (s); unknown variables are ignored.
   await conn.query(`SET SESSION max_execution_time = ${ms}`).catch(() => undefined);

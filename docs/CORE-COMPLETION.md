@@ -529,7 +529,13 @@ steps and mongo-indexes live mode against the real server.
   - Business items count through tagged scenarios and DB rules.
   - What no tool can test, the team confirms, and it expires after 90 days.
   - Client reports and share links carry the statuses only.
-  - 10 items are marked "check in development" until their checks exist.
+  - Every item VeriQ tests names its checks; none is "in development" any more.
+- Operations, repository and privacy checks: time limits and retries on calls to other services,
+  scheduled jobs that check in, the error tracker, JSON logs with request ids, over-broad
+  permissions in infrastructure and workflow files and an administrator database user, the main
+  branch's protection and reviews (in GitHub Actions), versions and changelog, infrastructure in
+  code, DNS (no configuration), and account deletion and data export (estimates). Not yet run
+  in a customer's GitHub Actions or against Rewaldo.
 - Database checks for Node.js, Python and PHP projects on PostgreSQL, MySQL/MariaDB, SQL
   Server, Oracle, SQLite and MongoDB: password storage (code and stored values), indexes,
   unique values, references and orphans, balances under concurrency, N+1 queries and

@@ -44,9 +44,7 @@ ReadinessRouter.put("/:item", auth(...MARK), validate({ body: markInput }), hand
   const i = item(req.params.item);
   const b = req.body as z.infer<typeof markInput>;
   if (b.state === "done" && i.mode === "auto") {
-    throw badRequest(i.planned
-      ? `VeriQ will check "${i.title}" itself once its check is available; until then it can only be marked not applicable`
-      : i.checks.includes("platform:uptime") ? `VeriQ measures "${i.title}" with its uptime monitor: turn it on in the Uptime tab, or mark it not applicable`
+    throw badRequest(i.checks.includes("platform:uptime") ? `VeriQ measures "${i.title}" with its uptime monitor: turn it on in the Uptime tab, or mark it not applicable`
       : `VeriQ checks "${i.title}" itself: run ${i.checks.filter((c) => !c.startsWith("platform:")).join(" or ") || "VeriQ"} to verify it, or mark it not applicable`);
   }
   const mark = await scoped(req, async (q) => {

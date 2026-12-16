@@ -1,5 +1,175 @@
 # VeriQ validation and fixes
 
+## Readiness Phase 4: outside calls, scheduled jobs, error tracking, logs, least privilege, branch protection, reviews, versions, changelog, infrastructure, DNS, privacy rights — 16 December 2026
+
+**Why:** the last 14 readiness items with no check or only a partial one: 20, 21, 26, 34, 35, 62,
+63, 64, 71, 72, 73, 74, 84 and 85. After this, every item VeriQ tests names its checks, and no
+item is "in development".
+
+**Change (ten new checks, 80 plugins):**
+- **`outbound-calls` (20, 21).** Node.js, Python and PHP calls to other services without a time
+  limit, one finding per file and client: axios, got, http.request, fetch (5 minutes, low),
+  requests and Sessions, urlopen, httpx `timeout=None`, aiohttp (low), Guzzle, curl. Retry
+  policies whose waits don't grow (axios-retry without exponentialDelay, tenacity without a wait,
+  Laravel `retry(3, 100)`, cockatiel ConstantBackoff, loops sleeping a constant), and no retries
+  at all (low).
+- **`cron-monitoring` (26).** Jobs from node-cron (also through Sentry's wrapper), CronJob,
+  node-schedule, NestJS, Agenda, Bull, Celery beat, APScheduler, schedule, django-crontab, Laravel,
+  crontab files, Kubernetes CronJobs, Vercel and Render crons. A job counts as watched only if its
+  own code checks in (Sentry Crons, Healthchecks.io, Cronitor, Better Stack, Dead Man's Snitch,
+  Laravel pings…), or a global instrumentation covers its kind.
+- **`error-tracking` (34, completes it).** A tracker installed and started; with Sentry, errors
+  that Express, NestJS or Laravel answer themselves must still reach it; a release; no sampling
+  of errors. The item no longer carries "does not yet confirm the tracker is installed".
+- **`structured-logs` (35).** The logger and its format, console/print calls that bypass it,
+  hand-written JSON lines (recognised as structured), and a request id, in the code or in one
+  live response.
+- **`least-privilege` (62, completes it).** Wildcard IAM, managed admin policies, GCP basic roles,
+  Azure Owner/Contributor, cluster-admin, `verbs: ["*"]` roles, `write-all` and unlimited workflow
+  tokens, `pull_request_target` checking out PR code, root containers. Also the database user
+  (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB), except on the throwaway database of a GitHub
+  run. MongoDB's read-only `connectionStatus` was added to the allowed commands.
+- **`repo-protection` (63, 64).** Rulesets and classic protection of the default branch, and its
+  recent history (commits without a pull request, merges without an approval from someone else;
+  bots apart; one author makes the review findings "low"). Read with the token VeriQ's action
+  already passes (`QA_GITHUB_TOKEN`). No new GitHub App permission is needed. Classic
+  protection's details need `administration: read`; without it they are judged from GitHub's
+  defaults and the history.
+- **`release-hygiene` (71, 72).** Manifest versions, tags (from GitHub when the checkout is
+  shallow), Releases and their notes, API versions in paths or headers, changelog files and
+  release tools, and the latest release missing from the changelog.
+- **`infra-code` (73, completes it).** Deploy steps compared with infrastructure files; Terraform
+  state committed, no backend, unpinned providers, missing lock file, literal secrets;
+  `:latest`/untagged images (Compose images built in the same file are local, not pulled).
+- **`dns-health` (74, completes it, no configuration).** Hosts of the target and dashboards:
+  resolving, dangling CNAMEs (CWE-350), TTL over a day; registered domains (country second-level
+  domains such as .com.pk handled): name servers, CAA, SPF/DMARC with or without mail, and
+  registration expiry from RDAP.
+- **`privacy-rights` (84, 85, estimates).** Deletion and export routes or handlers by name, and
+  deletions that only hide the account. Every finding says "estimate" with low confidence.
+- **The "in development" state is gone.** No item uses it any more. These were removed: the
+  `planned` field and helper, the API's "coming" status and its refusal message, the dashboard's
+  "In development" filter, row note and summary count, and the guide's sentence. Share-link
+  reports frozen earlier can still contain "coming"; the report view still shows them, with an
+  optional count.
+- **MySQL 8 first login (product fix).** Recent `mysql2` refuses `caching_sha2_password`'s first
+  login without TLS, because it would have to fetch the server's RSA key in the clear. VeriQ now
+  allows that only for a server on this machine (loopback), where no one can swap the key.
+  Remote MySQL still needs TLS. Found when a read-only user created by the tests could not log in
+  to MySQL 8.0.46.
+- **Wiring:**
+  - PR suite adds outbound-calls, cron-monitoring, error-tracking, structured-logs,
+    least-privilege, infra-code and privacy-rights.
+  - Nightly also adds repo-protection, release-hygiene and dns-health.
+  - CHECKS names, README (80 plugins), PLUGINS.md, READINESS.md, the in-app guide, and the
+    `databases` CI job (now also runs phase4-checks) were updated.
+
+**Bugs found while building (all in the new code, fixed before delivery):**
+- Fixed line windows let one job borrow the next job's check-in, and one retry loop borrow the
+  next loop's backoff. Jobs and loops are now read as exact blocks (balanced parentheses or
+  braces, or indented Python blocks).
+- Laravel's `Http::retry` wasn't matched (`::` vs `->`), and a sleep given as an expression wasn't
+  read.
+- Django route paths have no leading slash, so `'api/v1/…'` looked unversioned.
+- Terraform `required_providers` wasn't read with balanced braces, so an unpinned provider was
+  missed.
+- **On VeriQ's own repository (false positives):**
+  - `ConstantBackoff` matched inside a regular expression's text: now only `new ConstantBackoff(`
+    counts.
+  - Compose images built in the same file were reported as untagged pulls.
+  - The API's hand-written JSON log lines were taken for "no logger".
+
+**Live evidence:** `repo-protection`'s reader ran read-only (through the gh CLI) against
+`Irfan-Haider05-spec/QA-Automation`. Result: `main` has no ruleset and no classic protection, and
+the last 15 commits were all pushed directly by one author. So the check will report
+"main is not protected", "15 of the last 15 commits … without a pull request", and a low "no
+approvals required".
+
+**Tests:** `test/phase4-checks.test.ts` (19):
+- fixtures in three languages;
+- a fake GitHub API (rulesets, classic protection readable and not, history, tags, releases);
+- a small DNS server written for the test (A, AAAA, CNAME, NS, MX, TXT, CAA, NXDOMAIN) and an
+  RDAP server;
+- the database user on PGlite, PostgreSQL 16, MariaDB 10.11 and MySQL 8.0.46 (an administrator
+  is found, a read-only user passes);
+- regression cases for the three false positives above.
+
+The API and dashboard tests now require every automatic item to name its checks, and expect no
+"coming" item and no "In development" filter.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 335/345 passed, 8 skipped. The 2 failures are the known Firefox/WebKit ones |
+| phase3 + phase4 + db-checks on MySQL 8.0.46 and PostgreSQL 16 | 41 passed, 3 skipped (SQL Server, Oracle, MongoDB run in CI) |
+| API (PGlite) | 162/162 |
+| API (PostgreSQL 16) | 162/162 |
+| runner | 13/13 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 91 passed, 1 skipped |
+
+**Mutations caught (16 of 16):**
+- Outside calls: axios default ignored; requests' `timeout=` not read; retry loops always
+  "growing".
+- Jobs and errors: check-ins read from the whole file; the Express handler not required.
+- Logs and privilege: plain-text winston accepted; Deny statements flagged; the database
+  administrator not judged.
+- Repository: bot pushes counted; self-approval accepted; classic protection read as a ruleset.
+- Releases and infrastructure: the manifest/tag mismatch ignored; committed tfstate ignored.
+- DNS: dangling CNAMEs not followed; registration expiry ignored.
+- Privacy: soft deletion accepted.
+
+Not testable here: the MySQL loopback-only rule. A remote MySQL can't be reached from this
+sandbox.
+
+**Not established (open gaps):**
+- `repo-protection` hasn't run inside a GitHub Actions job yet. Its reader ran against the real
+  repository, and its findings run against a fake GitHub API. The first nightly run is its first
+  run with the workflow's token.
+- `dns-health` was tested against the DNS server written for the test, not public DNS: this
+  sandbox has no DNS. rdap.org wasn't reached from here either.
+- The code checks are pattern rules (medium confidence): a client, scheduler or logger VeriQ
+  doesn't know isn't seen, and a check-in or lock made in another function isn't followed.
+  Ruby, Java, Go and .NET code aren't read.
+- `privacy-rights` is an estimate from names; nothing is called or deleted.
+- Cloud accounts, staff access and scheduler dashboards outside the repository aren't read.
+- Not yet run against Rewaldo.
+
+## Phase 3 follow-up: first run on real database servers in CI — 16 December 2026
+
+**What happened:** the new `databases` job ran the Phase 3 tests on real servers for the first
+time (run 49748635846). SQL Server 2022, Oracle Free 23 and MongoDB 7 passed on that first run.
+MySQL 8 failed three tests. None of the three had shown up on MariaDB 10.11, which is what this
+sandbox ran. MySQL 8.0.46 was then started here beside MariaDB, and all three failures reproduced.
+
+**Causes and fixes:**
+- **`query-load` counted 0 statements on MySQL 8 (product bug).** MySQL 8 leaves the `Com_*`
+  counters out of `performance_schema.global_status`; only `SHOW GLOBAL STATUS` has them. MariaDB
+  lists them, which is why it passed here. The counter now falls back to `Questions` (every
+  statement clients send). With `Questions`, each new connection adds one count of its own
+  (measured here: 5 bare connections added 5). It is subtracted the same way as PostgreSQL's
+  start-up transaction, so a route still shows about one query per record. Cases say
+  "statements (Questions)".
+- **`db-schema` on MySQL 8: the test's schema was wrong, VeriQ was right.** MySQL ignores
+  `REFERENCES` written on the column itself, so `orders.user_id` really had no foreign key and
+  VeriQ reported it. The seed now declares a table-level `FOREIGN KEY` on every engine.
+- **`db-checks` (an older test): MySQL 8's binary log refused the test's writing function.**
+  The test now sets `log_bin_trust_function_creators` before creating it. The function stays
+  declared `MODIFIES SQL DATA`, and the check still has to refuse it.
+
+**Results:**
+- MySQL 8.0.46: 3/3.
+- MariaDB 10.11 and PostgreSQL 16: phase3-checks + db-checks 22 passed, 3 skipped (no SQL
+  Server, Oracle or MongoDB server here).
+- Typecheck: 0 errors.
+
+**Noted, not changed:** recent `mysql2` refuses MySQL 8's `caching_sha2_password` on a user's
+*first* login over a connection without TLS. It works once the server has cached the password:
+in GitHub the app logs in first. Against a remote MySQL 8, use TLS.
+
 ## Readiness Phase 3: password storage, indexes, unique values, references, row locking, N+1, pooling, migrations — 16 December 2026
 
 **Why:** nine checklist items about the database had no check or only a partial one: 1, 2, 3, 4,

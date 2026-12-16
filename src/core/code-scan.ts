@@ -103,3 +103,97 @@ export function matches(f: CodeFile, re: RegExp): Array<{ m: RegExpExecArray; li
   while ((m = g.exec(f.text)) && out.length < 500) { out.push({ m, line: lineOf(f.text, m.index) }); if (m[0] === "") g.lastIndex++; }
   return out;
 }
+
+export interface ProjectDeps {
+  /** Package names in lower case: npm dependencies, Python requirements, Composer packages */
+  names: Set<string>;
+  node: boolean; python: boolean; php: boolean;
+  /** npm scripts */
+  scripts: Record<string, string>;
+}
+
+/** Dependencies declared in package.json, requirements*.txt / pyproject.toml / Pipfile and composer.json */
+export function projectDeps(dir: string): ProjectDeps {
+  const read = (f: string) => { try { return fs.readFileSync(path.join(dir, f), "utf8"); } catch { return ""; } };
+  const names = new Set<string>();
+  let scripts: Record<string, string> = {};
+  const pkgText = read("package.json");
+  if (pkgText) try {
+    const p = JSON.parse(pkgText) as { dependencies?: object; devDependencies?: object; scripts?: Record<string, string> };
+    for (const n of [...Object.keys(p.dependencies ?? {}), ...Object.keys(p.devDependencies ?? {})]) names.add(n.toLowerCase());
+    scripts = p.scripts ?? {};
+  } catch { /* not JSON */ }
+  let req = "";
+  try { for (const f of fs.readdirSync(dir)) if (/^requirements.*\.txt$/i.test(f)) req += `\n${read(f)}`; } catch { /* unreadable */ }
+  req += `\n${read("pyproject.toml")}\n${read("Pipfile")}`;
+  for (const m of req.matchAll(/^\s*["']?([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*(?:[=<>~!]=|>|<|["',]|$)/gm)) names.add(m[1].toLowerCase().replace(/_/g, "-"));
+  const composer = read("composer.json");
+  if (composer) try {
+    const c = JSON.parse(composer) as { require?: object; "require-dev"?: object };
+    for (const n of [...Object.keys(c.require ?? {}), ...Object.keys(c["require-dev"] ?? {})]) names.add(n.toLowerCase());
+  } catch { /* not JSON */ }
+  return { names, node: !!pkgText, python: !!req.trim(), php: !!composer, scripts };
+}
+
+/** Text files (YAML, JSON, TOML, Terraform, Dockerfiles…) under dir, outside dependencies, with paths relative to dir */
+export function configFiles(dir: string, re: RegExp, max = 3000): Array<{ rel: string; text: string }> {
+  const out: Array<{ rel: string; text: string }> = [];
+  const walk = (d: string, depth: number) => {
+    if (depth > 10 || out.length >= max) return;
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (!/^(node_modules|vendor|venv|\.venv|env|site-packages|__pycache__|dist|build|coverage|\.git|\.terraform|\.next|\.nuxt)$/.test(e.name)) walk(full, depth + 1);
+        continue;
+      }
+      const rel = path.relative(dir, full).split(path.sep).join("/");
+      if (!e.isFile() || !re.test(rel)) continue;
+      try { if (fs.statSync(full).size <= MAX_BYTES) out.push({ rel, text: fs.readFileSync(full, "utf8") }); } catch { /* unreadable */ }
+    }
+  };
+  walk(dir, 0);
+  return out;
+}
+
+/** A call from index to its closing parenthesis (at most `max` characters) */
+export function callText(text: string, index: number, max = 600): string {
+  const open = text.indexOf("(", index);
+  if (open < 0) return text.slice(index, index + 200);
+  let depth = 0;
+  for (let i = open; i < Math.min(text.length, open + max); i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")" && --depth === 0) return text.slice(index, i + 1);
+  }
+  return text.slice(index, open + max);
+}
+
+/**
+ * The block that starts at index: the balanced { … } that follows (JavaScript, PHP, Terraform), or
+ * for Python the lines indented under the line at index. At most `max` characters.
+ */
+export function blockAfter(text: string, index: number, lang: CodeLang | "hcl", max = 4000): string {
+  if (lang === "py") {
+    const lineStart = text.lastIndexOf("\n", index) + 1;
+    const indent = /^[ \t]*/.exec(text.slice(lineStart))![0].length;
+    const lines = text.slice(lineStart).split("\n");
+    const out = [lines[0]];
+    // Decorators and the def/for line itself, then everything indented deeper
+    let i = 1;
+    while (i < lines.length && /^\s*(@|def |async def |class )/.test(lines[i]) && /^[ \t]*/.exec(lines[i])![0].length === indent) out.push(lines[i++]);
+    for (; i < lines.length; i++) {
+      if (lines[i].trim() && /^[ \t]*/.exec(lines[i])![0].length <= indent) break;
+      out.push(lines[i]);
+    }
+    return out.join("\n").slice(0, max);
+  }
+  const open = text.indexOf("{", index);
+  if (open < 0) return text.slice(index, index + 300);
+  let depth = 0;
+  for (let i = open; i < Math.min(text.length, open + max); i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}" && --depth === 0) return text.slice(index, i + 1);
+  }
+  return text.slice(index, open + max);
+}

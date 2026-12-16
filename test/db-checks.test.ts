@@ -141,6 +141,8 @@ test('Real MySQL/MariaDB server: same rules with ? parameters, READ ONLY transac
     for (const t of ['promotions', 'merchants', 'audit']) await c.query(`DROP TABLE IF EXISTS ${t}`);
     await c.query('DROP FUNCTION IF EXISTS bump');
     for (const s of SEED) await c.query(s);
+    // MySQL 8 logs changes in its binary log, and refuses a function that writes unless its creator is trusted
+    await c.query('SET GLOBAL log_bin_trust_function_creators = 1').catch(() => undefined);
     await c.query('CREATE FUNCTION bump() RETURNS INT MODIFIES SQL DATA BEGIN INSERT INTO audit VALUES (1); RETURN 1; END');
   } finally { await c.end(); }
   write('checks/my.yaml', CHECKS(() => '?'));

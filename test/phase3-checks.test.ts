@@ -288,7 +288,8 @@ function seedSql(type: string, caseSensitive: boolean): string[] {
   return [
     `CREATE TABLE users (id ${d.int} PRIMARY KEY, email ${d.text} UNIQUE, username ${d.text}, password_hash ${d.text}, balance ${d.dec})`,
     `CREATE TABLE stores (id ${d.int} PRIMARY KEY, name ${d.text})`,
-    `CREATE TABLE orders (id ${d.int} PRIMARY KEY, user_id ${d.int} REFERENCES users(id), store_id ${d.int}, total ${d.dec}, status ${type === "sqlite" ? "TEXT" : "VARCHAR(20)"})`,
+    // A table-level FOREIGN KEY: MySQL ignores REFERENCES written on the column itself (db-schema reports that table as having no key)
+    `CREATE TABLE orders (id ${d.int} PRIMARY KEY, user_id ${d.int}, store_id ${d.int}, total ${d.dec}, status ${type === "sqlite" ? "TEXT" : "VARCHAR(20)"}, FOREIGN KEY (user_id) REFERENCES users (id))`,
     "CREATE INDEX orders_status ON orders (status)",
     "CREATE INDEX orders_status_total ON orders (status, total)",
     `CREATE TABLE products (id ${d.int} PRIMARY KEY, sku ${type === "sqlite" ? "TEXT" : type === "oracle" ? "VARCHAR2(50)" : "VARCHAR(50)"} UNIQUE, stock ${d.int} CHECK (stock >= 0))`,

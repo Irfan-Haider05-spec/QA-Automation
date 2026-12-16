@@ -53,7 +53,7 @@ test("the Readiness tab: verified items, problems with their issue, and what to 
   await expect(sum).toContainText("of 103 applicable items shown to be in place");
   // Health and CORS from the run; CI/CD and staging from VeriQ's own records of that CI run on a server environment
   await expect(sum).toContainText("4 verified by VeriQ");
-  await expect(sum).toContainText("10 checks in development");
+  await expect(sum).not.toContainText("in development");
   await expect(sum).toContainText("1 with a problem");
 
   // "Needs attention" first: the problem, with its issue
@@ -69,8 +69,10 @@ test("the Readiness tab: verified items, problems with their issue, and what to 
   await page.getByRole("button", { name: /^Verified or confirmed/ }).click();
   await expect(page.getByTestId("readiness-cors")).toContainText("Verified by VeriQ");
   await expect(page.getByTestId("readiness-cors")).toContainText("Tested by Health, headers and CORS");
-  await page.getByRole("button", { name: /^In development/ }).click();
-  await expect(page.getByTestId("readiness-timeouts")).toContainText("VeriQ's check for this is being built.");
+  await expect(page.getByRole("button", { name: /^In development/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^All/ }).click();
+  await expect(page.getByTestId("readiness-timeouts")).toContainText("Not tested yet");
+  await expect(page.getByTestId("readiness-timeouts")).toContainText("Turn on Calls to other services to test it.");
 
   const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(a11y.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);

@@ -111,7 +111,7 @@ export function GuidePage() {
             <li><b>Your test</b> (refunds, plan limits, transactions…): tag an API scenario or a DB rule with <code>readiness:</code> and the item's id (for example <code>readiness:refunds</code>). A passing one verifies the item; a failing one is a problem. Or confirm it yourself.</li>
             <li><b>Team confirms</b> (backups, postmortems, feature flags): press <Ui>Confirm</Ui> and say what is in place, with a link if you have one. It is asked again after 90 days.</li>
           </ul>
-          <p className="muted small">Items marked <Ui>Check in development</Ui> get their own VeriQ check soon. The client report shows only each item's status, never the team's notes or links.</p>
+          <p className="muted small">The client report shows only each item's status, never the team's notes or links.</p>
         </div>
       </section>
 
@@ -273,6 +273,7 @@ git push -u origin veriq-setup`}</pre>
             <li><b>Business scenarios</b> (<code>qa-scenarios/*.yaml</code>) — real rules, e.g. "a cancelled order can't be paid". <code>scenario-lint</code> checks they still match the backend on every PR.</li>
             <li><b>Data checks</b> (<code>qa-db-checks/*.yaml</code>) — bad data inside the database, via a read-only DB user.</li>
             <li><b>Database checks</b> — password storage, indexes, unique values, orphans, balances under concurrency, queries and connections per request, and migration rollbacks, on PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, SQLite or MongoDB. They read your code on every pull request, and the database too when there is one: the fresh one GitHub starts next to your app, or the one in <code>QA_DB_URL</code> (a read-only user). Only on a throwaway database does VeriQ roll back the latest migration and apply it again.</li>
+            <li><b>Operations and repository checks</b> — time limits and retries on calls to other services, scheduled jobs that check in, the error tracker, JSON logs with a request id, over-broad permissions, infrastructure in code, versions and changelog, DNS, and account deletion and data export (an estimate). The main branch's protection and reviews are read in GitHub Actions with the workflow's own token.</li>
             <li><b>Write tests</b> — a throwaway database with seeded QA accounts in the PR job (<code>QA_ALLOW_MUTATIONS</code> + <code>QA_DISPOSABLE</code>).</li>
             <li><b>Web dashboards &amp; mobile</b> — the <code>web</code> and <code>mobile</code> sections of the config.</li>
             <li><b>Alerts</b> — <Link to={`/o/${orgId}/notifications`}>Notifications</Link> for Slack or email on failed gates and returning issues.</li>

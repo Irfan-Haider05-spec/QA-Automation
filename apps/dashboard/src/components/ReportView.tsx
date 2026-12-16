@@ -160,7 +160,7 @@ function ReadinessSection({ readiness, single }: { readiness: NonNullable<Report
               <td className="num">{p.summary.verified}</td>
               <td className="num">{p.summary.confirmed}</td>
               <td className="num">{p.summary.issues}</td>
-              <td className="num">{p.summary.notTested + p.summary.coming + p.summary.needsEvidence + p.summary.expired}</td>
+              <td className="num">{p.summary.notTested + (p.summary.coming ?? 0) + p.summary.needsEvidence + p.summary.expired}</td>
               <td className="num">{p.summary.notApplicable}</td>
             </tr>
           ))}

@@ -14,7 +14,7 @@
  *
  * Counters: PostgreSQL pg_stat_statements calls (else committed transactions from
  * pg_stat_database; VeriQ's own reads roll back and are not counted) and sessions (PostgreSQL 14+),
- * MySQL/MariaDB Com_select/insert/update/delete and Connections, MongoDB serverStatus opcounters
+ * MySQL/MariaDB Com_select/insert/update/delete (MySQL 8: Questions) and Connections, MongoDB serverStatus opcounters
  * and connections.totalCreated (needs the clusterMonitor role), SQL Server Batch Requests and
  * Logins (needs VIEW SERVER STATE), Oracle execute count and logons cumulative. VeriQ's own reads
  * and the database's background activity are measured while idle and subtracted. A database
@@ -109,8 +109,10 @@ export const queryLoadPlugin: QaPlugin = {
       // Let the counts of the requests above (and of earlier checks) be published before measuring anything
       await sleep(slow ? 11_000 : 1000);
       const noise = await idleNoise(meter);
-      // Each new PostgreSQL session commits one transaction of its own while starting up (catalog lookups)
-      const measure = (d: Delta) => { const n = net(d, noise); return slow && n.statements !== null && n.connections ? { ...n, statements: Math.max(0, n.statements - n.connections) } : n; };
+      // A new connection adds one count of its own: PostgreSQL commits a transaction while a session starts (catalog
+      // lookups), and MySQL 8's Questions counts one for each connection opened (measured with mysql2)
+      const perConnection = slow || first.statementsKind === "statements (Questions)";
+      const measure = (d: Delta) => { const n = net(d, noise); return perConnection && n.statements !== null && n.connections ? { ...n, statements: Math.max(0, n.statements - n.connections) } : n; };
       if (noise.statementsPerSec > 50) throw new SkipError(`The database ran ${Math.round(noise.statementsPerSec)} ${first.statementsKind} a second with VeriQ idle: other traffic, so one request's cost can't be told apart. Run this against the fresh database VeriQ starts in GitHub, or a quiet staging database.`);
       const busy = noise.statementsPerSec > 2 ? ` (estimate: ${noise.statementsPerSec.toFixed(1)} ${first.statementsKind}/s in the background)` : "";
       const findings: Finding[] = [], cases: CaseResult[] = [];

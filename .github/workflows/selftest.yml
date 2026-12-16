@@ -147,4 +147,4 @@ jobs:
       - run: npm ci
       # The drivers VeriQ loads only for a project that uses that database
       - run: npm install --no-save --no-audit --no-fund mysql2 mssql oracledb
-      - run: node --import tsx --test test/phase3-checks.test.ts test/db-checks.test.ts test/mongo-live.test.ts
+      - run: node --import tsx --test test/phase3-checks.test.ts test/phase4-checks.test.ts test/db-checks.test.ts test/mongo-live.test.ts

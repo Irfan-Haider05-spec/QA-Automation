@@ -486,11 +486,13 @@ ${accounts}
   suites: {
     // The database checks read the code, and the database when there is one to read: the fresh one VeriQ
     // starts next to your app in GitHub, or the one in QA_DB_URL (use a read-only user). migrations runs last.
-    pr: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "ssrf", "password-storage", "db-schema", "row-locking", "migrations"],
+    pr: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "ssrf", "password-storage", "db-schema", "row-locking", "migrations",
+      "outbound-calls", "cron-monitoring", "error-tracking", "structured-logs", "least-privilege", "infra-code", "privacy-rights"],
     staging: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format"],
     // Nightly runs after a quiet evening: cold-start times the first request before anything else wakes the app.
     // idempotency, webhook-replay and ai-safety run once configured in pluginSettings (until then they say what to configure).
-    nightly: ["cold-start", "route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "ssrf", "idempotency", "webhook-replay", "ai-safety", "load-smoke", "zap-baseline", "password-storage", "db-schema", "row-locking", "query-load", "migrations"],
+    nightly: ["cold-start", "route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "ssrf", "idempotency", "webhook-replay", "ai-safety", "load-smoke", "zap-baseline", "password-storage", "db-schema", "row-locking", "query-load", "migrations",
+      "outbound-calls", "cron-monitoring", "error-tracking", "structured-logs", "least-privilege", "repo-protection", "release-hygiene", "infra-code", "dns-health", "privacy-rights"],
     local: ["route-auth", "env-drift", "secrets"],
   },
   gate: { failOn: "high" },

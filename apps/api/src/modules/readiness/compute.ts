@@ -26,7 +26,7 @@ const LIVE_CHECKS = Object.entries(CHECKS).filter(([, c]) => c.kind === "live").
 export interface ReadinessEvidence { runId: string | null; at: string; checks: Array<{ check: string; tests: number }> }
 export interface ReadinessMark { state: "done" | "not_applicable"; note: string; evidenceUrl: string | null; by: string | null; at: string; expiresAt: string | null }
 export interface ReadinessRow {
-  id: string; n: number; area: ReadinessItem["area"]; title: string; what: string; mode: ReadinessItem["mode"]; limit: string | null; planned: boolean;
+  id: string; n: number; area: ReadinessItem["area"]; title: string; what: string; mode: ReadinessItem["mode"]; limit: string | null;
   checks: string[]; status: ReadinessStatus;
   /** Why an item VeriQ checks isn't tested yet, when it's not just "no run yet" */
   reason?: string;
@@ -86,7 +86,7 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
   const items: ReadinessRow[] = READINESS.map((item) => {
     const m = marks.get(item.id);
     const mark: ReadinessMark | null = m ? { state: m.state, note: m.note, evidenceUrl: m.evidence_url, by: m.by, at: m.marked_at.toISOString(), expiresAt: m.expires_at?.toISOString() ?? null } : null;
-    const base = { id: item.id, n: item.n, area: item.area, title: item.title, what: item.what, mode: item.mode, limit: item.limit ?? null, planned: !!item.planned, checks: item.checks, mark };
+    const base = { id: item.id, n: item.n, area: item.area, title: item.title, what: item.what, mode: item.mode, limit: item.limit ?? null, checks: item.checks, mark };
     if (m?.state === "not_applicable") return { ...base, status: "not_applicable", evidence: null, problems: [] };
 
     // Evidence: platform records, or the latest result of each check that exercised the item
@@ -109,7 +109,7 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
       const open = found.some((p) => !(p.known || p.issue_status === "known" || p.issue_status === "ignored"));
       return { ...base, status: open ? "issue" : found.length ? "accepted" : "verified", evidence, problems: list };
     }
-    if (item.mode === "auto") return { ...base, status: item.planned ? "coming" : "not_tested", evidence: null, problems: [] };
+    if (item.mode === "auto") return { ...base, status: "not_tested", evidence: null, problems: [] };
     // Scenario and team items without test evidence: the team's confirmation
     if (m?.state === "done") return { ...base, status: m.expires_at && m.expires_at < asOf ? "expired" : "confirmed", evidence: null, problems: [] };
     return { ...base, status: "needs_evidence", evidence: null, problems: [] };
@@ -126,7 +126,7 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
       verified: count(checklist, "verified"), confirmed: count(checklist, "confirmed"),
       issues: count(checklist, "issue"), accepted: count(checklist, "accepted"),
       notApplicable: count(checklist, "not_applicable"), notTested: count(checklist, "not_tested"),
-      coming: count(checklist, "coming"), needsEvidence: count(checklist, "needs_evidence"), expired: count(checklist, "expired"),
+      needsEvidence: count(checklist, "needs_evidence"), expired: count(checklist, "expired"),
       // Share of applicable items shown to be in place: by VeriQ's tests or the team's confirmation
       ready: applicable ? Math.round(((count(checklist, "verified") + count(checklist, "confirmed")) / applicable) * 100) : 0,
       beyond: { verified: count(items.filter((i) => i.n === 0), "verified"), issues: count(items.filter((i) => i.n === 0), "issue") },

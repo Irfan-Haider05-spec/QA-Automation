@@ -315,9 +315,9 @@ const COUNTERS: Partial<Record<DbType, string[]>> = {
   ],
   mysql: [
     `SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM performance_schema.global_status
-      WHERE VARIABLE_NAME IN ('Connections', 'Threads_connected', 'Com_select', 'Com_insert', 'Com_update', 'Com_delete', 'Com_replace')`,
+      WHERE VARIABLE_NAME IN ('Connections', 'Threads_connected', 'Questions', 'Com_select', 'Com_insert', 'Com_update', 'Com_delete', 'Com_replace')`,
     `SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value FROM information_schema.GLOBAL_STATUS
-      WHERE VARIABLE_NAME IN ('CONNECTIONS', 'THREADS_CONNECTED', 'COM_SELECT', 'COM_INSERT', 'COM_UPDATE', 'COM_DELETE', 'COM_REPLACE')`,
+      WHERE VARIABLE_NAME IN ('CONNECTIONS', 'THREADS_CONNECTED', 'QUESTIONS', 'COM_SELECT', 'COM_INSERT', 'COM_UPDATE', 'COM_DELETE', 'COM_REPLACE')`,
   ],
   sqlserver: [`SELECT RTRIM(counter_name) AS name, cntr_value AS value FROM sys.dm_os_performance_counters
     WHERE RTRIM(counter_name) IN ('Batch Requests/sec', 'Logins/sec', 'User Connections')`],
@@ -361,7 +361,11 @@ export async function readCounters(conn: DbConn): Promise<DbCounters> {
   if (!r?.length) return out;
   const v = Object.fromEntries(r.map((x) => [String(x.name).toLowerCase(), Number(x.value)]));
   if (conn.type === "mysql") {
-    out.statements = ["com_select", "com_insert", "com_update", "com_delete", "com_replace"].reduce((n, k) => n + (v[k] ?? 0), 0);
+    // MySQL 8 leaves the Com_* counters out of performance_schema (MariaDB lists them): then Questions,
+    // every statement clients sent (transaction and SET statements included)
+    const com = ["com_select", "com_insert", "com_update", "com_delete", "com_replace"].filter((k) => k in v);
+    out.statements = com.length ? com.reduce((n, k) => n + v[k], 0) : v.questions ?? null;
+    if (!com.length) out.statementsKind = "statements (Questions)";
     out.connections = v.connections ?? null;
     out.current = v.threads_connected ?? null;
     out.max = num((await first(conn, "SELECT @@max_connections AS m"))?.[0]?.m);

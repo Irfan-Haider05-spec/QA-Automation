@@ -88,14 +88,15 @@ export interface Delivery { id: string; event: NotifyEvent; status: "queued" | "
 type SevCounts = Record<Severity, number>;
 
 // ─── Production readiness ───
+/** "coming" (a check still being built) appears only in share-link reports frozen before every check existed */
 export type ReadinessStatus = "verified" | "issue" | "accepted" | "confirmed" | "expired" | "not_applicable" | "not_tested" | "coming" | "needs_evidence";
 export type ReadinessMode = "auto" | "scenario" | "team";
 export interface ReadinessSummary {
   total: number; applicable: number; verified: number; confirmed: number; issues: number; accepted: number; notApplicable: number;
-  notTested: number; coming: number; needsEvidence: number; expired: number; ready: number; beyond: { verified: number; issues: number };
+  notTested: number; coming?: number; needsEvidence: number; expired: number; ready: number; beyond: { verified: number; issues: number };
 }
 export interface ReadinessItemStatus {
-  id: string; n: number; area: string; title: string; what: string; mode: ReadinessMode; limit: string | null; planned: boolean; checks: string[];
+  id: string; n: number; area: string; title: string; what: string; mode: ReadinessMode; limit: string | null; checks: string[];
   status: ReadinessStatus;
   /** runId null: measured by the uptime monitor, not a run */
   evidence: { runId: string | null; at: string; checks: Array<{ check: string; tests: number }> } | null;

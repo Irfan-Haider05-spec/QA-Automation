@@ -41,13 +41,10 @@ export interface ReadinessItem {
   mode: ReadinessMode;
   checks: string[];
   limit?: string;
-  planned?: boolean;
 }
 
 const auto = (n: number, id: string, area: ReadinessArea, title: string, what: string, checks: string[], limit?: string): ReadinessItem =>
   ({ id, n, area, title, what, mode: "auto", checks, ...(limit ? { limit } : {}) });
-const planned = (n: number, id: string, area: ReadinessArea, title: string, what: string): ReadinessItem =>
-  ({ id, n, area, title, what, mode: "auto", checks: [], planned: true });
 const scenario = (n: number, id: string, area: ReadinessArea, title: string, what: string): ReadinessItem =>
   ({ id, n, area, title, what, mode: "scenario", checks: ["api-scenarios", "db-checks"] });
 const team = (n: number, id: string, area: ReadinessArea, title: string, what: string): ReadinessItem =>
@@ -78,13 +75,13 @@ export const READINESS: readonly ReadinessItem[] = [
   scenario(17, "cache-invalidation", "performance", "Fresh data after changes", "After a change, nobody keeps seeing the old value from a cache."),
   auto(18, "load-testing", "performance", "Load tested", "The app has been put under realistic concurrent traffic and stays within its error and latency budget.", ["load-smoke", "load-stress"]),
   auto(19, "cold-starts", "performance", "Cold starts", "The first request after an idle period answers within an acceptable time.", ["cold-start"], "Counts only after 10 minutes without VeriQ traffic; other visitors may have kept the app warm"),
-  planned(20, "timeouts", "performance", "Timeouts on outside calls", "Calls to other services give up after a set time instead of hanging the request."),
-  planned(21, "retries", "performance", "Retries with backoff", "Failed outside calls are retried with growing waits, not hammered."),
+  auto(20, "timeouts", "performance", "Timeouts on outside calls", "Calls to other services give up after a set time instead of hanging the request.", ["outbound-calls"], "Read from the code: calls through clients VeriQ doesn't know aren't seen"),
+  auto(21, "retries", "performance", "Retries with backoff", "Failed outside calls are retried with growing waits, not hammered.", ["outbound-calls"], "Read from the code"),
   auto(22, "idempotency", "performance", "Safe repeats", "Sending the same request twice (a double click on Pay) has the effect of sending it once.", ["idempotency"], "The writes you name, on a disposable environment"),
   team(23, "queues", "performance", "Queues for heavy work", "Slow work is queued so users get an answer at once."),
   team(24, "background-jobs", "performance", "Background jobs", "Emails, PDFs and media processing run outside the request."),
   team(25, "dead-letter", "performance", "Failed jobs kept", "Jobs that keep failing are kept for inspection and replay, not lost."),
-  planned(26, "cron-monitoring", "performance", "Scheduled jobs watched", "A scheduled job that stops running raises an alert."),
+  auto(26, "cron-monitoring", "performance", "Scheduled jobs watched", "A scheduled job that stops running raises an alert.", ["cron-monitoring"], "Jobs scheduled in the code and deployment files; a scheduler's dashboard (Heroku Scheduler, cloud schedulers) isn't read"),
   scenario(27, "webhooks", "performance", "Incoming webhooks handled", "Events from payment and auth providers update the app as intended."),
   auto(28, "webhook-retries", "performance", "Duplicate webhooks safe", "The same webhook delivered twice, or late, is processed once.", ["webhook-replay"], "The webhook events you name, signed by VeriQ, on a disposable environment"),
   auto(29, "debouncing", "performance", "Debounced inputs", "Typing in a search box does not send a request per key press.", ["web-debounce"], "Search and filter boxes on the pages the crawl reaches"),
@@ -92,8 +89,8 @@ export const READINESS: readonly ReadinessItem[] = [
   auto(31, "cdn", "performance", "Static files cached at the edge", "Scripts, styles and images are served with long-lived caching from a CDN.", ["web-caching"], "The dashboards' own files, on hosted environments"),
   auto(32, "images", "performance", "Optimized images", "Images are compressed, correctly sized and in modern formats.", ["lighthouse", "links-seo"]),
   auto(33, "bundle-size", "performance", "JavaScript bundle size", "The frontend's JavaScript stays within its size budget.", ["bundle-budget"]),
-  auto(34, "error-tracking", "performance", "Error tracking", "Crashes reach an error tracker with stack traces, and new errors after a release are noticed.", ["post-deploy-errors"], "Compares error tracker data around a release; does not yet confirm the tracker is installed"),
-  planned(35, "structured-logs", "performance", "Structured logs", "Logs are machine-readable and carry a request id, so one request can be followed."),
+  auto(34, "error-tracking", "performance", "Error tracking", "Crashes reach an error tracker with stack traces, and new errors after a release are noticed.", ["error-tracking", "post-deploy-errors"]),
+  auto(35, "structured-logs", "performance", "Structured logs", "Logs are machine-readable and carry a request id, so one request can be followed.", ["structured-logs"]),
   auto(36, "uptime", "performance", "Uptime monitored", "The app's availability is measured from outside and stays above its target.", ["platform:uptime"], "VeriQ's monitor of verified environments; needs 7 days of checks"),
 
   // ── Reliability ──
@@ -126,19 +123,19 @@ export const READINESS: readonly ReadinessItem[] = [
   auto(59, "webhook-signatures", "delivery", "Webhook signatures", "Webhooks without a valid signature are refused.", ["webhook-security"]),
   auto(60, "upload-limits", "delivery", "Upload limits", "Uploads are limited in size and type, and file names cannot escape their folder.", ["file-upload"]),
   auto(61, "dependencies", "delivery", "Dependencies kept safe", "No dependency with a known serious vulnerability, and licenses match the project's policy.", ["deps", "container-iac", "license-sbom"], "npm audit; other ecosystems through Trivy"),
-  auto(62, "least-privilege", "delivery", "Least privilege", "Each role can reach only what it needs.", ["api-auth", "route-auth", "authz-matrix"], "The API's roles; cloud, key and staff permissions are for the team to confirm"),
-  planned(63, "branch-protection", "delivery", "Protected main branch", "The main branch cannot be pushed to directly or force-pushed."),
-  planned(64, "code-review", "delivery", "Code review", "Changes reach the main branch only through a reviewed pull request."),
+  auto(62, "least-privilege", "delivery", "Least privilege", "Each role can reach only what it needs.", ["least-privilege", "api-auth", "route-auth", "authz-matrix"], "Cloud console users, access keys and staff accounts outside the repository are for the team to confirm"),
+  auto(63, "branch-protection", "delivery", "Protected main branch", "The main branch cannot be pushed to directly or force-pushed.", ["repo-protection"], "Read in GitHub Actions with the workflow's token (or QA_GITHUB_TOKEN)"),
+  auto(64, "code-review", "delivery", "Code review", "Changes reach the main branch only through a reviewed pull request.", ["repo-protection"], "Read in GitHub Actions with the workflow's token (or QA_GITHUB_TOKEN)"),
   auto(65, "tests", "delivery", "Automated tests", "The project's own tests pass, cover changed lines and are not flaky.", ["test-results", "diff-coverage", "flaky-tests"]),
   auto(66, "ci-cd", "delivery", "CI/CD", "Every change is tested automatically before it ships.", ["platform:ci"]),
   auto(67, "staging", "delivery", "Staging", "A separate environment is tested before production.", ["platform:staging"], "VeriQ sees that one is tested, not how closely it mirrors production"),
   team(68, "dev-prod-separation", "delivery", "Separate dev and prod", "Development and production never share databases, keys or buckets."),
   auto(69, "preview-deploys", "delivery", "Pull requests tested running", "Each pull request's code is tested while running, before it is merged.", ["platform:pr-live"]),
   team(70, "seed-data", "delivery", "Seed data", "A script fills an empty database with sample data and test accounts."),
-  planned(71, "versioning", "delivery", "Versioning", "Releases and the API carry clear version numbers."),
-  planned(72, "changelog", "delivery", "Changelog", "Each release says what changed."),
-  auto(73, "infrastructure-as-code", "delivery", "Infrastructure as code", "Servers and cloud resources are defined in files and checked for misconfiguration.", ["container-iac"], "Misconfiguration scan of the IaC files present; that all infrastructure is in code is for the team to confirm"),
-  auto(74, "dns", "delivery", "DNS", "The domain resolves correctly, its policy records are sound and its registration is not about to lapse.", ["tls-dns-mail"], "Policy records and registration expiry; TTL planning is for the team"),
+  auto(71, "versioning", "delivery", "Versioning", "Releases and the API carry clear version numbers.", ["release-hygiene"]),
+  auto(72, "changelog", "delivery", "Changelog", "Each release says what changed.", ["release-hygiene"]),
+  auto(73, "infrastructure-as-code", "delivery", "Infrastructure as code", "Servers and cloud resources are defined in files and checked for misconfiguration.", ["infra-code", "container-iac"], "Cloud accounts aren't read: resources made by hand next to the code aren't seen"),
+  auto(74, "dns", "delivery", "DNS", "The domain resolves correctly, its policy records are sound and its registration is not about to lapse.", ["dns-health", "tls-dns-mail"]),
   auto(75, "ssl-renewal", "delivery", "TLS certificates", "The certificate is valid and not close to expiry.", ["tls-dns-mail"]),
 
   // ── Email, payments and billing ──
@@ -152,8 +149,8 @@ export const READINESS: readonly ReadinessItem[] = [
   scenario(83, "usage-limits", "billing", "Plan limits", "A plan's limits are enforced; a free account cannot use paid capacity."),
 
   // ── User data and privacy ──
-  planned(84, "account-deletion", "privacy", "Account deletion", "Users can delete their account, and their personal data goes with it."),
-  planned(85, "data-export", "privacy", "Data export", "Users can download their personal data."),
+  auto(84, "account-deletion", "privacy", "Account deletion", "Users can delete their account, and their personal data goes with it.", ["privacy-rights"], "An estimate from route and handler names; nothing is deleted"),
+  auto(85, "data-export", "privacy", "Data export", "Users can download their personal data.", ["privacy-rights"], "An estimate from route and handler names"),
   auto(86, "privacy-policy", "privacy", "Privacy policy", "Public pages link to a privacy policy and terms.", ["privacy-consent"]),
   auto(87, "cookie-consent", "privacy", "Cookie consent", "Tracking starts only after the visitor agrees.", ["privacy-consent"]),
   scenario(88, "analytics", "privacy", "Privacy-safe analytics", "Analytics tracks funnels without sending personal data."),
@@ -211,7 +208,6 @@ export const READINESS_STATUSES = {
   expired: "Confirmation expired",
   not_applicable: "Not applicable",
   not_tested: "Not tested yet",
-  coming: "Check in development",
   needs_evidence: "Needs the team's test or confirmation",
 } as const;
 export type ReadinessStatus = keyof typeof READINESS_STATUSES;

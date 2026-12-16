@@ -4,7 +4,7 @@ VeriQ combines a deterministic QA engine, a multi-tenant API, a React dashboard,
 and a hosted job runner. It tests APIs and web apps, imports scanner/test reports,
 tracks findings across runs, and gives CI a quality gate. AI is disabled.
 
-**Current implementation:** 70 plugins (18 original + 52 additions), OpenAPI/Postman
+**Current implementation:** 80 plugins (18 original + 62 additions), OpenAPI/Postman
 imports, multiple CLI authentication strategies, a versioned local plugin SDK,
 private S3-compatible evidence storage, platform MFA/OIDC, configurable plan quotas,
 hosted evidence, issue discussions/snapshot delivery, trends/exports, UAT sign-off, and the
@@ -74,6 +74,16 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 | `row-locking` | code + database | Balances, points and stock read, changed in the app and written back without a row lock or an atomic update (Node.js, Python, PHP); in the database, a rule keeping them at zero or above and rows already below zero |
 | `query-load` | live + database | Statements and connections per API request, counted on the database server: N+1 (statements growing with the page size), too many statements per request, a new connection per request, connections near the limit. Needs a quiet database (the fresh one in GitHub, or staging) |
 | `migrations` | code + database | The migration tool (Prisma, Knex, Sequelize, TypeORM, Drizzle, Django, Alembic, Laravel, Doctrine, SQL files, Flyway), schemas changed at start-up instead, rollbacks that are missing, empty or refuse, dropped data; on a throwaway database the latest migration is rolled back and applied again and the structure compared. Runs last |
+| `outbound-calls` | code | Calls to other services without a time limit (axios, got, fetch, http.request, requests, urlopen, httpx, aiohttp, Guzzle, curl), and retries that don't grow their waits (axios-retry, tenacity, urllib3, Laravel, retry loops) or no retries at all |
+| `cron-monitoring` | code | Scheduled jobs (node-cron, NestJS @Cron, Bull, Agenda, Celery beat, APScheduler, Laravel scheduler, crontab, Kubernetes CronJobs, Vercel/Render crons) without a check-in that alerts when a run is missed |
+| `error-tracking` | code | No error tracker, one installed but never started, Express/NestJS/Laravel errors that never reach Sentry, errors without a release, sampled-away errors |
+| `structured-logs` | code + live | Plain-text or missing loggers, console/print calls bypassing the logger, no request id (in the code or in a response) |
+| `least-privilege` | code + database | Wildcard IAM, AdministratorAccess, roles/owner/editor, Owner/Contributor, cluster-admin, `write-all` or unlimited workflow tokens, `pull_request_target` running PR code, root containers; an administrator database user |
+| `repo-protection` | GitHub | The main branch's rules (direct pushes, force pushes, deletion, required approvals) and its recent history (commits without a pull request, merges without an approval), read with the workflow's token |
+| `release-hygiene` | code + GitHub | No version numbers, a manifest that disagrees with the latest tag, an unversioned API, no changelog or release notes, a changelog missing the latest release |
+| `infra-code` | code | Deploys to infrastructure no file defines; Terraform state committed, no remote backend, unpinned providers, missing lock file, literal secrets; `:latest` images |
+| `dns-health` | live | No configuration: dangling CNAMEs (takeover), unresolved hosts, one name server, no CAA, SPF/DMARC, TTLs over a day, registration expiry from RDAP |
+| `privacy-rights` | code (estimate) | No account deletion (or one that only hides the account) and no data export, from route and handler names |
 | `web-error-states` | dashboard | Makes the dashboard's API calls fail inside the browser (500, then no connection; the server never sees them): the page keeps its navigation, says something failed, doesn't throw, retry without pause or log the user out. Also opens an address that doesn't exist |
 
 **Uptime** (a project's Uptime tab) is not a check in a run: VeriQ's server checks each monitored,

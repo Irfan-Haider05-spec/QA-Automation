@@ -1540,7 +1540,8 @@ pluginSettings: {
 - `burst` requests to the cheapest route that uses the database: half or more opening a new
   connection is high. Open connections at 80% of the server's limit is medium.
 - Counted on the server: PostgreSQL `pg_stat_statements` (or committed transactions from
-  `pg_stat_database`, with sessions from PostgreSQL 14), MySQL/MariaDB `Com_*` and `Connections`,
+  `pg_stat_database`, with sessions from PostgreSQL 14), MySQL/MariaDB `Com_*` (MySQL 8 leaves
+  them out of performance_schema: there `Questions`, less one per new connection) and `Connections`,
   MongoDB `serverStatus`, SQL Server `Batch Requests/sec` and `Logins/sec`, Oracle `v$sysstat`.
   VeriQ's own reads and the idle activity are measured first and subtracted; above 50
   statements a second while idle the check skips. PostgreSQL without `pg_stat_statements`
@@ -1566,4 +1567,94 @@ pluginSettings: {
   exactly as before; then the seed runs again. Command output is shown in its last 15 lines,
   with the database URL and secrets redacted. In GitHub, the migrate command having run on
   the fresh database is recorded as evidence for the Migrations item.
+
+## Operations, repository and privacy checks
+
+Ten checks cover readiness items 20, 21, 26, 34, 35, 62, 63, 64, 71–74, 84 and 85. They need no
+settings: each reads the code, the repository or the live domain, and says what it couldn't read.
+
+`outbound-calls` (time limits, retries)
+- Time limits: axios (none unless `axios.defaults.timeout`, the instance or the call sets one),
+  got (none), `http/https.request` without `timeout`, fetch without an `AbortSignal` (5 minutes:
+  low), requests and requests Sessions without `timeout=` (none), urlopen without `timeout`,
+  httpx with `timeout=None`, aiohttp sessions without a timeout (5 minutes: low), Guzzle without
+  `'timeout'` (none), curl without `CURLOPT_TIMEOUT`. One finding per file and client.
+- Retries: growing waits from axios-retry `exponentialDelay`, p-retry/async-retry, got, cockatiel
+  `ExponentialBackoff`, tenacity `wait_exponential`, urllib3 `Retry(backoff_factor=)`, `backoff.expo`,
+  Guzzle's retry middleware, Laravel `retry([…])` or `retry(n, fn ($attempt) => …)`, and loops whose
+  sleep depends on the attempt. Fixed pace is medium; no retry at all is low (retry only what is
+  safe to repeat).
+
+`cron-monitoring`
+- Jobs: node-cron (also through Sentry's wrapper), cron's CronJob, node-schedule, NestJS
+  `@Cron`/`@Interval`, Agenda, Bull/BullMQ repeat, Celery beat, APScheduler, schedule, django-crontab,
+  Laravel's scheduler, crontab files, Kubernetes CronJobs, Vercel crons, Render cron services.
+- A job is watched when its own code (the scheduling call and its callback, or the decorated
+  method) checks in: Sentry Crons, Healthchecks.io, Cronitor, Better Stack heartbeats, Dead Man's
+  Snitch, Cronhub, Uptime Kuma push, Laravel `pingOnSuccess`/`thenPing`, or a `*HEARTBEAT*_URL`
+  variable; or when a global instrumentation covers its kind (`instrumentNodeCron`,
+  `monitor_beat_tasks=True`).
+
+`error-tracking`
+- Sentry, Bugsnag, Rollbar, Honeybadger, Datadog, New Relic, Airbrake, AppSignal, Raygun, Elastic
+  APM or Highlight, installed and started. With Sentry: Express needs `setupExpressErrorHandler`,
+  NestJS a `SentryGlobalFilter`, Laravel 11 `Integration::handles`; a release (`release:`,
+  `SENTRY_RELEASE`, or the release action); `sampleRate` below 1 drops errors.
+
+`structured-logs`
+- The logger and its format (pino, bunyan, winston, log4js, NestJS, Python logging, structlog,
+  loguru, Monolog/Laravel), console/print calls beyond `maxConsoleCalls` (10) when a logger
+  exists, and a request id (pino-http, fastify, cls-rtracer, nestjs-cls, asgi-correlation-id,
+  django-guid, Laravel Context, an X-Request-Id header, OpenTelemetry). With the API reachable, one
+  request to the health path with an `X-Request-Id`; a request id header in the response counts.
+
+`least-privilege`
+- Repository files: IAM statements allowing `*` (high) or `service:*` (medium) on `*` (Deny
+  statements are skipped), AdministratorAccess/PowerUserAccess/IAMFullAccess, GCP roles/owner and
+  roles/editor, Azure Owner/Contributor, ClusterRoleBindings to cluster-admin (outside kube-system),
+  roles with every verb on every resource, workflows with `write-all` or no `permissions:`,
+  `pull_request_target` checking out the pull request's head, Dockerfiles whose last stage runs as
+  root.
+- The database user, except on the throwaway database of a GitHub run: PostgreSQL superuser,
+  role creator or row-security bypass; MySQL global SUPER, GRANT OPTION, CREATE USER, FILE…;
+  SQL Server sysadmin or db_owner; Oracle DBA; MongoDB root and any-database admin roles. With
+  `QA_DB_URL` that is VeriQ's own user (medium); with the app's `DATABASE_URL`, the app's (high).
+
+`repo-protection` (GitHub Actions, or `QA_GITHUB_TOKEN` and `repository`)
+- The default branch's rulesets (pull request with approvals, block force pushes, restrict
+  deletions) and classic protection (its details need `administration: read`, which the
+  workflow token doesn't have: then they are judged from defaults and history). History: the last
+  `commits` (30) within `days` (90): commits without a pull request (bots counted apart) and
+  merged pull requests without an approval from someone else. With one author, review findings
+  are low (mark the item not applicable if you work alone). No GitHub App permission is needed.
+
+`release-hygiene`
+- Versions: package.json, pyproject.toml, setup.py or composer.json; git tags, or GitHub's tags and
+  Releases when the checkout is shallow; API versions in paths (`/v1/`, also Django's
+  `'api/v1/'`) or headers (`Accept-Version`, `api-version`, NestJS `enableVersioning`).
+  `apiVersioning: "not-needed"` turns the API part off.
+- Changelog: CHANGELOG/CHANGES/HISTORY/RELEASES/NEWS (root or docs), changesets, release-please,
+  semantic-release, or Releases with notes; the latest release must be in the changelog.
+
+`infra-code`
+- Infrastructure files (Terraform/OpenTofu, Pulumi, CDK, CloudFormation/SAM, Serverless, Bicep/ARM,
+  Kubernetes, Helm, Ansible, platform files) against deploy steps in workflows and scripts (AWS,
+  gcloud, Azure, doctl, Heroku, Fly.io, kubectl/helm, SSH/scp/rsync, pm2/systemctl, platform CLIs).
+  Docker Compose counts as infrastructure only when the deploy is over SSH.
+- Terraform: committed `*.tfstate` (high), no backend (medium), providers without versions and no
+  `.terraform.lock.hcl` (low), literal passwords and keys (high). Images on `:latest` or untagged.
+
+`dns-health` (no configuration; `hosts`, `dnsServers`, `rdap`, `rdapUrl`, `warnDays`, `maxTtl` optional)
+- Hosts of the target and the dashboards (not localhost, IPs or .local/.test): resolving, dangling
+  CNAMEs (high, CWE-350), TTL over `maxTtl` (a day). Registered domains (example.com,
+  example.com.pk, example.co.uk…): two or more name servers, CAA, SPF/DMARC (with MX: present and
+  enforcing; without MX: `v=spf1 -all` and `p=reject`), and expiry from RDAP (rdap.org; some
+  country registries publish none, which is said).
+
+`privacy-rights` (an estimate: nothing is deleted)
+- Only for apps with accounts (a sign-up route or a user model). Deletion: DELETE on /me, /account,
+  /profile, /users/me, or routes and handlers named for deleting/closing/erasing an account; a
+  handler that only sets deletedAt/is_active=False/status="deleted" without removing or
+  anonymising is reported. Export: routes and handlers that export or download the user's data.
+  `deletionRoute` / `exportRoute` name ones VeriQ doesn't recognise.
 

@@ -9,7 +9,7 @@ The **Readiness** tab of a project shows, for a 103-item production checklist, w
 - **Your test.** Business rules only your own tests can prove. Tag an API scenario or a DB rule with `readiness:<id>`: a passing one verifies the item, a failing one is a problem. Without such a test the team can confirm it.
 - **Team confirms.** No outside tool can test it (backups, postmortems, feature flags). The team says what is in place, optionally with an https evidence link; the confirmation is asked again after 90 days.
 
-Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's issue is accepted or ignored) · Confirmed by the team · Confirmation expired · Not applicable · Not tested yet · Check in development · Needs your test or confirmation.
+Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's issue is accepted or ignored) · Confirmed by the team · Confirmation expired · Not applicable · Not tested yet · Needs your test or confirmation.
 
 "Shown in place" = (verified + confirmed) ÷ applicable items. VeriQ's own extra checks ("Beyond the checklist") are listed separately and not counted in it.
 
@@ -41,13 +41,13 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 | 17 | Fresh data after changes | `cache-invalidation` | Your test (`readiness:cache-invalidation` tag) or team confirms |  |
 | 18 | Load tested | `load-testing` | VeriQ: Load (`load-smoke`), Load test (`load-stress`) |  |
 | 19 | Cold starts | `cold-starts` | VeriQ: Cold starts (`cold-start`) | Counts only after 10 minutes without VeriQ traffic; other visitors may have kept the app warm |
-| 20 | Timeouts on outside calls | `timeouts` | VeriQ (check in development) |  |
-| 21 | Retries with backoff | `retries` | VeriQ (check in development) |  |
+| 20 | Timeouts on outside calls | `timeouts` | VeriQ: Calls to other services (`outbound-calls`) | Read from the code: calls through clients VeriQ doesn't know aren't seen |
+| 21 | Retries with backoff | `retries` | VeriQ: Calls to other services (`outbound-calls`) | Read from the code |
 | 22 | Safe repeats | `idempotency` | VeriQ: Safe repeats (`idempotency`) | The writes you name, on a disposable environment |
 | 23 | Queues for heavy work | `queues` | Team confirms |  |
 | 24 | Background jobs | `background-jobs` | Team confirms |  |
 | 25 | Failed jobs kept | `dead-letter` | Team confirms |  |
-| 26 | Scheduled jobs watched | `cron-monitoring` | VeriQ (check in development) |  |
+| 26 | Scheduled jobs watched | `cron-monitoring` | VeriQ: Scheduled jobs watched (`cron-monitoring`) | Jobs scheduled in the code and deployment files; a scheduler's dashboard (Heroku Scheduler, cloud schedulers) isn't read |
 | 27 | Incoming webhooks handled | `webhooks` | Your test (`readiness:webhooks` tag) or team confirms |  |
 | 28 | Duplicate webhooks safe | `webhook-retries` | VeriQ: Duplicate webhooks (`webhook-replay`) | The webhook events you name, signed by VeriQ, on a disposable environment |
 | 29 | Debounced inputs | `debouncing` | VeriQ: Search boxes (`web-debounce`) | Search and filter boxes on the pages the crawl reaches |
@@ -55,8 +55,8 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 | 31 | Static files cached at the edge | `cdn` | VeriQ: Caching and CDN (`web-caching`) | The dashboards' own files, on hosted environments |
 | 32 | Optimized images | `images` | VeriQ: Performance (Lighthouse) (`lighthouse`), Links and SEO (`links-seo`) |  |
 | 33 | JavaScript bundle size | `bundle-size` | VeriQ: Bundle size (`bundle-budget`) |  |
-| 34 | Error tracking | `error-tracking` | VeriQ: Errors after a release (`post-deploy-errors`) | Compares error tracker data around a release; does not yet confirm the tracker is installed |
-| 35 | Structured logs | `structured-logs` | VeriQ (check in development) |  |
+| 34 | Error tracking | `error-tracking` | VeriQ: Error tracker (`error-tracking`), Errors after a release (`post-deploy-errors`) |  |
+| 35 | Structured logs | `structured-logs` | VeriQ: Structured logs (`structured-logs`) |  |
 | 36 | Uptime monitored | `uptime` | VeriQ: the uptime monitor | VeriQ's monitor of verified environments; needs 7 days of checks |
 
 ## Reliability
@@ -99,19 +99,19 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 | 59 | Webhook signatures | `webhook-signatures` | VeriQ: Webhook signatures (`webhook-security`) |  |
 | 60 | Upload limits | `upload-limits` | VeriQ: Upload limits (`file-upload`) |  |
 | 61 | Dependencies kept safe | `dependencies` | VeriQ: Dependencies (`deps`), Containers and infrastructure (`container-iac`), Licenses (`license-sbom`) | npm audit; other ecosystems through Trivy |
-| 62 | Least privilege | `least-privilege` | VeriQ: API access control (`api-auth`), Route security (code) (`route-auth`), Access rules (`authz-matrix`) | The API's roles; cloud, key and staff permissions are for the team to confirm |
-| 63 | Protected main branch | `branch-protection` | VeriQ (check in development) |  |
-| 64 | Code review | `code-review` | VeriQ (check in development) |  |
+| 62 | Least privilege | `least-privilege` | VeriQ: Least privilege (`least-privilege`), API access control (`api-auth`), Route security (code) (`route-auth`), Access rules (`authz-matrix`) | Cloud console users, access keys and staff accounts outside the repository are for the team to confirm |
+| 63 | Protected main branch | `branch-protection` | VeriQ: Branch protection and reviews (`repo-protection`) | Read in GitHub Actions with the workflow's token (or QA_GITHUB_TOKEN) |
+| 64 | Code review | `code-review` | VeriQ: Branch protection and reviews (`repo-protection`) | Read in GitHub Actions with the workflow's token (or QA_GITHUB_TOKEN) |
 | 65 | Automated tests | `tests` | VeriQ: Test results (`test-results`), Changed-line coverage (`diff-coverage`), Flaky tests (`flaky-tests`) |  |
 | 66 | CI/CD | `ci-cd` | VeriQ: CI runs |  |
 | 67 | Staging | `staging` | VeriQ: a tested staging environment | VeriQ sees that one is tested, not how closely it mirrors production |
 | 68 | Separate dev and prod | `dev-prod-separation` | Team confirms |  |
 | 69 | Pull requests tested running | `preview-deploys` | VeriQ: pull requests tested running |  |
 | 70 | Seed data | `seed-data` | Team confirms |  |
-| 71 | Versioning | `versioning` | VeriQ (check in development) |  |
-| 72 | Changelog | `changelog` | VeriQ (check in development) |  |
-| 73 | Infrastructure as code | `infrastructure-as-code` | VeriQ: Containers and infrastructure (`container-iac`) | Misconfiguration scan of the IaC files present; that all infrastructure is in code is for the team to confirm |
-| 74 | DNS | `dns` | VeriQ: Certificates, DNS and email (`tls-dns-mail`) | Policy records and registration expiry; TTL planning is for the team |
+| 71 | Versioning | `versioning` | VeriQ: Versions and changelog (`release-hygiene`) |  |
+| 72 | Changelog | `changelog` | VeriQ: Versions and changelog (`release-hygiene`) |  |
+| 73 | Infrastructure as code | `infrastructure-as-code` | VeriQ: Infrastructure in code (`infra-code`), Containers and infrastructure (`container-iac`) | Cloud accounts aren't read: resources made by hand next to the code aren't seen |
+| 74 | DNS | `dns` | VeriQ: DNS (`dns-health`), Certificates, DNS and email (`tls-dns-mail`) |  |
 | 75 | TLS certificates | `ssl-renewal` | VeriQ: Certificates, DNS and email (`tls-dns-mail`) |  |
 
 ## Email, payments and billing
@@ -131,8 +131,8 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 
 | # | Item | id | How it's known | Limits today |
 |---|---|---|---|---|
-| 84 | Account deletion | `account-deletion` | VeriQ (check in development) |  |
-| 85 | Data export | `data-export` | VeriQ (check in development) |  |
+| 84 | Account deletion | `account-deletion` | VeriQ: Account deletion and data export (`privacy-rights`) | An estimate from route and handler names; nothing is deleted |
+| 85 | Data export | `data-export` | VeriQ: Account deletion and data export (`privacy-rights`) | An estimate from route and handler names |
 | 86 | Privacy policy | `privacy-policy` | VeriQ: Privacy and consent (`privacy-consent`) |  |
 | 87 | Cookie consent | `cookie-consent` | VeriQ: Privacy and consent (`privacy-consent`) |  |
 | 88 | Privacy-safe analytics | `analytics` | Your test (`readiness:analytics` tag) or team confirms |  |

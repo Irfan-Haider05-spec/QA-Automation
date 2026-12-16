@@ -34,6 +34,16 @@ import { dbSchemaPlugin } from "./db-schema.js";
 import { rowLockingPlugin } from "./row-locking.js";
 import { queryLoadPlugin } from "./query-load.js";
 import { migrationsPlugin } from "./migrations.js";
+import { outboundCallsPlugin } from "./outbound-calls.js";
+import { cronMonitoringPlugin } from "./cron-monitoring.js";
+import { errorTrackingPlugin } from "./error-tracking.js";
+import { structuredLogsPlugin } from "./structured-logs.js";
+import { leastPrivilegePlugin } from "./least-privilege.js";
+import { repoProtectionPlugin } from "./repo-protection.js";
+import { releaseHygienePlugin } from "./release-hygiene.js";
+import { infraCodePlugin } from "./infra-code.js";
+import { dnsHealthPlugin } from "./dns-health.js";
+import { privacyRightsPlugin } from "./privacy-rights.js";
 
 /** Registry. To add a tool: write a plugin file, add it here, list it in a suite in qa.config.ts. */
 export const PLUGINS: QaPlugin[] = [
@@ -72,6 +82,16 @@ export const PLUGINS: QaPlugin[] = [
   rowLockingPlugin,
   queryLoadPlugin,
   migrationsPlugin,
+  outboundCallsPlugin,
+  cronMonitoringPlugin,
+  errorTrackingPlugin,
+  structuredLogsPlugin,
+  leastPrivilegePlugin,
+  repoProtectionPlugin,
+  releaseHygienePlugin,
+  infraCodePlugin,
+  dnsHealthPlugin,
+  privacyRightsPlugin,
 ];
 
 export const pluginByName = new Map(PLUGINS.map((p) => [p.name, p]));

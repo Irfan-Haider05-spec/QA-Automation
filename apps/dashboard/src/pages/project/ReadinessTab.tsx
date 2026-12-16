@@ -15,8 +15,8 @@ export const READINESS_LABEL: Record<ReadinessStatus, string> = {
 export const ReadinessLabel = ({ s }: { s: ReadinessStatus }) => <span className={`status rd-${s}`}>{READINESS_LABEL[s]}</span>;
 const HOW = { auto: "VeriQ checks", scenario: "Your test", team: "Team confirms" } as const;
 const ATTENTION: ReadinessStatus[] = ["issue", "expired", "not_tested", "needs_evidence"];
-type Filter = "attention" | "all" | "verified" | "coming" | "not_applicable";
-const FILTERS: Array<[Filter, string]> = [["attention", "Needs attention"], ["all", "All"], ["verified", "Verified or confirmed"], ["coming", "In development"], ["not_applicable", "Not applicable"]];
+type Filter = "attention" | "all" | "verified" | "not_applicable";
+const FILTERS: Array<[Filter, string]> = [["attention", "Needs attention"], ["all", "All"], ["verified", "Verified or confirmed"], ["not_applicable", "Not applicable"]];
 const matches = (f: Filter, s: ReadinessStatus) =>
   f === "all" || (f === "attention" ? ATTENTION.includes(s) : f === "verified" ? s === "verified" || s === "confirmed" || s === "accepted" : s === f);
 const checkName = (c: string) => (c === "platform:ci" ? "CI runs" : c === "platform:staging" ? "a tested staging environment" : c === "platform:pr-live" ? "pull requests tested running" : c === "platform:uptime" ? "the uptime monitor" : checkInfo(c).name);
@@ -79,7 +79,6 @@ function Details({ item, base }: { item: ReadinessItemStatus; base: string }) {
       ? `Shown by ${item.checks.map(checkName).join(", ")} in the last ${READINESS_EVIDENCE_DAYS} days.`
       : `Turn on ${item.checks.map(checkName).join(" or ")} to test it.`}</span>);
   }
-  if (item.status === "coming") lines.push(<span key="coming" className="muted">VeriQ's check for this is being built.</span>);
   if (item.status === "needs_evidence" && item.mode === "scenario") lines.push(<span key="tag" className="muted">Tag an API scenario or DB rule with <code>readiness:{item.id}</code>, or confirm it.</span>);
   if (item.limit) lines.push(<span key="limit" className="muted small">Limit: {item.limit}</span>);
   return <div style={{ display: "grid", gap: 4 }}>{lines}</div>;
@@ -122,7 +121,7 @@ export function ReadinessTab() {
             <div><span className="lead-num">{s.ready}%</span><span className="muted"> of {s.applicable} applicable items shown to be in place</span></div>
             <p className="small" style={{ margin: 0 }}>
               <strong>{s.verified}</strong> verified by VeriQ · <strong>{s.confirmed}</strong> confirmed by the team · <strong>{s.issues}</strong> with a problem
-              {s.accepted > 0 && <> · {s.accepted} accepted risk</>} · {s.notTested} not tested yet · {s.needsEvidence + s.expired} need your test or confirmation · {s.coming} checks in development
+              {s.accepted > 0 && <> · {s.accepted} accepted risk</>} · {s.notTested} not tested yet · {s.needsEvidence + s.expired} need your test or confirmation
               {s.notApplicable > 0 && <> · {s.notApplicable} not applicable</>}
             </p>
             <p className="muted small" style={{ margin: 0 }}>

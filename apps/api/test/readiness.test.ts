@@ -54,10 +54,8 @@ test("the catalog: 103 checklist items in order, each with a way to know it, plu
   const modes = { auto: 0, scenario: 0, team: 0 };
   for (const i of list) modes[i.mode]++;
   assert.deepEqual(modes, { auto: 63, scenario: 17, team: 23 });
-  for (const i of READINESS) {
-    if (i.mode === "auto") assert.ok(i.planned ? i.checks.length === 0 : i.checks.length > 0, `${i.id}: an auto item names its checks, or is planned`);
-    else assert.equal(i.planned, undefined);
-  }
+  // Every item VeriQ tests names the checks that test it: none is left waiting for its check
+  for (const i of READINESS) if (i.mode === "auto") assert.ok(i.checks.length > 0, `${i.id}: an auto item names its checks`);
   assert.ok(READINESS.some((i) => i.n === 0 && i.id === "tenant-isolation"));
 });
 
@@ -67,7 +65,8 @@ test("before any run: nothing is claimed", async () => {
   assert.equal(r.summary.verified, 0);
   assert.equal(r.summary.ready, 0);
   assert.equal(itemOf(r, "cors").status, "not_tested");
-  assert.equal(itemOf(r, "timeouts").status, "coming");
+  assert.equal(itemOf(r, "timeouts").status, "not_tested");
+  assert.equal(r.items.filter((i: { status: string }) => i.status === "coming").length, 0, "no item is waiting for its check");
   assert.equal(itemOf(r, "backups").status, "needs_evidence");
   assert.equal(itemOf(r, "refunds").status, "needs_evidence");
   assert.equal(itemOf(r, "ci-cd").status, "not_tested");
@@ -156,7 +155,7 @@ test("team marks: confirm only what VeriQ can't test, any item not applicable, c
   const refused = await put("cors", { state: "done", note: "We checked it" });
   assert.equal(refused.status, 400);
   assert.match(refused.body.error.message, /VeriQ checks "CORS" itself: run health-cors to verify it, or mark it not applicable/);
-  assert.match((await put("timeouts", { state: "done", note: "x" })).body.error.message, /once its check is available/);
+  assert.match((await put("timeouts", { state: "done", note: "x" })).body.error.message, /VeriQ checks "Timeouts on outside calls" itself: run outbound-calls to verify it/);
   for (const bad of [{ state: "done", note: "" }, { state: "done", note: "ok", evidenceUrl: "http://wiki.internal/backups" }, { state: "maybe", note: "x" }, { state: "done", note: "x", extra: 1 }]) {
     assert.equal((await put("backups", bad)).status, 400, JSON.stringify(bad));
   }

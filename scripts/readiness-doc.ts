@@ -1,7 +1,7 @@
 // Writes docs/READINESS.md from the readiness catalog: npx tsx scripts/readiness-doc.ts docs/READINESS.md
 import fs from "node:fs";
 import { READINESS, READINESS_AREAS, READINESS_CONFIRM_DAYS, READINESS_EVIDENCE_DAYS, CHECKS } from "@qa/shared";
-const how = (i: any) => i.mode === "scenario" ? "Your test (`readiness:" + i.id + "` tag) or team confirms" : i.mode === "team" ? "Team confirms" : i.planned ? "VeriQ (check in development)" :
+const how = (i: any) => i.mode === "scenario" ? "Your test (`readiness:" + i.id + "` tag) or team confirms" : i.mode === "team" ? "Team confirms" :
   "VeriQ: " + i.checks.map((c: string) => c.startsWith("platform:") ? ({ "platform:ci": "CI runs", "platform:staging": "a tested staging environment", "platform:pr-live": "pull requests tested running", "platform:uptime": "the uptime monitor" } as any)[c] : `${CHECKS[c]?.name ?? c} (\`${c}\`)`).join(", ");
 let out = `# Production readiness
 
@@ -14,7 +14,7 @@ The **Readiness** tab of a project shows, for a ${READINESS.filter((i) => i.n > 
 - **Your test.** Business rules only your own tests can prove. Tag an API scenario or a DB rule with \`readiness:<id>\`: a passing one verifies the item, a failing one is a problem. Without such a test the team can confirm it.
 - **Team confirms.** No outside tool can test it (backups, postmortems, feature flags). The team says what is in place, optionally with an https evidence link; the confirmation is asked again after ${READINESS_CONFIRM_DAYS} days.
 
-Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's issue is accepted or ignored) · Confirmed by the team · Confirmation expired · Not applicable · Not tested yet · Check in development · Needs your test or confirmation.
+Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's issue is accepted or ignored) · Confirmed by the team · Confirmation expired · Not applicable · Not tested yet · Needs your test or confirmation.
 
 "Shown in place" = (verified + confirmed) ÷ applicable items. VeriQ's own extra checks ("Beyond the checklist") are listed separately and not counted in it.
 
