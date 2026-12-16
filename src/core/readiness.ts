@@ -29,6 +29,10 @@ const COVERS: Record<string, (s: Settings) => string[]> = {
   "links-seo": () => ["seo", "images"],
   lighthouse: () => ["images"],
   "zap-baseline": () => ["error-pages", "security-headers"],
+  "web-error-states": () => ["error-boundaries", "error-pages"],
+  // Evidence per tested case (tags): a guessed parameter or an unconfigured part proves nothing
+  ssrf: () => [],
+  "ai-safety": () => [],
   "container-iac": () => ["dependencies", "infrastructure-as-code"],
   "race-conditions": () => ["race-conditions", "row-locking"],
   "load-smoke": () => ["load-testing", "connection-pooling"],
@@ -56,6 +60,7 @@ const FINDINGS: Record<string, Array<[RegExp, string]>> = {
   "api-fuzz": [[/./, "api-crashes"]],
   "web-client-security": [[/localStorage|mixed-content|integrity/i, "security-headers"]],
   "api-scenarios": [[/./, "business-flows"]],
+  "web-error-states": [[/missing page|not-found/i, "error-pages"], [/./, "error-boundaries"]],
 };
 
 /** CWE → item, for findings of any check (code scans in particular) */
@@ -86,16 +91,19 @@ export function readinessCoverage(r: PluginResult, settings: Settings | undefine
   if (r.status !== "passed" && r.status !== "failed") return {};
   const out: Record<string, number> = {};
   const add = (id: string, n: number) => { if (isReadinessId(id) && n > 0) out[id] = (out[id] ?? 0) + n; };
-  const count = Math.max(1, r.cases?.length ?? 0);
+  const count = Math.max(1, (r.cases ?? []).filter((c) => c.status !== "skipped").length);
   const covers = COVERS[r.plugin];
   if (covers) for (const id of covers(settings ?? {})) add(id, count);
   else for (const id of BY_CHECK.get(r.plugin) ?? []) add(id, count);
-  for (const c of r.cases ?? []) for (const id of tagged(c.tags)) add(id, 1);
+  // A skipped case tested nothing: its tags are no evidence
+  for (const c of r.cases ?? []) if (c.status !== "skipped") for (const id of tagged(c.tags)) add(id, 1);
   return out;
 }
 
 /** Items a finding is about */
 export function readinessOfFinding(f: Finding): string[] {
+  // A problem with the test set-up (a dashboard login that failed) says nothing about an item
+  if (f.category === "env") return [];
   const own = (f.readiness ?? []).filter(isReadinessId);
   if (own.length) return [...new Set(own)];
   const rule = FINDINGS[f.plugin]?.find(([re]) => re.test(f.title));

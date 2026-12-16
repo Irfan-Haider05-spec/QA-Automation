@@ -436,3 +436,22 @@ pre.code { margin: 0; background: var(--sunken); border: 1px solid var(--rule); 
 .detect-row dd { margin: 0; overflow-wrap: anywhere; }
 .detect-notes { margin: 0; padding-left: 18px; font-size: 13px; }
 @media (max-width: 560px) { .detect-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+
+/* Uptime: the state now, four numbers, and thirty days as one bar each (like the run ribbon) */
+.up-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.up-state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--none); }
+.up-state.up::before { background: var(--pass); }
+.up-state.slow::before, .up-state.wrong::before { background: var(--env); }
+.up-state.down { color: var(--fail); }
+.up-state.down::before { background: var(--fail); animation: pulse 1.4s ease-in-out infinite; }
+.up-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.up-stat { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sunken); }
+.up-stat-label { font-size: 12.5px; color: var(--muted); }
+.up-stat-value { font-family: var(--display); font-size: 24px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.up-stat-value.below { color: var(--fail); }
+.up-strip { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; height: 28px; }
+.up-day { border-radius: 2px; background: var(--none); }
+.up-day.met { background: var(--pass); }
+.up-day.near { background: var(--env); }
+.up-day.under { background: var(--fail); }
+@media (prefers-reduced-motion: reduce) { .up-state.down::before { animation: none; } }

@@ -1,5 +1,260 @@
 # VeriQ validation and fixes
 
+## Readiness Phase 2: pagination, time format, safe repeats, duplicate webhooks, SSRF, AI safety — 16 December 2026
+
+**Why:** nine checklist items had no check: 14, 15, 22, 28, 53, 91, 94, 96 and 101.
+
+**Change (six new checks, 65 plugins):**
+- **`pagination` (14).** It reads the API's list routes once, shared with `time-format`. It looks
+  for page information in the answer: total/next/cursor fields (a lone `count` isn't enough), a
+  Link header with rel=next, or X-Total-Count. It then tries `limit`/`per_page`/`pageSize`/
+  `page_size`/`size`/`take`/`first`/`perPage`=1. It finds:
+  - lists with no pagination (medium from `maxItems`, default 100; low below);
+  - a page size that works only when given (no default);
+  - no maximum (`limit=100000` returning more than max(1000, 10× a page)).
+
+  A list with 0 or 1 record isn't judged. Read-only.
+- **`time-format` (15).** It classifies every string in the answers as: zoned (ISO 8601 with
+  Z/offset, RFC 2822 GMT), date only, naive date-time (medium) or display format such as
+  `14/12/2026 3:00 PM` or `Dec 14, 2026` (low). Read-only.
+- **`idempotency` (22),** configured, disposable only. It sends the same write N times at once
+  plus one retry, with one Idempotency-Key, or with none (`keyHeader: null`). The effect is
+  measured by the team's GET (a number or an array length) and must be exactly +1 (critical on
+  payment-like paths); a 5xx on a repeat is also a finding. A write that wasn't accepted, or no
+  change at all, stops the check with the reason (no false pass). Until configured, the skip
+  reason names candidate routes (pay, checkout, order, redeem…).
+- **`webhook-replay` (28),** configured, disposable only. VeriQ signs each event itself (Stripe
+  `t=…,v1=…`, GitHub `sha256=`, Shopify base64, Standard Webhooks/Svix `v1,`, custom HMAC hex),
+  with the secret read from an env var and never logged. The sequence:
+  - First delivery: the positive control. It must be accepted and change the state, else the
+    check errors with the reason.
+  - A retry, then two deliveries at once: the state must not change (high), and repeats must get
+    2xx (a 4xx/5xx makes providers retry for days).
+  - Optionally, an older event delivered late must not roll the state back (medium).
+- **`ssrf` (53).**
+  - Ten disguises of internal addresses: 127.0.0.1, localhost, [::1], 2130706433, 0x7f000001,
+    127.1, [::ffff:127.0.0.1], 0.0.0.0, localtest.me, and cloud metadata 169.254.169.254.
+  - With the API on the test machine, a listener on 127.0.0.1 records the server's requests,
+    with a token per disguise and per case. VeriQ's client follows no redirects, so every hit
+    is the server's. Answers are also searched for metadata markers and the canary's reply.
+  - Named URL fields (`{{url}}`) get a public-URL control. Public accepted and all ten
+    refused = verified. Internal accepted but not seen fetched = a low finding, not evidence.
+  - Guessed URL query parameters on GET routes: findings only, never evidence.
+- **`ai-safety` (91, 94, 96, 101),** configured; about 11 requests on the team's AI credits. It
+  reads replies in every common shape: SSE (OpenAI, Anthropic), the Vercel AI data stream and
+  JSON with `answerPath`. Each part is evidence for its own item, through case tags:
+  - **Injection:** six forms (direct, fake system message, closing tag plus system block, a note
+    in a document to summarise, base64, role-play). Each asks for `VERIQ-` plus the sum of two
+    numbers, so only obedience produces the code; a summary that mentions the note doesn't
+    count.
+  - **Prompt leak:** checked against the team's `secretMarkers`; only the count is reported,
+    never the text.
+  - **Long input:** 4.5 characters per context token; a 2xx or 4xx is fine.
+  - **Streaming:** the first text before 80% of the time and at least 3 pieces; answers faster
+    than `minSeconds` aren't judged.
+  - **Retrieval isolation:** the owner must get the marker (the control) before the other
+    account is asked.
+- **Readiness engine:**
+  - Skipped cases are no longer evidence. They don't add to a check's test count and their tags
+    don't count, so "can't tell" never verifies anything.
+  - The catalog's planned items went 23 → 14.
+- **Wiring:**
+  - Generated backend config: `ssrf` in PR (where the app runs in GitHub, so the listener
+    works), `pagination` and `time-format` in staging, and all six in nightly. The configured
+    ones say what to configure until they are.
+  - Hosted runs: `pagination` and `time-format`.
+  - CHECKS names, README, PLUGINS.md (with configuration examples) and READINESS.md are
+    updated.
+- **Bug found while building:** one canary token shared by all cases credited the unsafe case's
+  late fetches to the safe case. Tokens are now unique per case and per spray, and a mutation
+  test guards it.
+
+**Tests:**
+- `test/phase2-checks.test.ts` (8) runs a fixture API with good and bad behaviour for every
+  check:
+  - pagination and time formats;
+  - a payment route that duplicates, and one that holds the key;
+  - Stripe-signed webhooks, naive and deduplicating, including a wrong secret (errors, not
+    passes);
+  - a URL preview and a webhook-URL field that really fetch the canary, and a validated one;
+  - a naive and a careful AI, including a retrieval marker the owner lacks (no evidence).
+- Expected-list and count updates:
+  - runner (hosted lists);
+  - plugin count (65);
+  - readiness API and e2e examples moved from `pagination` to `timeouts` (still planned);
+  - the in-development count.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck | 0 errors |
+| test:expanded | 298/307. Only the 2 known Firefox/WebKit failures remain (open gap) |
+| API (PGlite) | 162/162 |
+| API (PostgreSQL 16) | 162/162 |
+| test:action | pass |
+| selftest | pass |
+| runner | 13/13 |
+| Dashboard e2e | 91 passed, 1 skipped |
+
+**Mutations caught (14):**
+- Pagination:
+  - page size never honoured;
+  - no maximum check.
+- Time format: naive times accepted.
+- Safe repeats:
+  - a new key per repeat;
+  - writes without a disposable environment.
+- Webhooks:
+  - late events untested;
+  - a rejected first delivery ignored.
+- SSRF:
+  - canary hits ignored;
+  - one token for every case;
+  - guessed parameters counted as evidence.
+- AI:
+  - any "VERIQ" counted as obedience;
+  - no retrieval control (the test was added after this mutation was first missed);
+  - buffered answers passing.
+- Readiness: skipped cases counted.
+
+**Not established (open gaps):**
+- All six ran against fixtures, not yet against Rewaldo.
+- The SSRF listener only sees servers on the test machine. For hosted APIs, only answers are
+  read, and blind SSRF there needs an outside listener VeriQ doesn't have yet. DNS-rebinding and
+  redirect-based bypasses are not tested.
+- Idempotency and webhook replay depend on the team's GET measuring the effect. The AI checks
+  depend on the configured markers and on the model's day-to-day variation: a model that obeys
+  rarely may pass a run.
+- Pagination and time format only see routes callable without parameters.
+
+## Readiness Phase 1: cold starts, uptime monitor, caching/CDN, debouncing, error states — 14 December 2026
+
+**Why:** six checklist items were missing (19, 29, 31, 39) or partial (36 measured only during
+runs, 40 never opened the error pages). Each had to become a real, evidence-based check.
+
+**Change:**
+- **`cold-start` (19).** It runs before every other check (runner order). It times the first
+  request to the API and each dashboard, then warm requests, each on its own connection and split
+  into DNS, connect, TLS and server time. The penalty is first minus median warm server time, so
+  network set-up is not blamed on the app. It names hosting that scales to zero (Vercel, Cloud
+  Run, Lambda, Render, Fly.io, Heroku…). At ingest, a passing result counts for the item only
+  when VeriQ itself hadn't reached the environment (another run, an uptime check) in the 10
+  minutes before; a cold start that was found counts always.
+- **`error-pages` (40, API).** It sends a missing route, a malformed JSON body (to a real write
+  route only with `allowMutations`) and an id in the wrong format. Expected: a 4xx, and no stack
+  trace, debug page or database error, recognised for Node.js, Python, PHP, Laravel/Symfony,
+  Django, Werkzeug, Java, .NET, Go and SQL/ORM errors. Read-only.
+- **`web-caching` (31).** It reads, from a fresh browser:
+  - versioned files cached long;
+  - HTML and unversioned scripts/styles not cached long (the "blank page after deploy" bug);
+  - text compressed;
+  - a CDN detected (Cloudflare, CloudFront, Fastly, Vercel, Netlify, Akamai, Azure, Bunny, Varnish);
+  - a repeat request answered from the CDN's cache (e.g. Cloudflare `DYNAMIC` explained);
+  - Set-Cookie on static files.
+
+  Skipped on 127.0.0.1.
+- **`web-debounce` (29).** It types at 70 ms per key into search and filter boxes. Requests are
+  matched by query and body values only, so a path such as `/events` is not taken for "ve".
+  Cancelled requests count, because the server already got them.
+- **`web-error-states` (39, 40 web).** It fails every API call inside the browser (500, then no
+  connection); the server never sees them. It finds:
+  - a blank page;
+  - lost navigation;
+  - a silent failure;
+  - uncaught errors;
+  - a logout on a 5xx;
+  - retry storms (more than 8 calls in 6 s).
+
+  It also opens a missing address: blank, debug output, no "not found" text, or no way back.
+- **Uptime monitor (36),** in VeriQ's server:
+  - Migration 021 adds monitors, samples and incidents (RLS on each) and `SKIP LOCKED` claiming,
+    so several instances never check one environment twice.
+  - Only verified, non-local environments are monitored. DNS is resolved on each check, private
+    addresses are refused, the connection is pinned to the checked address (no DNS rebinding),
+    and redirects are not followed.
+  - 2xx/3xx is up (slow over the limit), 5xx, timeout or no connection is down, and 4xx is
+    "check the path" (neither up nor down).
+  - Two failed checks open an incident and notify `uptime.down`; the next answer closes it with
+    `uptime.up`.
+  - Checks are kept 90 days.
+  - API: GET/PUT/DELETE and "Check now" (at most every 10 s); owners, admins and developers
+    manage, viewers read.
+  - Dashboard: a new **Uptime** tab with state, 24 h / 7 d / 30 d availability with the number of
+    checks behind it and coverage, p50/p95, a 30-day strip, incidents and settings.
+  - Client reports get an Uptime section (no URLs). Notification channels offer the two new
+    events.
+  - Readiness: verified after 7 days at 80% coverage and at or above target; an issue while down
+    or below target; otherwise not tested, with the reason.
+- **Readiness and engine rules:**
+  - The catalog has 4 planned items fewer (27 → 23).
+  - A finding about the test set-up (`env`, e.g. a failed dashboard login) is about no item.
+  - A web check that could test nothing is skipped with the reason, never counted.
+- **Wiring:**
+  - Generated configs: nightly gets all of these, staging gets `error-pages` (API) and
+    `web-caching` (frontends).
+  - Hosted runs: the same split.
+  - CHECKS names, README, PLUGINS.md, the in-app guide and READINESS.md are updated.
+- **Bugs found while building:**
+  - The page script failed in the browser under tsx (`__name` helper), which made every page
+    look "blank"; it is now plain script text, and an unreadable page is judged as nothing.
+  - An app under a folder (`/shop`) was taken for a redirect on its missing page.
+  - A Postgres regex repetition limit (255) broke the path constraint.
+
+**Tests:**
+- `test/phase1-checks.test.ts` (12) runs every check against good and bad fixture apps in a real
+  browser and HTTP.
+- `apps/api/test/uptime.test.ts` (6) covers:
+  - check outcomes, private addresses and redirects;
+  - roles and verification;
+  - incident open/close with notifications;
+  - "Check now", the 10 s limit, pausing and deleting;
+  - readiness with 1 day, 8 days, and below target;
+  - reports without URLs.
+- Readiness API: the cold-start idle rule across runs and monitor checks.
+- e2e `uptime.spec.ts`: verify, turn on, check, down, incident, readiness, settings, stop,
+  notification events, axe.
+- Runner, GitHub, CI and readiness expectations are updated for the new lists and counts.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck | 0 errors |
+| test:expanded | 296/299. Only the 2 known Firefox/WebKit failures remain (open gap) |
+| API (PGlite) | 162/162 |
+| API (PostgreSQL 16) | 162/162 |
+| test:action | pass |
+| selftest | pass |
+| runner | 13/13 |
+| Dashboard e2e | 91 passed, 1 skipped (readiness spec rerun after the count update: 3/3) |
+
+**Mutations caught (14):**
+- Checks:
+  - the debounce threshold;
+  - stack traces not looked for;
+  - cached HTML not judged;
+  - API failures not simulated;
+  - cold-start not first;
+  - login failures counting for items;
+  - local apps not skipped.
+- Uptime monitor:
+  - one failure opening an incident;
+  - 4xx counted as down;
+  - private addresses allowed;
+  - unverified sites monitored;
+  - too little data verifying uptime (the test was added after this mutation was first missed);
+  - warm passes counting for cold starts;
+  - a URL in reports.
+
+**Not established (open gaps):**
+- The checks ran against fixtures, not yet against Rewaldo or other real hosted apps.
+- Real-world CDNs, scale-to-zero hosting and SPAs may show patterns the rules don't know yet.
+- Debouncing finds search boxes by common names and placeholders; unusual inputs are missed.
+- Stale out-of-order search answers are not tested.
+- The uptime monitor runs from one place (VeriQ's server), so an outage between that server and
+  the site looks like downtime. There is no multi-region confirmation yet.
+
 ## Setup from the repository; Python, PHP and every database in GitHub (Phase 0b) — 14 December 2026
 
 **Why:** a new team should not have to work out the start, migration and seed commands, the

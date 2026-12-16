@@ -18,6 +18,17 @@ import { zapBaselinePlugin } from "./zap-baseline.js";
 import { lighthousePlugin } from "./lighthouse.js";
 import { flowsPlugin } from "./flows.js";
 import { mobilePlugin } from "./mobile.js";
+import { coldStartPlugin } from "./cold-start.js";
+import { errorPagesPlugin } from "./error-pages.js";
+import { webCachingPlugin } from "./web-caching.js";
+import { webDebouncePlugin } from "./web-debounce.js";
+import { webErrorStatesPlugin } from "./web-error-states.js";
+import { paginationPlugin } from "./pagination.js";
+import { timeFormatPlugin } from "./time-format.js";
+import { idempotencyPlugin } from "./idempotency.js";
+import { webhookReplayPlugin } from "./webhook-replay.js";
+import { ssrfPlugin } from "./ssrf.js";
+import { aiSafetyPlugin } from "./ai-safety.js";
 
 /** Registry. To add a tool: write a plugin file, add it here, list it in a suite in qa.config.ts. */
 export const PLUGINS: QaPlugin[] = [
@@ -40,6 +51,17 @@ export const PLUGINS: QaPlugin[] = [
   lighthousePlugin,
   flowsPlugin,
   mobilePlugin,
+  coldStartPlugin,
+  errorPagesPlugin,
+  webCachingPlugin,
+  webDebouncePlugin,
+  webErrorStatesPlugin,
+  paginationPlugin,
+  timeFormatPlugin,
+  idempotencyPlugin,
+  webhookReplayPlugin,
+  ssrfPlugin,
+  aiSafetyPlugin,
 ];
 
 export const pluginByName = new Map(PLUGINS.map((p) => [p.name, p]));

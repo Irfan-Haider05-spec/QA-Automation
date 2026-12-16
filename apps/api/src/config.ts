@@ -78,6 +78,11 @@ const schema = z.object({
   /** Run the scheduler (due schedules → jobs, stale-job cleanup) inside this API process */
   SCHEDULER_ENABLED: envBool(true),
   SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30000),
+  /** Run the uptime monitor (each monitored environment checked every minute or as set) inside this API process */
+  UPTIME_ENABLED: envBool(true),
+  UPTIME_TICK_MS: z.coerce.number().int().min(1000).default(15000),
+  /** Uptime checks are kept this long */
+  UPTIME_RETENTION_DAYS: z.coerce.number().int().min(7).max(400).default(90),
   /** A running job without a heartbeat for this long is retried once, then failed */
   JOB_STALE_SECONDS: z.coerce.number().int().min(30).default(180),
   /** Shortest allowed gap between two runs of a schedule */

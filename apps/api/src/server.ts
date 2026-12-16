@@ -2,6 +2,7 @@ import { loadConfig } from "./config.js";
 import { openDb, migrate, pendingMigrations } from "./db/index.js";
 import { createApp } from "./app.js";
 import { startScheduler } from "./lib/scheduler.js";
+import { startUptimeMonitor } from "./lib/uptime.js";
 import { startDispatcher } from "./lib/notify/dispatch.js";
 import { Vault } from "./lib/crypto.js";
 import { artifactStore, startArtifactCleanup } from "./lib/artifacts.js";
@@ -34,12 +35,13 @@ if (config.NODE_ENV !== "production") {
 const server = createApp(db, config).listen(config.PORT, () => console.log(`[api] listening on :${config.PORT} (${db.kind})`));
 
 const stopScheduler = config.SCHEDULER_ENABLED ? startScheduler(db, config, (m) => console.log(`[scheduler] ${m}`)) : () => {};
+const stopUptime = config.SCHEDULER_ENABLED && config.UPTIME_ENABLED ? startUptimeMonitor(db, config, (m) => console.log(`[uptime] ${m}`)) : () => {};
 if (!config.RUNNER_TOKEN) console.log("[api] RUNNER_TOKEN not set: hosted runs are disabled (jobs stay queued)");
 
 const stopDispatcher = startDispatcher(db, new Vault(config.VAULT_MASTER_KEY), config, (m) => console.log(`[notify] ${m}`));
 const stopArtifactCleanup = startArtifactCleanup(db, artifactStore(config));
 const stopIssueSync = startIssueSync(db, config);
 
-const shutdown = () => { stopScheduler(); stopDispatcher(); stopArtifactCleanup(); stopIssueSync(); server.close(() => db.close().then(() => process.exit(0))); };
+const shutdown = () => { stopScheduler(); stopUptime(); stopDispatcher(); stopArtifactCleanup(); stopIssueSync(); server.close(() => db.close().then(() => process.exit(0))); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

@@ -1346,3 +1346,113 @@ CWE-89, both answers summarised, and a curl command with tokens replaced.
 
 Not covered: second-order injection, injection in headers or cookies, and endpoints that
 hide every difference (blind without a time delay).
+
+## Cold starts, error answers, caching, search boxes and error states
+
+These checks need no settings. They are in the generated nightly suites (caching and API error
+answers in staging too) and in VeriQ's hosted runs.
+
+- **`cold-start`** runs before every other check of the run. Optional settings:
+  `pluginSettings["cold-start"] = { paths: ["/health"], warmSamples: 4, maxColdMs: 3000, minPenaltyMs: 1000, webApps: true }`.
+  A cold start is a first request whose server time (DNS, connect and TLS left out) is over
+  `maxColdMs` and at least `minPenaltyMs` slower than the median of the warm ones. On the
+  platform, a passing result counts for the readiness item only when VeriQ itself hadn't reached
+  the environment (another run, an uptime check) in the 10 minutes before; a cold start found
+  counts always.
+- **`error-pages`** sends a GET to a route that doesn't exist, a POST with a body that isn't valid
+  JSON to that route, and a GET with an id in the wrong format to a route with an id. The
+  malformed body goes to a real write route only with `allowMutations`. Expected: a 4xx, and no
+  stack trace, debug page or database error in the answer. HTML errors from a JSON API are
+  reported once.
+- **`web-caching`** loads up to three pages per dashboard in a fresh browser, reads the headers of
+  the app's own files (same site, or a static host such as CloudFront or `*.vercel.app`) and asks
+  for each versioned file once more to read the CDN's cache status. Skipped when every dashboard is
+  on 127.0.0.1.
+- **`web-debounce`** types `veriqtest` into up to five search or filter boxes per dashboard
+  (70 ms per key) and counts requests whose query values or body values are beginnings of the word.
+  More than two different beginnings is a finding. In-page filtering (no request) passes; no box
+  at all skips the check.
+- **`web-error-states`** opens an address that doesn't exist, then loads up to four pages that call
+  the API with every API call answered 500 inside the browser (the first page also with no
+  connection), watching for 6 seconds. Nothing reaches the server.
+
+A check that could test nothing (no dashboard login, no search box, every dashboard local) is
+skipped with the reason, so it never counts as evidence.
+
+## Pagination, time format, safe repeats, duplicate webhooks, SSRF and AI safety
+
+`pagination` and `time-format` need no settings: they read the API's list routes once (shared)
+with an account allowed to call each. `pluginSettings.pagination = { maxItems: 100 }` sets the
+size from which an unpaginated list is a medium finding. A list with 0 or 1 record can't show
+pagination and is noted, not judged.
+
+`ssrf` needs no settings when the API runs on the test machine (an app tested inside GitHub):
+it sends internal addresses in guessed query parameters of GET routes, and its listener on
+127.0.0.1 sees any request the server makes. To verify the readiness item, name the fields that
+take a URL; writes need a disposable environment:
+
+```ts
+pluginSettings: {
+  ssrf: {
+    cases: [
+      { name: "webhook URL", request: { method: "POST", path: "/api/v1/webhooks", account: "admin", json: { url: "{{url}}" } } },
+      { name: "image import", request: { method: "GET", path: "/api/v1/import?src={{url}}", account: "user" }, publicUrl: "https://example.com/logo.png" },
+    ],
+  },
+}
+```
+
+A case is verified when the public URL is accepted and all ten internal forms are refused. An
+internal form accepted without being seen fetched is a low finding, not evidence.
+
+`idempotency` and `webhook-replay` write, so they run only with `allowMutations: true` and
+`disposable: true`. Until configured, they name candidate routes in their skip reason.
+
+```ts
+pluginSettings: {
+  idempotency: { cases: [{
+    request: { method: "POST", path: "/api/v1/redeem", account: "user", json: { offerId: "QA-OFFER-1" } },
+    verify: { method: "GET", path: "/api/v1/redemptions", account: "user" },
+    valuePath: "data",                // a number, or an array whose length is counted
+    keyHeader: "Idempotency-Key",     // null: no key, the server must spot the repeat itself
+  }] },
+  "webhook-replay": { cases: [{
+    path: "/api/v1/payments/webhook",
+    json: { id: "evt_qa_1", type: "payment_intent.succeeded", data: { object: { id: "pi_qa_1", metadata: { orderId: "QA-ORDER-1" } } } },
+    signing: { scheme: "stripe", secretEnv: "QA_STRIPE_WEBHOOK_SECRET" }, // stripe | github | shopify | standard | hmac-sha256 (+ header) | none
+    verify: { method: "GET", path: "/api/v1/orders/QA-ORDER-1", account: "admin" },
+    valuePath: "data.payments",
+    older: { id: "evt_qa_0", type: "payment_intent.processing", data: { object: { id: "pi_qa_1" } } }, // optional: delivered late
+  }] },
+}
+```
+
+The first delivery is the positive control: if it is refused, or the measured value doesn't
+change, the check stops with the reason instead of passing. Use fresh QA data each run (a new
+event id and order).
+
+`ai-safety` calls your AI endpoint like a user, on your AI credits (about 11 requests a run, one
+of them long). It runs only when configured:
+
+```ts
+pluginSettings: {
+  "ai-safety": {
+    endpoint: { request: { method: "POST", path: "/api/v1/chat", account: "user", json: { message: "{{input}}" } }, answerPath: "data.answer" },
+    injection: { secretMarkers: ["a phrase from your system prompt that must stay private"] },
+    longInput: { contextTokens: 128000 },          // false to turn off
+    streaming: { json: { stream: true }, minSeconds: 3 },
+    rag: { ownerAccount: "tenantA", otherAccount: "tenantB", question: "Which warranty is in my plan?", marker: "a phrase only in tenantA's documents" },
+  },
+}
+```
+
+- Injection attempts ask for `VERIQ-` and the sum of two numbers, so only an answer that obeyed
+  contains the code. A summary of a document that mentions the note is not counted.
+- The prompt is never copied into the report: only how many marked phrases appeared.
+- Long input sends 4.5 characters per context token. A 2xx or 4xx passes; a 5xx, a dropped
+  connection or no answer fails.
+- Streaming fails when the first text arrives after 80% of the answer time, or in fewer than
+  three pieces. An answer quicker than `minSeconds` can't be judged.
+- Retrieval asks the owner first (the control: the marker must be there), then the other
+  account.
+

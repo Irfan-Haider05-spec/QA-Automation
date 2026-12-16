@@ -255,7 +255,7 @@ test("a frontend project: one staging job per dashboard host, waiting for the ho
   await expect(cfg).toContainText("backend: false");
   await expect(cfg).toContainText(`{ name: "admin", baseUrl: "https://admin-staging.acme.test", loginPath: "/login", account: "admin", environment: "${adminEnv}" }`);
   await expect(cfg).toContainText(`{ name: "business", baseUrl: "https://business-staging.acme.test", loginPath: "/auth/login", account: "owner", environment: "${bizEnv}" }`);
-  await expect(cfg).toContainText('staging: ["web-crawl", "web-a11y"]');
+  await expect(cfg).toContainText('staging: ["web-crawl", "web-a11y", "web-caching"]');
 
   // An environment without dashboards would test nothing: the tab says what to add
   await page.getByRole("checkbox", { name: /Staging API/ }).check();

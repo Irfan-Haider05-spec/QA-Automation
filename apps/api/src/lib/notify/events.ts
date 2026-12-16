@@ -22,6 +22,8 @@ export interface NotifyPayload {
   };
   issues?: NotifyIssue[];
   job?: { id: string; suite: string; error: string };
+  /** uptime.down / uptime.up: the monitored URL, why it failed, since when and (up) for how long */
+  uptime?: { url: string; cause: string; startedAt: string; minutes?: number; link: string | null };
   occurredAt: string;
   /** Set on test messages from the channel's "Send test" button */
   test?: boolean;
@@ -87,4 +89,12 @@ export async function queueRunNotifications(
 export async function queueJobError(q: Query, a: { projectId: string; environmentId: string; jobId: string; suite: string; error: string }) {
   const ctx = await context(q, a.projectId, a.environmentId);
   return enqueue(q, { ...ctx, event: "job.error", job: { id: a.jobId, suite: a.suite, error: a.error.slice(0, 500) }, occurredAt: new Date().toISOString() }, "hosted");
+}
+
+/** An incident of the uptime monitor opened (down) or closed (up) */
+export async function queueUptime(q: Query, a: { projectId: string; environmentId: string; event: "uptime.down" | "uptime.up"; url: string; cause: string; startedAt: Date; endedAt?: Date; appUrl: string | undefined }) {
+  const ctx = await context(q, a.projectId, a.environmentId);
+  const minutes = a.endedAt ? Math.max(1, Math.round((a.endedAt.getTime() - a.startedAt.getTime()) / 60_000)) : undefined;
+  const link = a.appUrl ? `${a.appUrl}/o/${ctx.org.id}/projects/${a.projectId}/uptime` : null;
+  return enqueue(q, { ...ctx, event: a.event, uptime: { url: a.url, cause: a.cause.slice(0, 300), startedAt: a.startedAt.toISOString(), ...(minutes ? { minutes } : {}), link }, occurredAt: (a.endedAt ?? new Date()).toISOString() }, "monitor");
 }

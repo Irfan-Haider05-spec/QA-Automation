@@ -113,7 +113,8 @@ export async function runPlugins(plugins: QaPlugin[], ctx: RunContext): Promise<
   const staticOnes = plugins.filter((p) => p.layer === "static");
   // Web plugins log in through the dashboards. The backend keeps one session per
   // user, so they must run after the API plugins have finished with their tokens.
-  const liveOnes = [...plugins.filter((p) => p.layer !== "static" && p.layer !== "web" && p.name !== "auth-session"),
+  // Cold starts are timed before any other check wakes the app
+  const liveOnes = [...plugins.filter((p) => p.name === "cold-start"), ...plugins.filter((p) => p.layer !== "static" && p.layer !== "web" && p.name !== "auth-session" && p.name !== "cold-start"),
     ...plugins.filter((p) => p.name === "auth-session"), ...plugins.filter((p) => p.layer === "web")];
   const staticResults = await Promise.all(staticOnes.map((p) => runOne(p, ctx)));
   const liveResults: PluginResult[] = [];

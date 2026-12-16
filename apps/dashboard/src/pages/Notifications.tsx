@@ -12,6 +12,8 @@ export const EVENT_INFO: Record<NotifyEvent, { label: string; detail: string }> 
   "run.env_error": { label: "Environment unreachable", detail: "The tested site didn't answer, so nothing was checked" },
   "issue.regression": { label: "Fixed issue came back", detail: "Something marked fixed was found again" },
   "job.error": { label: "Hosted run couldn't run", detail: "Run now or a schedule failed to start or finish" },
+  "uptime.down": { label: "Environment down", detail: "The uptime monitor got no good answer twice in a row" },
+  "uptime.up": { label: "Environment back up", detail: "The first good answer after it was down, with how long it lasted" },
 };
 const KIND_LABEL: Record<Channel["kind"], string> = { slack: "Slack", email: "Email", webhook: "Webhook" };
 const STATUS_LABEL = { queued: "Waiting to retry", sending: "Sending", sent: "Delivered", failed: "Not delivered" } as const;

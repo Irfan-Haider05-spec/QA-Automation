@@ -100,7 +100,10 @@ test("Run now → the hosted runner tests the deployment without source and repo
   assert.equal(run.source, "hosted");
   assert.equal(run.trigger, "manual");
   assert.equal(run.environmentId, envId);
-  assert.deepEqual(run.plugins.map((p: any) => p.plugin).sort(), ["api-auth", "api-smoke", "health-cors", "tenant-isolation"]);
+  assert.deepEqual(run.plugins.map((p: any) => p.plugin).sort(), ["api-auth", "api-smoke", "error-pages", "health-cors", "pagination", "tenant-isolation", "time-format"]);
+  // Error answers are probed without changing anything (hosted runs never allow mutations)
+  const errorPages = run.plugins.find((p: any) => p.plugin === "error-pages");
+  assert.ok(["passed", "failed"].includes(errorPages.status), JSON.stringify(errorPages));
   const titles = run.findings.map((f: any) => `${f.plugin}: ${f.title}`);
   assert.ok(titles.some((t: string) => /api-auth: Confirmed live: route answers without any token/.test(t)), titles.join("\n"));
   assert.ok(titles.some((t: string) => /api-auth: Role bypass/.test(t)), titles.join("\n"));
@@ -167,13 +170,13 @@ test("config builder: logins only in env vars, capped rate, write tests only on 
   assert.deepEqual(config.tenantIsolation.sharedResources, ["GET /x/:id"]);
   assert.equal(config.backend.healthPath, "/healthz");
   assert.equal(config.gate.failOn, "medium");
-  assert.deepEqual(plugins, ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "load-smoke", "web-crawl", "web-a11y", "lighthouse", "zap-baseline"]);
+  assert.deepEqual(plugins, ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "load-smoke", "web-crawl", "web-a11y", "web-caching", "web-debounce", "web-error-states", "lighthouse", "cold-start", "zap-baseline"]);
   assert.equal(config.load.maxRps * 60, MAX_REQUESTS_PER_MINUTE, "load smoke stays within the hosted request budget");
   assert.equal(config.zap.engine, "builtin");
   const [admin, other] = config.web.apps;
   assert.deepEqual([admin.loginPath, admin.account, admin.seedRoutes, admin.maxPages], ["/signin", "rival", ["/home"], 60]);
   assert.deepEqual([other.loginPath, other.account, other.seedRoutes], ["/login", "a", ["/"]]);
   // Dashboard only, no profile: only web checks
-  assert.deepEqual(pluginsFor({ ...p, profile: null, checks: { api: false, web: true } }), ["web-crawl", "web-a11y", "lighthouse", "zap-baseline"]);
-  assert.deepEqual(pluginsFor({ ...p, job: { ...p.job, suite: "staging" } }), ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "web-crawl"]);
+  assert.deepEqual(pluginsFor({ ...p, profile: null, checks: { api: false, web: true } }), ["web-crawl", "web-a11y", "web-caching", "web-debounce", "web-error-states", "lighthouse", "cold-start", "zap-baseline"]);
+  assert.deepEqual(pluginsFor({ ...p, job: { ...p.job, suite: "staging" } }), ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "web-crawl", "web-caching"]);
 });

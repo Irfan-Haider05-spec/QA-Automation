@@ -41,6 +41,7 @@ export const PERMISSIONS = {
   "uat.decide": ["owner", "admin"],
   /** Confirm a readiness item the team owns, or mark any item not applicable */
   "readiness.mark": ["owner", "admin", "developer"],
+  "uptime.manage": ["owner", "admin", "developer"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (role: Role, p: Permission) => (PERMISSIONS[p] as readonly Role[]).includes(role);
@@ -181,7 +182,7 @@ export const ProjectProfileSchema = z.object({
 });
 export type ProjectProfile = z.infer<typeof ProjectProfileSchema>;
 
-export const NOTIFY_EVENTS = ["run.failed", "run.recovered", "run.env_error", "issue.regression", "job.error"] as const;
+export const NOTIFY_EVENTS = ["run.failed", "run.recovered", "run.env_error", "issue.regression", "job.error", "uptime.down", "uptime.up"] as const;
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 
 /** Which checks a hosted run can do, by suite */
@@ -189,8 +190,8 @@ export const HOSTED_SUITES = ["staging", "nightly"] as const;
 export type HostedSuite = (typeof HOSTED_SUITES)[number];
 /** api: needs the project profile (routes); web: needs dashboards; any: runs whenever there's something to test */
 export const HOSTED_PLUGINS: Record<HostedSuite, { api: string[]; web: string[]; any: string[] }> = {
-  staging: { api: ["health-cors", "api-auth", "api-smoke", "tenant-isolation"], web: ["web-crawl"], any: [] },
-  nightly: { api: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "load-smoke"], web: ["web-crawl", "web-a11y", "lighthouse"], any: ["zap-baseline"] },
+  staging: { api: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format"], web: ["web-crawl", "web-caching"], any: [] },
+  nightly: { api: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "load-smoke"], web: ["web-crawl", "web-a11y", "web-caching", "web-debounce", "web-error-states", "lighthouse"], any: ["cold-start", "zap-baseline"] },
 };
 
 /** Matches the engine's RunSummary (src/core/report.ts) plus platform-only fields */

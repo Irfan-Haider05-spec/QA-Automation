@@ -401,7 +401,7 @@ test("a frontend project: dashboards in the config, staging waits for the host's
   // Staging and nightly on the team's own runner (a fixed IP its bot protection allows); pull requests on GitHub's
   assert.deepEqual(workflow.match(/^ {4}runs-on: .*$/gm), ["    runs-on: ubuntu-latest", "    runs-on: [self-hosted, veriq]"], workflow);
   assert.ok(!workflow.includes("wait-for-deploy") && !workflow.includes("base-url") && !workflow.includes("QA_STAGING_URL"), "no backend health wait, no API URL");
-  assert.ok(config.includes("backend: false") && config.includes('staging: ["web-crawl", "web-a11y"]') && config.includes('pr: ["secrets"]'));
+  assert.ok(config.includes("backend: false") && config.includes('staging: ["web-crawl", "web-a11y", "web-caching"]') && config.includes('pr: ["secrets"]'));
   assert.ok(config.includes(`{ name: "admin", baseUrl: "https://admin-staging.shop.example.test", loginPath: "/login", account: "admin", environment: "${adminEnv}" }`), config);
   // An app without its own account logs in with the first account of its own environment
   assert.ok(config.includes(`{ name: "business", baseUrl: "https://business-staging.shop.example.test", loginPath: "/auth/login", account: "owner", environment: "${bizEnv}" }`));

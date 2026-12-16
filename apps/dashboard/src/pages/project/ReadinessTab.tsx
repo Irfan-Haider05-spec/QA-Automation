@@ -19,7 +19,7 @@ type Filter = "attention" | "all" | "verified" | "coming" | "not_applicable";
 const FILTERS: Array<[Filter, string]> = [["attention", "Needs attention"], ["all", "All"], ["verified", "Verified or confirmed"], ["coming", "In development"], ["not_applicable", "Not applicable"]];
 const matches = (f: Filter, s: ReadinessStatus) =>
   f === "all" || (f === "attention" ? ATTENTION.includes(s) : f === "verified" ? s === "verified" || s === "confirmed" || s === "accepted" : s === f);
-const checkName = (c: string) => (c === "platform:ci" ? "CI runs" : c === "platform:staging" ? "a tested staging environment" : c === "platform:pr-live" ? "pull requests tested running" : checkInfo(c).name);
+const checkName = (c: string) => (c === "platform:ci" ? "CI runs" : c === "platform:staging" ? "a tested staging environment" : c === "platform:pr-live" ? "pull requests tested running" : c === "platform:uptime" ? "the uptime monitor" : checkInfo(c).name);
 
 function MarkModal({ item, onClose }: { item: ReadinessItemStatus; onClose: () => void }) {
   const { orgId } = useCurrentOrg();
@@ -60,7 +60,10 @@ function MarkModal({ item, onClose }: { item: ReadinessItemStatus; onClose: () =
 function Details({ item, base }: { item: ReadinessItemStatus; base: string }) {
   const lines: React.ReactNode[] = [];
   if (item.evidence) {
-    lines.push(<span key="ev">Tested by {item.evidence.checks.map((c) => `${checkName(c.check)}${c.tests > 1 ? ` (${c.tests} tests)` : ""}`).join(", ")} · <Link to={`${base}/runs/${item.evidence.runId}`}><When at={item.evidence.at} /></Link></span>);
+    const when = <When at={item.evidence.at} />;
+    lines.push(<span key="ev">{item.evidence.runId ? "Tested by" : "Measured by"} {item.evidence.checks.map((c) => `${checkName(c.check)}${c.tests > 1 ? ` (${c.tests} ${c.check === "platform:uptime" ? "checks" : "tests"})` : ""}`).join(", ")} · {item.evidence.runId
+      ? <Link to={`${base}/runs/${item.evidence.runId}`}>{when}</Link>
+      : <Link to={`${base}/uptime`}>{when}</Link>}</span>);
   }
   for (const p of item.problems) {
     lines.push(<span key={p.title}><SeverityLabel s={p.severity} /> {p.issueId ? <Link to={`${base}/issues/${p.issueId}`}>{p.title}</Link> : p.title}{p.accepted && <span className="muted"> · accepted</span>}</span>);
@@ -69,7 +72,9 @@ function Details({ item, base }: { item: ReadinessItemStatus; base: string }) {
     lines.push(<span key="mark">{item.mark.note}{item.mark.evidenceUrl && <> · <a href={item.mark.evidenceUrl} target="_blank" rel="noreferrer noopener">evidence</a></>}
       <span className="muted"> · {item.mark.by ?? "Someone"}, {fmtDate(item.mark.at)}{item.mark.expiresAt && `, until ${fmtDate(item.mark.expiresAt)}`}</span></span>);
   }
-  if (item.status === "not_tested") {
+  if (item.status === "not_tested" && item.reason) {
+    lines.push(<span key="how" className="muted">{item.reason}{item.checks.includes("platform:uptime") && <> · <Link to={`${base}/uptime`}>Uptime</Link></>}</span>);
+  } else if (item.status === "not_tested") {
     lines.push(<span key="how" className="muted">{item.checks.some((c) => c.startsWith("platform:"))
       ? `Shown by ${item.checks.map(checkName).join(", ")} in the last ${READINESS_EVIDENCE_DAYS} days.`
       : `Turn on ${item.checks.map(checkName).join(" or ")} to test it.`}</span>);

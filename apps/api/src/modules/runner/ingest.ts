@@ -24,6 +24,28 @@ function readinessCoverage(pr: { status: string; readiness?: Record<string, numb
   return known.length ? JSON.stringify(Object.fromEntries(known)) : null;
 }
 
+/** A cold start is only seen after a pause: this long without VeriQ reaching the environment */
+export const COLD_START_IDLE_MS = 10 * 60_000;
+
+/**
+ * When the run's cold-start check passed, whether the app had really been idle: no other VeriQ
+ * run and no uptime check on the environment in the 10 minutes before. Returns why not, or null.
+ * (A cold start that was found counts either way: a slow first request is a problem when warm too.)
+ */
+async function warmBefore(q: Query, run: RunUpload, runId: string): Promise<string | null> {
+  const cold = run.results.find((p) => p.plugin === "cold-start");
+  if (!cold || cold.status !== "passed" || !cold.readiness?.["cold-starts"]) return null;
+  if (!run.environmentId) return "The run has no environment, so VeriQ can't tell whether the app had been idle";
+  const start = new Date(run.startedAt);
+  const [last] = await q<{ at: Date | null }>(
+    `select greatest(
+       (select max(r.started_at + r.duration_ms * interval '1 millisecond') from runs r where r.environment_id = $1 and r.id <> $2 and r.started_at < $3),
+       (select max(s.at) from uptime_samples s where s.environment_id = $1 and s.at < $3)) as at`, [run.environmentId, runId, start]);
+  if (!last?.at || start.getTime() - last.at.getTime() >= COLD_START_IDLE_MS) return null;
+  const minutes = Math.max(0, Math.round((start.getTime() - last.at.getTime()) / 60_000));
+  return `VeriQ reached the app ${minutes} minute(s) before this run, so it wasn't idle: a cold start counts after ${COLD_START_IDLE_MS / 60_000} minutes without VeriQ traffic`;
+}
+
 export interface IngestResult {
   runId: string;
   status: "passed" | "failed" | "env_error";
@@ -58,10 +80,15 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
   const newIssueIds: string[] = [];
   const reopenedIssueIds: string[] = [];
 
+  const warm = await warmBefore(q, run, runId);
   for (const pr of run.results) {
+    // A passing cold-start check on a warm app is a measurement, not evidence of item 19
+    const judged = warm && pr.plugin === "cold-start"
+      ? { ...pr, readiness: Object.fromEntries(Object.entries(pr.readiness ?? {}).filter(([id]) => id !== "cold-starts")), stats: { ...pr.stats, "not counted": warm } }
+      : pr;
     await q(
       "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count, readiness) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8)",
-      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, pr.stats ? JSON.stringify(pr.stats) : null, pr.findings.length, readinessCoverage(pr)],
+      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, judged.stats ? JSON.stringify(judged.stats) : null, pr.findings.length, readinessCoverage(judged)],
     );
     if (pr.cases?.length) {
       // One statement per check: names, outcomes and tags of every scenario it ran.

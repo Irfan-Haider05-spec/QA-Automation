@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "./client";
-import type { Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
+import type { UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -39,6 +39,7 @@ export const keys = {
   githubConnection: (o: string, p: string) => ["org", o, "project", p, "github"] as const,
   cloudflare: (o: string, p: string) => ["org", o, "project", p, "cloudflare"] as const,
   readiness: (o: string, p: string) => ["org", o, "project", p, "readiness"] as const,
+  uptime: (o: string, p: string) => ["org", o, "project", p, "uptime"] as const,
 };
 
 /** Public: whether new accounts can be created without an invite */
@@ -109,6 +110,9 @@ export const useUatReleases = (o: string, p: string) =>
 export const useUatRelease = (o: string, p: string, r: string) =>
   useQuery({ queryKey: keys.uatRelease(o, p, r), queryFn: () => api<{ release: UatRelease; criteria: UatCriterion[] }>("GET", `/orgs/${o}/projects/${p}/uat/releases/${r}`) });
 
+/** Refreshed every minute: the monitor checks every minute */
+export const useUptime = (o: string, p: string) =>
+  useQuery({ queryKey: keys.uptime(o, p), queryFn: () => api<{ environments: UptimeEnvironment[] }>("GET", `/orgs/${o}/projects/${p}/uptime`).then((r) => r.environments), refetchInterval: 60_000 });
 export const useReadiness = (o: string, p: string, env: string) =>
   useQuery({ queryKey: [...keys.readiness(o, p), env], queryFn: () => api<{ readiness: Readiness }>("GET", `/orgs/${o}/projects/${p}/readiness${env ? `?environmentId=${env}` : ""}`).then((r) => r.readiness) });
 

@@ -115,6 +115,19 @@ export function GuidePage() {
         </div>
       </section>
 
+      <section className="panel" aria-labelledby="up-guide-h">
+        <div className="panel-head"><h2 id="up-guide-h">Uptime</h2></div>
+        <div className="panel-body">
+          <p>In a project's <Ui>Uptime</Ui> tab, VeriQ's server checks a hosted environment from outside, every minute or as you set. The environment's domain must be verified first, so nobody can point the monitor at someone else's site.</p>
+          <ul className="bullets">
+            <li><Ui>Path to check</Ui>: a route that answers 200 without logging in, such as the health route. A 404 or 401 shows <Ui>Check the path</Ui> and counts as neither up nor down.</li>
+            <li>Two failed checks in a row open an incident; the next answer closes it. Notification channels that tick <Ui>Environment down</Ui> and <Ui>Environment back up</Ui> are told both.</li>
+            <li>Availability counts only checked time, and each number says how many checks it rests on. After 7 days of checks the readiness item "Uptime monitored" is verified, or shows a problem below your <Ui>Target (%)</Ui>.</li>
+            <li>An app that runs inside GitHub (127.0.0.1) can't be monitored from VeriQ: monitor your hosted staging or production.</li>
+          </ul>
+        </div>
+      </section>
+
       <section className="panel" aria-labelledby="ct-h">
         <div className="panel-head"><h2 id="ct-h">When a run says "Couldn't test"</h2></div>
         <div className="panel-body">

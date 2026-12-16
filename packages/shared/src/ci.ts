@@ -484,9 +484,11 @@ ${accounts}
   // A change in these files tests every route
   globalPaths: [${layout ? `${JSON.stringify(layout.appFile)}, ` : ""}"src/**/middlewares/**", "src/config/**"],
   suites: {
-    pr: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation"],
-    staging: ["health-cors", "api-auth", "api-smoke", "tenant-isolation"],
-    nightly: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "load-smoke", "zap-baseline"],
+    pr: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "ssrf"],
+    staging: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format"],
+    // Nightly runs after a quiet evening: cold-start times the first request before anything else wakes the app.
+    // idempotency, webhook-replay and ai-safety run once configured in pluginSettings (until then they say what to configure).
+    nightly: ["cold-start", "route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "ssrf", "idempotency", "webhook-replay", "ai-safety", "load-smoke", "zap-baseline"],
     local: ["route-auth", "env-drift", "secrets"],
   },
   gate: { failOn: "high" },
@@ -528,8 +530,8 @@ ${apps}
   },
   suites: {
     pr: ${appInGitHub ? `["secrets", "web-crawl", "web-a11y"], // the app runs in GitHub, so pull requests open it too` : `["secrets"]`},
-    staging: ["web-crawl", "web-a11y"],
-    nightly: ["secrets", "web-crawl", "web-a11y", "lighthouse"],
+    staging: ["web-crawl", "web-a11y", "web-caching"],
+    nightly: ["cold-start", "secrets", "web-crawl", "web-a11y", "web-caching", "web-debounce", "web-error-states", "lighthouse"],
     local: ["secrets", "web-crawl", "web-a11y"],
   },
   gate: { failOn: "high" },

@@ -67,7 +67,7 @@ test("before any run: nothing is claimed", async () => {
   assert.equal(r.summary.verified, 0);
   assert.equal(r.summary.ready, 0);
   assert.equal(itemOf(r, "cors").status, "not_tested");
-  assert.equal(itemOf(r, "pagination").status, "coming");
+  assert.equal(itemOf(r, "timeouts").status, "coming");
   assert.equal(itemOf(r, "backups").status, "needs_evidence");
   assert.equal(itemOf(r, "refunds").status, "needs_evidence");
   assert.equal(itemOf(r, "ci-cd").status, "not_tested");
@@ -156,7 +156,7 @@ test("team marks: confirm only what VeriQ can't test, any item not applicable, c
   const refused = await put("cors", { state: "done", note: "We checked it" });
   assert.equal(refused.status, 400);
   assert.match(refused.body.error.message, /VeriQ checks "CORS" itself: run health-cors to verify it, or mark it not applicable/);
-  assert.match((await put("pagination", { state: "done", note: "x" })).body.error.message, /once its check is available/);
+  assert.match((await put("timeouts", { state: "done", note: "x" })).body.error.message, /once its check is available/);
   for (const bad of [{ state: "done", note: "" }, { state: "done", note: "ok", evidenceUrl: "http://wiki.internal/backups" }, { state: "maybe", note: "x" }, { state: "done", note: "x", extra: 1 }]) {
     assert.equal((await put("backups", bad)).status, 400, JSON.stringify(bad));
   }
@@ -227,4 +227,37 @@ test("reports carry readiness statuses, never the team's notes, links or run det
   assert.equal(share.status, 201);
   const pub = await api.call("GET", `/public/reports/${share.body.token}`);
   assert.deepEqual(pub.body.report.readiness[0].summary, p.summary);
+});
+
+test("cold starts: a passing check counts only after 10 minutes without VeriQ traffic; a cold start found counts always", async () => {
+  const env = (await api.call("POST", `${base()}/environments`, { token: o.token, body: { name: "idle", apiBaseUrl: "https://idle.shop.example" } })).body.environment.id;
+  const cold = (status: string) => ({ plugin: "cold-start", status, readiness: { "cold-starts": 1 }, ...(status === "failed" ? { findings: [{ fp: "cold-1", title: "The first request takes 4.2 s; the next ones 80 ms", readiness: ["cold-starts"], severity: "medium" }] } : {}) });
+  // The first run on the environment: nothing reached it before
+  await upload([cold("passed")], { env });
+  assert.equal(itemOf(await readiness(env), "cold-starts").status, "verified");
+
+  // A second run right after: the app was warm, the pass is not evidence
+  await api.db.raw("delete from runs where environment_id = $1", [env]);
+  await upload([{ plugin: "api-smoke" }], { env });
+  const warmRun = await upload([cold("passed")], { env });
+  assert.equal(itemOf(await readiness(env), "cold-starts").status, "not_tested");
+  const [pr] = await api.db.raw<{ readiness: unknown; stats: Record<string, string> }>("select readiness, stats from plugin_results where run_id = $1 and plugin = 'cold-start'", [warmRun]);
+  assert.equal(pr.readiness, null);
+  assert.match(pr.stats["not counted"], /^VeriQ reached the app 0 minute\(s\) before this run, so it wasn't idle/);
+
+  // A recent uptime check also keeps it warm
+  await api.db.raw("update runs set started_at = now() - interval '1 hour' where environment_id = $1", [env]);
+  await api.db.raw("insert into uptime_samples (org_id, environment_id, at, outcome) values ($1, $2, now() - interval '2 minutes', 'up')", [o.orgId, env]);
+  await upload([cold("passed")], { env });
+  assert.equal(itemOf(await readiness(env), "cold-starts").status, "not_tested");
+
+  // A cold start found counts even on a warm app
+  await upload([cold("failed")], { env });
+  assert.equal(itemOf(await readiness(env), "cold-starts").status, "issue");
+
+  // After an hour of quiet, a pass is evidence
+  await api.db.raw("update runs set started_at = now() - interval '1 hour' where environment_id = $1", [env]);
+  await api.db.raw("delete from uptime_samples where environment_id = $1", [env]);
+  await upload([cold("passed")], { env });
+  assert.equal(itemOf(await readiness(env), "cold-starts").status, "verified");
 });

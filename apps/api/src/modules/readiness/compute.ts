@@ -17,15 +17,19 @@ import {
   type ReadinessItem, type ReadinessStatus,
 } from "@qa/shared";
 import type { Query } from "../../db/index.js";
+import { uptimeReadiness, uptimeStatus } from "../uptime/compute.js";
 
 const DAY = 86_400_000;
 const LIVE_CHECKS = Object.entries(CHECKS).filter(([, c]) => c.kind === "live").map(([id]) => id);
 
-export interface ReadinessEvidence { runId: string; at: string; checks: Array<{ check: string; tests: number }> }
+/** runId: null for evidence that isn't a run (the uptime monitor's checks) */
+export interface ReadinessEvidence { runId: string | null; at: string; checks: Array<{ check: string; tests: number }> }
 export interface ReadinessMark { state: "done" | "not_applicable"; note: string; evidenceUrl: string | null; by: string | null; at: string; expiresAt: string | null }
 export interface ReadinessRow {
   id: string; n: number; area: ReadinessItem["area"]; title: string; what: string; mode: ReadinessItem["mode"]; limit: string | null; planned: boolean;
   checks: string[]; status: ReadinessStatus;
+  /** Why an item VeriQ checks isn't tested yet, when it's not just "no run yet" */
+  reason?: string;
   evidence: ReadinessEvidence | null;
   problems: Array<{ issueId: string | null; title: string; severity: string; accepted: boolean }>;
   mark: ReadinessMark | null;
@@ -71,6 +75,8 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
      and exists (select 1 from plugin_results p where p.run_id = r.id and p.status in ('passed', 'failed') and p.plugin = any($5::text[]))
      order by r.created_at desc limit 1`, [...args, LIVE_CHECKS]);
   const platform: Record<string, { id: string; at: Date } | undefined> = { "platform:ci": ci, "platform:staging": staging, "platform:pr-live": prLive };
+  // The uptime monitor's last 7 days, as of now (monitoring is continuous, not a run)
+  const uptime = uptimeReadiness(await uptimeStatus(q, projectId, environmentId, asOf));
 
   const marks = new Map((await q<{ item: string; state: "done" | "not_applicable"; note: string; evidence_url: string | null; by: string | null; marked_at: Date; expires_at: Date | null }>(
     `select m.item, m.state, m.note, m.evidence_url, u.name as by, m.marked_at, m.expires_at
@@ -85,6 +91,10 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
 
     // Evidence: platform records, or the latest result of each check that exercised the item
     const platformCheck = item.checks.find((c) => c.startsWith("platform:"));
+    if (platformCheck === "platform:uptime") {
+      return { ...base, status: uptime.status, reason: uptime.reason || undefined, problems: uptime.problems.map((p) => ({ issueId: null, title: p.title, severity: p.severity, accepted: false })),
+        evidence: uptime.at ? { runId: null, at: uptime.at, checks: [{ check: "platform:uptime", tests: uptime.checks }] } : null };
+    }
     if (platformCheck) {
       const run = platform[platformCheck];
       return { ...base, status: run ? "verified" : "not_tested", problems: [],

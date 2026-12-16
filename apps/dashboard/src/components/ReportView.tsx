@@ -114,6 +114,33 @@ const RD_LABEL: Record<ReadinessStatus, string> = {
   not_applicable: "Not applicable", not_tested: "Not checked", coming: "Not checked", needs_evidence: "Not confirmed",
 };
 
+/** Uptime over the period, from VeriQ's monitor: how much of it was checked, and the incidents */
+function UptimeSection({ uptime, single }: { uptime: NonNullable<Report["uptime"]>; single: boolean }) {
+  const pct = (n: number | null) => (n === null ? "No data" : `${n >= 100 ? "100" : n.toFixed(n >= 99 ? 2 : 1)}%`);
+  return (
+    <section aria-labelledby="ru-h">
+      <h2 id="ru-h">Uptime</h2>
+      <p className="small muted">VeriQ's server checked these environments from outside during the period. Availability counts only checked time; "Checked" says how much of the period that was.</p>
+      <div className="table-wrap"><table className="table compact">
+        <thead><tr>{!single && <th>Project</th>}<th>Environment</th><th className="num">Availability</th><th className="num">Target</th><th className="num">Checked</th><th className="num">Incidents</th><th className="num">Time down</th></tr></thead>
+        <tbody>
+          {uptime.map((u) => (
+            <tr key={`${u.project}/${u.environment}`}>
+              {!single && <td>{u.project}</td>}
+              <td>{u.environment}</td>
+              <td className="num" data-testid="uptime-availability"><strong>{pct(u.availability)}</strong></td>
+              <td className="num">{u.targetPercent}%</td>
+              <td className="num">{u.coverage}%</td>
+              <td className="num">{u.incidents}</td>
+              <td className="num">{u.downMinutes < 60 ? `${u.downMinutes} min` : `${Math.floor(u.downMinutes / 60)} h ${u.downMinutes % 60} min`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </section>
+  );
+}
+
 /** Production readiness: what is shown to be in place, and by whom. A client sees statuses only. */
 function ReadinessSection({ readiness, single }: { readiness: NonNullable<Report["readiness"]>; single: boolean }) {
   return (
@@ -218,6 +245,8 @@ export function ReportView({ report: r }: { report: Report }) {
           </table></div>
         </section>
       )}
+
+      {!!r.uptime?.length && <UptimeSection uptime={r.uptime} single={r.scope.type === "project"} />}
 
       {!!r.readiness?.length && <ReadinessSection readiness={r.readiness} single={r.scope.type === "project"} />}
 

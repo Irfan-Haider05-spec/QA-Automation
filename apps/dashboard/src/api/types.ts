@@ -97,7 +97,9 @@ export interface ReadinessSummary {
 export interface ReadinessItemStatus {
   id: string; n: number; area: string; title: string; what: string; mode: ReadinessMode; limit: string | null; planned: boolean; checks: string[];
   status: ReadinessStatus;
-  evidence: { runId: string; at: string; checks: Array<{ check: string; tests: number }> } | null;
+  /** runId null: measured by the uptime monitor, not a run */
+  evidence: { runId: string | null; at: string; checks: Array<{ check: string; tests: number }> } | null;
+  reason?: string;
   problems: Array<{ issueId: string | null; title: string; severity: Severity; accepted: boolean }>;
   mark: { state: "done" | "not_applicable"; note: string; evidenceUrl: string | null; by: string | null; at: string; expiresAt: string | null } | null;
 }
@@ -110,6 +112,8 @@ export interface Report {
   days: Array<{ date: string; passed: number; failed: number; envError: number }>;
   projects: Array<{ id: string; name: string; clientName: string | null; runs: number; passed: number; passRate: number | null; lastRun: { status: RunStatus; at: string } | null; open: SevCounts; accepted: number; newInPeriod: number; fixedInPeriod: number; regressions: number }>;
   /** Production readiness at the end of the period: statuses only (absent in older share links) */
+  /** Uptime of monitored environments over the period (absent in older share links) */
+  uptime?: Array<{ project: string; environment: string; targetPercent: number; availability: number | null; checks: number; coverage: number; incidents: number; downMinutes: number }>;
   readiness?: Array<{ project: string; summary: ReadinessSummary; items: Array<{ n: number; area: string; title: string; status: ReadinessStatus; mode: ReadinessMode; limit: string | null; problems: number; since: string | null }> }>;
   /** The checks that ran in the period (absent in older share links) */
   checks?: Array<{ plugin: string; name: string; how: string; kind: "live" | "source"; ran: number; skipped: number }>;
@@ -139,3 +143,16 @@ export interface UatCriterion {
   automatedStatus: "passed" | "failed" | "skipped" | null; automatedRunId: string | null; automatedAt: string | null;
 }
 
+export type UptimeOutcome = "up" | "slow" | "down" | "error";
+export interface UptimeWindow { hours: number; checks: number; up: number; slow: number; down: number; errors: number; availability: number | null; coverage: number }
+export interface UptimeMonitor {
+  enabled: boolean; path: string; intervalSeconds: number; slowMs: number; targetPercent: number;
+  lastCheckedAt: string | null; lastOutcome: UptimeOutcome | null; lastReason: string | null; createdAt: string;
+  windows: { day: UptimeWindow; week: UptimeWindow; month: UptimeWindow };
+  latency: { p50: number | null; p95: number | null };
+  days: Array<{ day: string; availability: number | null; checks: number; down: number }>;
+  recent: Array<{ at: string; outcome: UptimeOutcome; ms: number | null; status: number | null }>;
+  incidents: Array<{ id: string; startedAt: string; endedAt: string | null; minutes: number; cause: string }>;
+  openIncident: { startedAt: string; cause: string } | null;
+}
+export interface UptimeEnvironment { environmentId: string; environmentName: string; url: string | null; verified: boolean; monitor: UptimeMonitor | null }

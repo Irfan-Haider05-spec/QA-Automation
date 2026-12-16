@@ -529,7 +529,17 @@ steps and mongo-indexes live mode against the real server.
   - Business items count through tagged scenarios and DB rules.
   - What no tool can test, the team confirms, and it expires after 90 days.
   - Client reports and share links carry the statuses only.
-  - 27 items are marked "check in development" until their checks exist.
+  - 14 items are marked "check in development" until their checks exist.
+- Pagination and time formats of the API's lists are read on every staging and nightly run.
+  Safe repeats (double submit), duplicate and late webhooks, SSRF on named URL fields and the AI
+  feature (prompt injection, prompt leaks, long inputs, streaming, retrieval isolation) are
+  tested once configured, writes only on disposable environments. SSRF needs no configuration
+  when the API runs in GitHub. Not yet run against a real customer API.
+- Cold starts, API error answers, caching and CDN, search-box debouncing and error states are
+  checked in real runs (in the generated nightly suites and VeriQ's hosted runs). Uptime is
+  monitored by VeriQ's server every minute for verified environments, with incidents,
+  notifications, a Uptime tab and an uptime section in client reports. New service images and
+  real customer sites are not yet proven for these checks.
 - Setup from the repository: VeriQ reads a Node.js, Python or PHP app's code and suggests its
   commands, port, databases and variables, each with the file it came from. The team checks them
   and uses them in one click. Apps that aren't hosted run in GitHub with PostgreSQL, MySQL,

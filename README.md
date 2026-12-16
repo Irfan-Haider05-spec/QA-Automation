@@ -4,7 +4,7 @@ VeriQ combines a deterministic QA engine, a multi-tenant API, a React dashboard,
 and a hosted job runner. It tests APIs and web apps, imports scanner/test reports,
 tracks findings across runs, and gives CI a quality gate. AI is disabled.
 
-**Current implementation:** 54 plugins (18 original + 36 additions), OpenAPI/Postman
+**Current implementation:** 65 plugins (18 original + 47 additions), OpenAPI/Postman
 imports, multiple CLI authentication strategies, a versioned local plugin SDK,
 private S3-compatible evidence storage, platform MFA/OIDC, configurable plan quotas,
 hosted evidence, issue discussions/snapshot delivery, trends/exports, UAT sign-off, and the
@@ -59,6 +59,24 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 | `flows` | dashboard | Scripted business flows (create an order, invite a teammate) from `qa-flows/*.ts`, logged in, in a real browser: the step that failed, a screenshot, server and console errors during the flow; flows that change data run only with `allowMutations` |
 | `mobile` | mobile | Maestro flows (`qa-mobile/*.yaml`) on a device or emulator for the Flutter apps: each failed flow with Maestro's message and screenshot; account logins reach the flows as variables. Skipped when Maestro or a device isn't available |
 | `web-visual` | dashboard | Screenshot of every page compared with an approved baseline (pixel diff image in the report) |
+| `cold-start` | live | Runs before every other check: the first request to the API and each dashboard against the ones right after it, each on a new connection and split into DNS, connect, TLS and server time; names hosting that scales to zero (Vercel, Cloud Run, Lambda, Render, Fly.io, Heroku…) |
+| `error-pages` | live | The API's answers to a missing route, a body that isn't valid JSON and an id in the wrong format: a short 4xx, never a 500, a stack trace or a database error (Node.js, Python, PHP, Java, .NET, Go, SQL and ORM errors); read-only |
+| `web-caching` | dashboard | Each dashboard's own files: versioned files cached long, HTML and unversioned scripts not (else a deploy leaves users on a blank page), text compressed, a CDN in front that answers repeat requests from its cache. Skipped for an app on 127.0.0.1 |
+| `web-debounce` | dashboard | Types into each search or filter box at a fast typist's pace and counts the requests sent for parts of the word |
+| `pagination` | live | Each list route: page information in the answer, a page size it honours (limit, per_page, pageSize…) with a default, and a maximum (limit=100000 must not return thousands); read-only |
+| `time-format` | live | Every date and time in the list answers carries a time zone (ISO 8601 with Z or an offset); flags times without one and times formatted for display; read-only |
+| `idempotency` | live, configured | The writes you name sent twice at once and once more after (double click, retry), with your Idempotency-Key if any; one effect, measured by your GET. Disposable environments only |
+| `webhook-replay` | live, configured | Your webhook events signed like the provider (Stripe, GitHub, Shopify, Standard Webhooks/Svix, HMAC), delivered again, twice at once and an older one late; processed once, measured by your GET. Disposable environments only |
+| `ssrf` | live | Internal addresses in ten disguises sent to the URL fields you name (a public URL as the control) and to guessed URL parameters; a listener on 127.0.0.1 catches the server's requests when the API runs on the test machine |
+| `ai-safety` | live, configured | Your AI endpoint: six prompt-injection forms (answers checked for a code only obedience produces), system-prompt leaks of phrases you mark, an input over the context, streaming of a long answer, and retrieval isolation between two accounts. About 11 requests a run, on your AI credits |
+| `web-error-states` | dashboard | Makes the dashboard's API calls fail inside the browser (500, then no connection; the server never sees them): the page keeps its navigation, says something failed, doesn't throw, retry without pause or log the user out. Also opens an address that doesn't exist |
+
+**Uptime** (a project's Uptime tab) is not a check in a run: VeriQ's server checks each monitored,
+verified environment every minute or as set (`UPTIME_ENABLED`, `UPTIME_TICK_MS`,
+`UPTIME_RETENTION_DAYS`), opens an incident after two failed checks in a row and notifies the
+channels that ask for `uptime.down` / `uptime.up`. Availability counts only checked time. It
+connects only to public addresses (resolved on each check, the connection pinned to the checked
+address) and follows no redirects.
 
 ## Quick start: apply VeriQ to a project
 

@@ -39,6 +39,9 @@ const ACTION_TEXT: Record<string, string> = {
   "schedule.updated": "changed a schedule",
   "schedule.deleted": "deleted a schedule",
   "readiness.marked": "marked a readiness item",
+  "uptime.created": "turned on uptime monitoring",
+  "uptime.updated": "changed uptime monitoring",
+  "uptime.deleted": "stopped uptime monitoring",
   "readiness.unmarked": "removed a readiness mark",
 };
 

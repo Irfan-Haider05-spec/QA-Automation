@@ -5,6 +5,7 @@ The **Readiness** tab of a project shows, for a 103-item production checklist, w
 ## How an item is known
 
 - **VeriQ checks it.** Verified only when a run in the last 30 days actually tested the item (the check ran tests for it; a check that was skipped, or not configured for that item, proves nothing) and found no problem. Each check counts with its latest result, so an old pass of one check cannot hide a newer problem found by another. Runs that couldn't test the code ("Couldn't test") prove nothing. The team can mark such an item *not applicable*, never *in place*.
+- **VeriQ's monitor.** Uptime is measured by VeriQ's server, which checks each monitored (verified) environment from outside every minute or as set. It is verified when the last 7 days were at least 80% checked and availability met the environment's target, and is a problem while the environment is down or below its target. Availability counts only checked time.
 - **Your test.** Business rules only your own tests can prove. Tag an API scenario or a DB rule with `readiness:<id>`: a passing one verifies the item, a failing one is a problem. Without such a test the team can confirm it.
 - **Team confirms.** No outside tool can test it (backups, postmortems, feature flags). The team says what is in place, optionally with an https evidence link; the confirmation is asked again after 90 days.
 
@@ -29,34 +30,34 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 | 11 | Unique values enforced | `unique-constraints` | VeriQ: Data integrity (`db-checks`) | Only DB rules tagged readiness:unique-constraints |
 | 12 | No orphaned records | `foreign-keys` | VeriQ: Data integrity (`db-checks`) | Only DB rules tagged readiness:foreign-keys |
 | 13 | Recoverable deletes | `soft-deletes` | Team confirms |  |
-| 14 | Pagination | `pagination` | VeriQ (check in development) |  |
+| 14 | Pagination | `pagination` | VeriQ: Pagination (`pagination`) | List routes VeriQ can call without parameters |
 
 ## Performance and infrastructure
 
 | # | Item | id | How it's known | Limits today |
 |---|---|---|---|---|
-| 15 | Times stored in UTC | `timezones` | VeriQ (check in development) |  |
+| 15 | Times stored in UTC | `timezones` | VeriQ: Time format (`time-format`) | Times in the API's list answers; how the database stores them is not read |
 | 16 | Caching | `caching` | Team confirms |  |
 | 17 | Fresh data after changes | `cache-invalidation` | Your test (`readiness:cache-invalidation` tag) or team confirms |  |
 | 18 | Load tested | `load-testing` | VeriQ: Load (`load-smoke`), Load test (`load-stress`) |  |
-| 19 | Cold starts | `cold-starts` | VeriQ (check in development) |  |
+| 19 | Cold starts | `cold-starts` | VeriQ: Cold starts (`cold-start`) | Counts only after 10 minutes without VeriQ traffic; other visitors may have kept the app warm |
 | 20 | Timeouts on outside calls | `timeouts` | VeriQ (check in development) |  |
 | 21 | Retries with backoff | `retries` | VeriQ (check in development) |  |
-| 22 | Safe repeats | `idempotency` | VeriQ (check in development) |  |
+| 22 | Safe repeats | `idempotency` | VeriQ: Safe repeats (`idempotency`) | The writes you name, on a disposable environment |
 | 23 | Queues for heavy work | `queues` | Team confirms |  |
 | 24 | Background jobs | `background-jobs` | Team confirms |  |
 | 25 | Failed jobs kept | `dead-letter` | Team confirms |  |
 | 26 | Scheduled jobs watched | `cron-monitoring` | VeriQ (check in development) |  |
 | 27 | Incoming webhooks handled | `webhooks` | Your test (`readiness:webhooks` tag) or team confirms |  |
-| 28 | Duplicate webhooks safe | `webhook-retries` | VeriQ (check in development) |  |
-| 29 | Debounced inputs | `debouncing` | VeriQ (check in development) |  |
+| 28 | Duplicate webhooks safe | `webhook-retries` | VeriQ: Duplicate webhooks (`webhook-replay`) | The webhook events you name, signed by VeriQ, on a disposable environment |
+| 29 | Debounced inputs | `debouncing` | VeriQ: Search boxes (`web-debounce`) | Search and filter boxes on the pages the crawl reaches |
 | 30 | Autoscaling | `autoscaling` | Team confirms |  |
-| 31 | Static files cached at the edge | `cdn` | VeriQ (check in development) |  |
+| 31 | Static files cached at the edge | `cdn` | VeriQ: Caching and CDN (`web-caching`) | The dashboards' own files, on hosted environments |
 | 32 | Optimized images | `images` | VeriQ: Performance (Lighthouse) (`lighthouse`), Links and SEO (`links-seo`) |  |
 | 33 | JavaScript bundle size | `bundle-size` | VeriQ: Bundle size (`bundle-budget`) |  |
 | 34 | Error tracking | `error-tracking` | VeriQ: Errors after a release (`post-deploy-errors`) | Compares error tracker data around a release; does not yet confirm the tracker is installed |
 | 35 | Structured logs | `structured-logs` | VeriQ (check in development) |  |
-| 36 | Uptime monitored | `uptime` | VeriQ: Availability (`uptime`) | Measured during VeriQ runs, not yet every minute |
+| 36 | Uptime monitored | `uptime` | VeriQ: the uptime monitor | VeriQ's monitor of verified environments; needs 7 days of checks |
 
 ## Reliability
 
@@ -64,8 +65,8 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 |---|---|---|---|---|
 | 37 | Alerts | `alerts` | Team confirms |  |
 | 38 | Health endpoint | `health-checks` | VeriQ: Health, headers and CORS (`health-cors`) |  |
-| 39 | UI survives errors | `error-boundaries` | VeriQ (check in development) |  |
-| 40 | Friendly error pages | `error-pages` | VeriQ: Passive security scan (`zap-baseline`) | Finds stack traces and error disclosure; the error pages themselves are not opened yet |
+| 39 | UI survives errors | `error-boundaries` | VeriQ: Error states (`web-error-states`) | API failures simulated in the browser on up to 4 pages per dashboard |
+| 40 | Friendly error pages | `error-pages` | VeriQ: API error answers (`error-pages`), Error states (`web-error-states`), Passive security scan (`zap-baseline`) |  |
 | 41 | Status page | `status-page` | Team confirms |  |
 | 42 | One-step rollback | `rollbacks` | Team confirms |  |
 | 43 | Feature flags | `feature-flags` | Team confirms |  |
@@ -84,7 +85,7 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 | 50 | Cross-site scripting | `xss` | VeriQ: Browser security (`web-client-security`) | Pages and inputs listed in web-client-security |
 | 51 | Cross-site request forgery | `csrf` | VeriQ: Browser security (`web-client-security`) | Forms and endpoints listed in web-client-security |
 | 52 | CORS | `cors` | VeriQ: Health, headers and CORS (`health-cors`) |  |
-| 53 | Server-side request forgery | `ssrf` | VeriQ (check in development) |  |
+| 53 | Server-side request forgery | `ssrf` | VeriQ: Server-side request forgery (`ssrf`) | Verified on the URL fields you name; guessed parameters are probed when the API runs on the test machine |
 | 54 | Password hashing | `password-hashing` | VeriQ (check in development) |  |
 | 55 | Sessions expire | `session-expiry` | VeriQ: Sessions and tokens (`auth-session`) |  |
 | 56 | Token rotation | `token-rotation` | VeriQ: Sessions and tokens (`auth-session`) | When refresh settings are configured in auth-session |
@@ -142,17 +143,17 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 
 | # | Item | id | How it's known | Limits today |
 |---|---|---|---|---|
-| 91 | Prompt injection | `prompt-injection` | VeriQ (check in development) |  |
+| 91 | Prompt injection | `prompt-injection` | VeriQ: AI safety (`ai-safety`) | Your AI endpoint, when configured; six injection forms and the phrases you mark private |
 | 92 | AI cost per user | `token-costs` | Team confirms |  |
 | 93 | AI spend caps | `spend-caps` | Team confirms |  |
-| 94 | Long inputs handled | `context-limits` | VeriQ (check in development) |  |
+| 94 | Long inputs handled | `context-limits` | VeriQ: AI safety (`ai-safety`) | Your AI endpoint, when configured |
 | 95 | Model fallback | `model-fallbacks` | Team confirms |  |
-| 96 | Streamed answers | `streaming` | VeriQ (check in development) |  |
+| 96 | Streamed answers | `streaming` | VeriQ: AI safety (`ai-safety`) | Your AI endpoint, when configured |
 | 97 | AI provider limits | `provider-rate-limits` | Your test (`readiness:provider-rate-limits` tag) or team confirms |  |
 | 98 | AI evaluations | `evals` | Your test (`readiness:evals` tag) or team confirms |  |
 | 99 | Grounded answers | `hallucination` | Your test (`readiness:hallucination` tag) or team confirms |  |
 | 100 | Embeddings | `embeddings` | Team confirms |  |
-| 101 | AI retrieval respects access | `rag-isolation` | VeriQ (check in development) |  |
+| 101 | AI retrieval respects access | `rag-isolation` | VeriQ: AI safety (`ai-safety`) | A question and a marker from one account's documents, asked by another account |
 | 102 | AI answer caching | `ai-caching` | Team confirms |  |
 
 ## Beyond the checklist

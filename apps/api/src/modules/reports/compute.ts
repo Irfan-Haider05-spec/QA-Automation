@@ -12,6 +12,7 @@ import { notFound } from "../../lib/http.js";
 import { loadProject } from "../../lib/context.js";
 import { checkInfo } from "@qa/shared";
 import { computeReadiness } from "../readiness/compute.js";
+import { uptimeForPeriod } from "../uptime/compute.js";
 
 const SEV = ["critical", "high", "medium", "low", "info"] as const;
 type Sev = (typeof SEV)[number];
@@ -124,6 +125,9 @@ export async function computeReport(q: Query, scope: Scope, from: string, to: st
     };
   }));
 
+  // Uptime of monitored environments over the period (no URLs)
+  const uptime = await uptimeForPeriod(q, scope.projects.map((p) => p.id), new Date(start), new Date(Math.min(Date.now(), new Date(end).getTime())));
+
   const openBySeverity = zeroSev();
   for (const p of projects) for (const s of SEV) openBySeverity[s] += p.open[s];
   const totalRuns = runs.length;
@@ -134,6 +138,7 @@ export async function computeReport(q: Query, scope: Scope, from: string, to: st
   return {
     version: 1 as const,
     readiness,
+    uptime,
     org: { name: orgName },
     scope: { type: scope.type, id: scope.id, name: scope.name },
     period: { from, to },

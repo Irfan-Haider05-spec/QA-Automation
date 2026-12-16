@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { READINESS, READINESS_AREAS, READINESS_CONFIRM_DAYS, READINESS_EVIDENCE_DAYS, CHECKS } from "@qa/shared";
 const how = (i: any) => i.mode === "scenario" ? "Your test (`readiness:" + i.id + "` tag) or team confirms" : i.mode === "team" ? "Team confirms" : i.planned ? "VeriQ (check in development)" :
-  "VeriQ: " + i.checks.map((c: string) => c.startsWith("platform:") ? ({ "platform:ci": "CI runs", "platform:staging": "a tested staging environment", "platform:pr-live": "pull requests tested running" } as any)[c] : `${CHECKS[c]?.name ?? c} (\`${c}\`)`).join(", ");
+  "VeriQ: " + i.checks.map((c: string) => c.startsWith("platform:") ? ({ "platform:ci": "CI runs", "platform:staging": "a tested staging environment", "platform:pr-live": "pull requests tested running", "platform:uptime": "the uptime monitor" } as any)[c] : `${CHECKS[c]?.name ?? c} (\`${c}\`)`).join(", ");
 let out = `# Production readiness
 
 The **Readiness** tab of a project shows, for a ${READINESS.filter((i) => i.n > 0).length}-item production checklist, what is shown to be in place and by whom. Reports for clients carry the same statuses (never the team's notes or links).
@@ -10,6 +10,7 @@ The **Readiness** tab of a project shows, for a ${READINESS.filter((i) => i.n > 
 ## How an item is known
 
 - **VeriQ checks it.** Verified only when a run in the last ${READINESS_EVIDENCE_DAYS} days actually tested the item (the check ran tests for it; a check that was skipped, or not configured for that item, proves nothing) and found no problem. Each check counts with its latest result, so an old pass of one check cannot hide a newer problem found by another. Runs that couldn't test the code ("Couldn't test") prove nothing. The team can mark such an item *not applicable*, never *in place*.
+- **VeriQ's monitor.** Uptime is measured by VeriQ's server, which checks each monitored (verified) environment from outside every minute or as set. It is verified when the last 7 days were at least 80% checked and availability met the environment's target, and is a problem while the environment is down or below its target. Availability counts only checked time.
 - **Your test.** Business rules only your own tests can prove. Tag an API scenario or a DB rule with \`readiness:<id>\`: a passing one verifies the item, a failing one is a problem. Without such a test the team can confirm it.
 - **Team confirms.** No outside tool can test it (backups, postmortems, feature flags). The team says what is in place, optionally with an https evidence link; the confirmation is asked again after ${READINESS_CONFIRM_DAYS} days.
 
