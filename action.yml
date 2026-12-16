@@ -266,6 +266,12 @@ runs:
         QA_GITHUB_STATUS: ${{ inputs.commit-status }}
         QA_GITHUB_TOKEN: ${{ inputs.github-token }}
         OUT_DIR: ${{ github.workspace }}/qa-out
+        # The app runs here on a database started for this job: the database checks may read it, and the
+        # migrations check may roll its latest migration back and apply it again
+        QA_FRESH_DB: ${{ inputs.app-start != '' && 'true' || '' }}
+        QA_APP_DIR: ${{ inputs.app-start != '' && format('{0}/{1}', github.workspace, inputs.app-dir) || '' }}
+        QA_APP_MIGRATE: ${{ inputs.app-migrate }}
+        QA_APP_SEED: ${{ inputs.app-seed }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
 
     - name: Remove this runner from Cloudflare

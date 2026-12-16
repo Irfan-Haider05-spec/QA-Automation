@@ -529,7 +529,14 @@ steps and mongo-indexes live mode against the real server.
   - Business items count through tagged scenarios and DB rules.
   - What no tool can test, the team confirms, and it expires after 90 days.
   - Client reports and share links carry the statuses only.
-  - 14 items are marked "check in development" until their checks exist.
+  - 10 items are marked "check in development" until their checks exist.
+- Database checks for Node.js, Python and PHP projects on PostgreSQL, MySQL/MariaDB, SQL
+  Server, Oracle, SQLite and MongoDB: password storage (code and stored values), indexes,
+  unique values, references and orphans, balances under concurrency, N+1 queries and
+  connection pooling counted on the database server, and migrations with a rollback round trip
+  on a throwaway database. Proven here on PostgreSQL, PGlite, SQLite and MariaDB; SQL Server,
+  Oracle and MongoDB get their first run in the self-test's databases job. Not yet run against
+  a real customer database.
 - Pagination and time formats of the API's lists are read on every staging and nightly run.
   Safe repeats (double submit), duplicate and late webhooks, SSRF on named URL fields and the AI
   feature (prompt injection, prompt leaks, long inputs, streaming, retrieval isolation) are

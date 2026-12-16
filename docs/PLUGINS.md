@@ -1278,8 +1278,11 @@ checks:
 ```
 
 Databases: MongoDB (the engine's own driver), PostgreSQL (`pg`, or `pglite://` for an
-embedded local database) and MySQL/MariaDB (`mysql2`). The SQL drivers are optional: if
-one is missing the check says which package to install. The connection string comes from
+embedded local database), MySQL/MariaDB (`mysql2`), SQL Server (`mssql`), Oracle (`oracledb`,
+thin mode) and SQLite (`file:./app.db`, Node's own `node:sqlite`). The other drivers are
+optional: if one is missing the check says which package to install. SQL Server has no
+read-only transaction: the statement check and a transaction that is always rolled back
+apply, so give VeriQ a login with only `db_datareader`. The connection string comes from
 the environment variable in `urlEnv`; use a read-only database user.
 
 Read-only, in layers:
@@ -1455,4 +1458,112 @@ pluginSettings: {
   three pieces. An answer quicker than `minSeconds` can't be judged.
 - Retrieval asks the owner first (the control: the marker must be there), then the other
   account.
+
+## Database checks: password storage, indexes, unique values, references, locking, queries per request, migrations
+
+Five checks read the code (Node.js, Python, PHP) and, when there is one to read, the database:
+`password-storage`, `db-schema`, `row-locking`, `query-load` and `migrations`.
+
+**Which database.** A check reads, in order: its own `database` setting, the one of
+`pluginSettings["db-checks"]`, `QA_DB_URL`, then the variables frameworks read (`DATABASE_URL`,
+`MONGODB_URI`, `MONGO_URI`, `MONGO_URL`, `DB_URL`). The type comes from the URL's scheme
+(`postgres://`, `mysql://`/`mariadb://`, `sqlserver://`/`mssql://`, `oracle://user:pw@host:1521/SERVICE`,
+`mongodb://`, `file:./app.db` for SQLite, `pglite://`) or from `database.type`. A URL found in a
+framework variable is used only when it points at this machine (127.0.0.1, localhost, a SQLite
+file): that is the fresh database VeriQ starts next to your app in GitHub. A remote database is
+read only when you name it (`QA_DB_URL`, or `database.urlEnv`), and then with a read-only user.
+Every read is a `SELECT` in a read-only transaction that is rolled back (MongoDB: find, aggregate,
+and the read-only commands listCollections, listIndexes and serverStatus).
+
+Drivers: `pg` (PostgreSQL), the MongoDB driver and Node's own `node:sqlite` (Node 22.5+) come
+with VeriQ; `mysql2`, `mssql` and `oracledb` (thin mode, no Oracle client) are installed when a
+project uses that database (`npm install mysql2`). Permissions beyond SELECT: MongoDB
+`clusterMonitor` and SQL Server `VIEW SERVER STATE` for `query-load`'s counters, Oracle
+`SELECT_CATALOG_ROLE` for `v$sysstat`.
+
+```ts
+pluginSettings: {
+  "db-checks": { database: { type: "postgres", urlEnv: "QA_DB_URL" } },        // shared by the checks below
+  "db-schema": { uniqueColumns: "^(email|username|slug|sku|phone)$", ignore: ["audit_logs", "orders.legacy_id"], maxScanRows: 2000000 },
+  "password-storage": { sampleSize: 500, columns: ["accounts.secret_hash"] },
+  "row-locking": { fields: "wallet_cents|seats_available" },
+  "query-load": { maxRoutes: 12, burst: 12, maxQueriesPerRequest: 40 },
+  migrations: { rollback: { down: "npx typeorm migration:revert -d dist/data-source.js", up: "npx typeorm migration:run -d dist/data-source.js" },
+                driftCommand: "npx prisma migrate diff --from-url \"$VERIQ_MIGRATIONS_DB_URL\" --to-schema-datamodel prisma/schema.prisma --exit-code" },
+}
+```
+
+`password-storage`
+- Code: MD5/SHA digests applied to a password (createHash, CryptoJS, hashlib, md5()/sha1()/hash()),
+  bcrypt cost below 10, PBKDF2 below OWASP's iterations (SHA-256 600 000, SHA-512 210 000,
+  SHA-1 1 300 000), scrypt below N = 2^15, Argon2 below 19 MiB, Django's first
+  `PASSWORD_HASHERS` entry, passlib's first scheme, Laravel's `config/hashing.php`, werkzeug's
+  `method`, Flask-Bcrypt's `BCRYPT_LOG_ROUNDS`. Tests, vendored code and comments are skipped.
+- Database: up to `sampleSize` values of each password column (found by name: `password`,
+  `password_hash`, `encrypted_password`, `hashed_password`, `user_pass`…; MongoDB fields too).
+  Each value is classified (bcrypt and its cost, Argon2 and its memory and passes, scrypt,
+  PBKDF2 and its iterations, MD5/SHA crypt, phpass, unsalted hex or base64 digests, plain
+  text) and only the counts per format are reported. Plain text is critical, a fast digest high,
+  weak settings medium.
+
+`db-schema` (read only)
+- References: `*_id`/`*Id` columns that name a table (`order_id` → `orders`, `ownerUserId` →
+  `users`) without a foreign key (polymorphic `*_type` pairs are skipped), foreign keys the
+  server never validated, MySQL tables on MyISAM, and the orphans (rows pointing at nothing),
+  counted for references without a key and on SQLite and MySQL, where keys can be switched off.
+  MongoDB: ObjectId fields named after a collection, orphans counted on `mongoSample` documents.
+- Unique values: columns matching `uniqueColumns` without a unique index (a unique index with a
+  tenant or soft-delete column counts), duplicates already there, and on case-sensitive engines
+  (PostgreSQL, SQLite, Oracle, MongoDB) emails and usernames that differ only in letter case
+  when the unique rule doesn't ignore case (`LOWER()` index or citext do).
+- Indexes: references with no index that starts with them (InnoDB indexes declared keys itself),
+  tables read in full again and again (PostgreSQL `pg_stat_user_tables`; MySQL `sys` views when
+  performance_schema is on; SQL Server's missing-index suggestions), an index another repeats,
+  PostgreSQL indexes unused for a week or more of statistics on big tables, tables without a
+  primary key. "Big" is `bigTableRows` (10 000). Tables over `maxScanRows` get no full counts.
+
+`row-locking`
+- Code: `user.balance -= x; user.save()`, `$set: { points: c.points - cost }`,
+  `data: { stock: p.stock - n }`, `UPDATE … SET balance = $1`, `$user->balance -= …; ->save()`,
+  `product.stock -= 1; product.save()`, unless the same function locks the row (FOR UPDATE,
+  select_for_update, lockForUpdate, with_for_update, a pessimistic lock), lets the database do
+  the arithmetic ($inc, increment/decrement, F(), `SET x = x - ?`) or guards the write with the
+  field (`{ balance: { $gte: amount } }`). Money fields are high, stock medium.
+- Database: a CHECK (or MongoDB validator minimum) keeping each such column at zero or above,
+  and rows already below zero.
+
+`query-load` (needs the API and the database)
+- Each list route (read-only GETs, max `maxRoutes`) is requested with `limit`/`per_page`/… = 2
+  and = 20 inside a measurement; about one more statement per extra record is N+1 (medium; two
+  or more per record high). Without a page size: more statements than records plus 3, or more
+  than `maxQueriesPerRequest`.
+- `burst` requests to the cheapest route that uses the database: half or more opening a new
+  connection is high. Open connections at 80% of the server's limit is medium.
+- Counted on the server: PostgreSQL `pg_stat_statements` (or committed transactions from
+  `pg_stat_database`, with sessions from PostgreSQL 14), MySQL/MariaDB `Com_*` and `Connections`,
+  MongoDB `serverStatus`, SQL Server `Batch Requests/sec` and `Logins/sec`, Oracle `v$sysstat`.
+  VeriQ's own reads and the idle activity are measured first and subtracted; above 50
+  statements a second while idle the check skips. PostgreSQL without `pg_stat_statements`
+  publishes a session's counts up to 10 seconds late, so each measurement waits 11 seconds and
+  at most 5 routes are measured (about 2 minutes); with the extension it waits 1.5 seconds.
+  SQLite has no server to count.
+
+`migrations` (runs after every other check)
+- Code: the tool and every migration's rollback (Knex/Sequelize/TypeORM/migrate-mongo `down`,
+  Alembic `downgrade`, Django `RunPython`/`RunSQL` reverses, Laravel/Doctrine `down()`,
+  `.down.sql` and dbmate `-- migrate:down`); Prisma, Drizzle and Flyway Community are forward
+  only (low). The latest migration without a rollback is medium, older ones low. Recent
+  migrations that drop tables or columns (low: expand, then contract). Schemas changed at
+  start-up: `sequelize.sync({ alter | force })`, TypeORM `synchronize: true`, `prisma db push`
+  in a start or deploy script, `migrate:fresh` in a Dockerfile or Procfile. An ORM with no
+  migrations at all is medium.
+- Live, only on a database VeriQ may change: the local database of a GitHub run where VeriQ
+  started the app (`QA_FRESH_DB`), or with `allowMutations` and `disposable` on this machine.
+  Drift: the tool's own check (Prisma `migrate diff --exit-code`, `makemigrations --check
+  --dry-run`, `alembic check`) or `driftCommand`. Round trip: the structure is read, the latest
+  migration rolled back (Knex, Sequelize, Alembic and Laravel commands are known; others via
+  `rollback`), the structure must change, the migration applied again, the structure must be
+  exactly as before; then the seed runs again. Command output is shown in its last 15 lines,
+  with the database URL and secrets redacted. In GitHub, the migrate command having run on
+  the fresh database is recorded as evidence for the Migrations item.
 

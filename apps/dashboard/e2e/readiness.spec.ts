@@ -53,7 +53,7 @@ test("the Readiness tab: verified items, problems with their issue, and what to 
   await expect(sum).toContainText("of 103 applicable items shown to be in place");
   // Health and CORS from the run; CI/CD and staging from VeriQ's own records of that CI run on a server environment
   await expect(sum).toContainText("4 verified by VeriQ");
-  await expect(sum).toContainText("14 checks in development");
+  await expect(sum).toContainText("10 checks in development");
   await expect(sum).toContainText("1 with a problem");
 
   // "Needs attention" first: the problem, with its issue

@@ -1,34 +1,49 @@
 /**
  * Read-only database access for data checks and scenario database steps.
  *
- * Supported: MongoDB (the engine's own driver), PostgreSQL (`pg`, or `pglite://` for an
- * embedded local database) and MySQL/MariaDB (`mysql2`). The SQL drivers are optional:
- * when one is not installed the check errors and says what to install.
+ * Supported: MongoDB (the engine's own driver), PostgreSQL and its family (`pg`, or
+ * `pglite://` for an embedded local database), MySQL/MariaDB (`mysql2`), SQL Server (`mssql`),
+ * Oracle (`oracledb`, thin mode: no Oracle client needed) and SQLite (Node's own `node:sqlite`).
+ * The other drivers are optional: when one is not installed the check errors and says what to
+ * install.
  *
  * Safety, in layers:
  *  - SQL: exactly one SELECT/WITH statement without comments; data-changing keywords are
  *    refused; it runs inside a READ ONLY transaction that is always rolled back (the
  *    database itself refuses writes, including writes hidden in functions), with a
  *    server-side statement timeout where the server supports one, and at most 10 000 rows.
+ *  - SQL Server has no read-only transaction: the statement check above and a transaction that
+ *    is always rolled back apply; use a login with only db_datareader (and VIEW SERVER STATE
+ *    for the performance views). Oracle runs SET TRANSACTION READ ONLY. SQLite opens the file
+ *    read-only.
  *  - MongoDB: count, find or aggregate only; `$out`, `$merge` and server-side JavaScript
  *    (`$where`, `$function`, `$accumulator`) are refused; `maxTimeMS` limits time.
  * Connection strings come from an environment variable and never appear in messages.
  */
 import { MongoClient, BSON } from "mongodb";
 
-export type DbType = "mongodb" | "postgres" | "mysql";
+export const DB_TYPES = ["mongodb", "postgres", "mysql", "sqlserver", "oracle", "sqlite"] as const;
+export type DbType = (typeof DB_TYPES)[number];
+export const DB_LABEL: Record<DbType, string> = { mongodb: "MongoDB", postgres: "PostgreSQL", mysql: "MySQL", sqlserver: "SQL Server", oracle: "Oracle", sqlite: "SQLite" };
 export interface DbSpec { type: DbType; urlEnv: string; database?: string }
 export type DbQuery =
   | { collection: string; filter?: Record<string, unknown>; pipeline?: Record<string, unknown>[] }
   | { sql: string; params?: unknown[] };
 export interface DbResult { rows: Record<string, unknown>[]; count: number; truncated: boolean }
-export interface DbConn { type: DbType; run(q: DbQuery): Promise<DbResult>; close(): Promise<void> }
+export interface DbConn {
+  type: DbType;
+  run(q: DbQuery): Promise<DbResult>;
+  /** MongoDB only: read-only server commands (serverStatus, listCollections, listIndexes, top, collStats, dbStats) */
+  command?(cmd: Record<string, unknown>, admin?: boolean): Promise<Record<string, unknown>>;
+  close(): Promise<void>;
+}
+const MONGO_COMMANDS = new Set(["serverStatus", "listCollections", "listIndexes", "top", "collStats", "dbStats", "buildInfo", "ping"]);
 
 export const MAX_ROWS = 10_000;
 
 /** Never let a connection string or its password reach a report. */
 export const scrubDbError = (msg: string) =>
-  msg.replace(/\b(mongodb(\+srv)?|postgres(ql)?|mysql|mariadb|pglite):\/\/[^\s'"]+/gi, "$1://[redacted]").replace(/\/\/[^/\s:@]+:[^@\s]+@/g, "//[redacted]@").slice(0, 400);
+  msg.replace(/\b(mongodb(\+srv)?|postgres(ql)?|mysql|mariadb|pglite|sqlserver|mssql|oracle|sqlite):\/\/[^\s'"]+/gi, "$1://[redacted]").replace(/password=[^;\s]+/gi, "password=[redacted]").replace(/\/\/[^/\s:@]+:[^@\s]+@/g, "//[redacted]@").slice(0, 400);
 
 // ---------- SQL ----------
 
@@ -137,9 +152,19 @@ export async function openDb(spec: DbSpec, timeoutMs: number): Promise<DbConn> {
           return { rows: rows.map((r) => toPlain(r) as Record<string, unknown>), count, truncated: false };
         } catch (e) { throw new Error(`MongoDB query on ${q.collection} failed: ${scrubDbError((e as Error).message)}`); }
       },
+      async command(cmd, admin = false) {
+        const name = Object.keys(cmd)[0];
+        if (!MONGO_COMMANDS.has(name)) throw new Error(`MongoDB command ${name} is not allowed`);
+        try { return toPlain(await (admin ? client.db("admin") : db).command({ ...cmd, maxTimeMS: ms })) as Record<string, unknown>; }
+        catch (e) { throw new Error(`MongoDB ${name} failed: ${scrubDbError((e as Error).message)}`); }
+      },
       close: () => client.close().catch(() => undefined),
     };
   }
+
+  if (spec.type === "sqlserver") return openSqlServer(url, spec, ms);
+  if (spec.type === "oracle") return openOracle(url, spec, ms);
+  if (spec.type === "sqlite") return openSqlite(url, spec);
 
   if (spec.type === "postgres") {
     let exec: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
@@ -205,3 +230,101 @@ export async function openDb(spec: DbSpec, timeoutMs: number): Promise<DbConn> {
     close: () => conn.end().catch(() => undefined),
   };
 }
+
+const rowsOut = (list: Record<string, unknown>[]): DbResult => ({ rows: list.slice(0, MAX_ROWS).map((x) => toPlain({ ...x }) as Record<string, unknown>), count: Math.min(list.length, MAX_ROWS), truncated: list.length > MAX_ROWS });
+
+/** sqlserver://host:port;database=x;user=u;password=p;trustServerCertificate=true, or mssql://u:p@host:port/db */
+export function sqlServerConfig(url: string) {
+  if (/^mssql:\/\//.test(url)) {
+    const u = new URL(url);
+    return { server: u.hostname, port: Number(u.port || 1433), database: decodeURIComponent(u.pathname.slice(1)) || undefined, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password),
+      options: { encrypt: u.searchParams.get("encrypt") !== "false", trustServerCertificate: u.searchParams.get("trustServerCertificate") === "true" } };
+  }
+  const m = /^sqlserver:\/\/([^;:]+)(?::(\d+))?;?(.*)$/i.exec(url);
+  if (!m) throw new Error("Not a SQL Server connection string");
+  const kv = Object.fromEntries(m[3].split(";").filter(Boolean).map((p) => { const i = p.indexOf("="); return [p.slice(0, i).trim().toLowerCase(), p.slice(i + 1).trim()]; }));
+  return { server: m[1], port: Number(m[2] ?? 1433), database: kv.database ?? kv.initialcatalog, user: kv.user ?? kv.username ?? kv.uid, password: kv.password ?? kv.pwd,
+    options: { encrypt: kv.encrypt !== "false", trustServerCertificate: kv.trustservercertificate === "true" } };
+}
+
+async function openSqlServer(url: string, spec: DbSpec, ms: number): Promise<DbConn> {
+  if (!/^(sqlserver|mssql):\/\//i.test(url)) throw new Error(`${spec.urlEnv} is not a SQL Server connection string`);
+  const mssql = (await optionalImport("mssql", "A SQL Server check")).default;
+  const cfg = sqlServerConfig(url);
+  let pool: any;
+  try { pool = await new mssql.ConnectionPool({ ...cfg, ...(spec.database ? { database: spec.database } : {}), connectionTimeout: ms, requestTimeout: ms, pool: { max: 2 }, options: { ...cfg.options, appName: "veriq-qa" } }).connect(); }
+  catch (e) { throw new Error(`Cannot connect to SQL Server: ${scrubDbError((e as Error).message)}`); }
+  return {
+    type: "sqlserver",
+    async run(q) {
+      if (!("sql" in q)) throw new Error("A SQL Server query needs sql");
+      const sql = validateSql(q.sql);
+      const tx = new mssql.Transaction(pool);
+      await tx.begin();
+      try {
+        const req = new mssql.Request(tx);
+        (q.params ?? []).forEach((v, i) => req.input(`p${i + 1}`, v));
+        req.input("veriq_limit", MAX_ROWS + 1);
+        // Positional $1 placeholders become @p1 (catalog queries use them)
+        const r = await req.query(`SELECT TOP (@veriq_limit) * FROM (${sql.replace(/\$(\d+)/g, "@p$1")}) AS veriq_q`);
+        return rowsOut(r.recordset);
+      } catch (e) { throw new Error(`SQL Server query failed: ${scrubDbError((e as Error).message)}`); }
+      finally { await tx.rollback().catch(() => undefined); }
+    },
+    close: () => pool.close().catch(() => undefined),
+  };
+}
+
+async function openOracle(url: string, spec: DbSpec, ms: number): Promise<DbConn> {
+  const m = /^oracle:\/\/([^:@/]*)(?::([^@]*))?@([^/]+)\/(.+)$/i.exec(url);
+  if (!m) throw new Error(`${spec.urlEnv} is not an Oracle connection string (oracle://user:password@host:port/service)`);
+  const oracledb = (await optionalImport("oracledb", "An Oracle check")).default;
+  let conn: any;
+  try { conn = await oracledb.getConnection({ user: decodeURIComponent(m[1]), password: decodeURIComponent(m[2] ?? ""), connectString: `${m[3]}/${m[4]}`, connectTimeout: Math.ceil(ms / 1000) }); }
+  catch (e) { throw new Error(`Cannot connect to Oracle: ${scrubDbError((e as Error).message)}`); }
+  conn.callTimeout = ms;
+  return {
+    type: "oracle",
+    async run(q) {
+      if (!("sql" in q)) throw new Error("An Oracle query needs sql");
+      const sql = validateSql(q.sql);
+      try {
+        await conn.execute("SET TRANSACTION READ ONLY");
+        const r = await conn.execute(`SELECT * FROM (${sql.replace(/\$(\d+)/g, ":$1")}) veriq_q FETCH FIRST ${MAX_ROWS + 1} ROWS ONLY`, q.params ?? [], { outFormat: oracledb.OUT_FORMAT_OBJECT });
+        // Oracle names unquoted columns in capitals: give them in lower case like the other databases
+        return rowsOut((r.rows ?? []).map((row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k.toLowerCase(), v]))));
+      } catch (e) { throw new Error(`Oracle query failed: ${scrubDbError((e as Error).message)}`); }
+      finally { await conn.rollback().catch(() => undefined); }
+    },
+    close: () => conn.close().catch(() => undefined),
+  };
+}
+
+/** sqlite:///abs/path.db, sqlite://./rel.db, file:./x.db, or a path ending .db/.sqlite/.sqlite3 */
+export function sqlitePath(url: string): string {
+  if (/^file:/i.test(url)) return url.replace(/^file:(\/\/)?/i, "").split("?")[0];
+  if (/^sqlite:\/\//i.test(url)) return url.replace(/^sqlite:\/\//i, "").split("?")[0];
+  if (/\.(db|sqlite3?)$/i.test(url)) return url;
+  throw new Error("Not a SQLite path");
+}
+
+async function openSqlite(url: string, spec: DbSpec): Promise<DbConn> {
+  let file: string;
+  try { file = sqlitePath(url); } catch { throw new Error(`${spec.urlEnv} is not a SQLite path (file:./app.db or sqlite:///path/app.db)`); }
+  let sqlite: any;
+  try { sqlite = await import("node:sqlite"); } catch { throw new Error("A SQLite check needs Node.js 22.5 or newer (node:sqlite)"); }
+  let db: any;
+  try { db = new sqlite.DatabaseSync(file, { readOnly: true }); } catch (e) { throw new Error(`Cannot open the SQLite database: ${scrubDbError((e as Error).message)}`); }
+  db.exec("PRAGMA query_only = 1");
+  return {
+    type: "sqlite",
+    async run(q) {
+      if (!("sql" in q)) throw new Error("A SQLite query needs sql");
+      const sql = validateSql(q.sql);
+      try { return rowsOut(db.prepare(`SELECT * FROM (${sql.replace(/\$(\d+)/g, "?$1")}) AS veriq_q LIMIT ${MAX_ROWS + 1}`).all(...(q.params ?? []))); }
+      catch (e) { throw new Error(`SQLite query failed: ${scrubDbError((e as Error).message)}`); }
+    },
+    close: async () => { try { db.close(); } catch { /* closed */ } },
+  };
+}
+

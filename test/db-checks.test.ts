@@ -195,7 +195,8 @@ test('Check files are validated before any query runs', async () => {
   assert.equal(validateSql("SELECT replace(title, 'delete', 'x') AS \"update\" FROM promotions;"), "SELECT replace(title, 'delete', 'x') AS \"update\" FROM promotions");
   write('checks/ok.yaml', 'checks:\n  - name: x\n    sql: "SELECT 1"');
   assert.match((await run({ database: { type: 'postgres', urlEnv: 'QA_DB_NOT_SET' }, files: 'checks/ok.yaml' })).reason ?? '', /Set QA_DB_NOT_SET to a read-only connection string/);
-  assert.equal(dbChecksSchema.safeParse({ database: { type: 'oracle' }, files: 'a.yaml' }).success, false);
+  assert.equal(dbChecksSchema.safeParse({ database: { type: 'cassandra' }, files: 'a.yaml' }).success, false);
+  for (const type of ['sqlserver', 'oracle', 'sqlite']) assert.equal(dbChecksSchema.safeParse({ database: { type }, files: 'a.yaml' }).success, true, `${type} is supported`);
   assert.equal(dbChecksSchema.safeParse({ database: { type: 'postgres', urlEnv: 'postgres://u:p@h/db' }, files: 'a.yaml' }).success, false, 'a URL is not an environment variable name');
 });
 

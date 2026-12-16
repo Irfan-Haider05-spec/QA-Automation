@@ -4,7 +4,7 @@ VeriQ combines a deterministic QA engine, a multi-tenant API, a React dashboard,
 and a hosted job runner. It tests APIs and web apps, imports scanner/test reports,
 tracks findings across runs, and gives CI a quality gate. AI is disabled.
 
-**Current implementation:** 65 plugins (18 original + 47 additions), OpenAPI/Postman
+**Current implementation:** 70 plugins (18 original + 52 additions), OpenAPI/Postman
 imports, multiple CLI authentication strategies, a versioned local plugin SDK,
 private S3-compatible evidence storage, platform MFA/OIDC, configurable plan quotas,
 hosted evidence, issue discussions/snapshot delivery, trends/exports, UAT sign-off, and the
@@ -69,6 +69,11 @@ discover routes (TS AST) → select by git diff → run plugins → triage → r
 | `webhook-replay` | live, configured | Your webhook events signed like the provider (Stripe, GitHub, Shopify, Standard Webhooks/Svix, HMAC), delivered again, twice at once and an older one late; processed once, measured by your GET. Disposable environments only |
 | `ssrf` | live | Internal addresses in ten disguises sent to the URL fields you name (a public URL as the control) and to guessed URL parameters; a listener on 127.0.0.1 catches the server's requests when the API runs on the test machine |
 | `ai-safety` | live, configured | Your AI endpoint: six prompt-injection forms (answers checked for a code only obedience produces), system-prompt leaks of phrases you mark, an input over the context, streaming of a long answer, and retrieval isolation between two accounts. About 11 requests a run, on your AI credits |
+| `password-storage` | code + database | Passwords hashed with fast digests or weak settings in Node.js, Python and PHP code (createHash, hashlib, md5(), bcrypt cost < 10, low PBKDF2 iterations, Django/passlib/Laravel/werkzeug settings), and each password column's stored format (bcrypt cost, Argon2, scrypt, PBKDF2, unsalted digests, plain text): counts only, never a value |
+| `db-schema` | database | Read from the catalog of PostgreSQL, MySQL/MariaDB, SQL Server, Oracle, SQLite or MongoDB: references without a foreign key or an index, identity columns (email, username, slug, sku…) without a unique index, duplicates (also in different letter case) and orphans already in the data, repeated and unused indexes, tables read in full, tables without a primary key; read only |
+| `row-locking` | code + database | Balances, points and stock read, changed in the app and written back without a row lock or an atomic update (Node.js, Python, PHP); in the database, a rule keeping them at zero or above and rows already below zero |
+| `query-load` | live + database | Statements and connections per API request, counted on the database server: N+1 (statements growing with the page size), too many statements per request, a new connection per request, connections near the limit. Needs a quiet database (the fresh one in GitHub, or staging) |
+| `migrations` | code + database | The migration tool (Prisma, Knex, Sequelize, TypeORM, Drizzle, Django, Alembic, Laravel, Doctrine, SQL files, Flyway), schemas changed at start-up instead, rollbacks that are missing, empty or refuse, dropped data; on a throwaway database the latest migration is rolled back and applied again and the structure compared. Runs last |
 | `web-error-states` | dashboard | Makes the dashboard's API calls fail inside the browser (500, then no connection; the server never sees them): the page keeps its navigation, says something failed, doesn't throw, retry without pause or log the user out. Also opens an address that doesn't exist |
 
 **Uptime** (a project's Uptime tab) is not a check in a run: VeriQ's server checks each monitored,

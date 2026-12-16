@@ -7,7 +7,7 @@ import type { RunContext } from "../../core/context.js";
 import { responseEvidence, sanitizeEvidenceText, type HttpRequest, type HttpResponse } from "../../core/http.js";
 import { assertionSchema, check, checkSchemaKeywords, diffValues, getPath, show, snapshotValue, validateSchema } from "../../core/json-assert.js";
 import { SkipError, type Finding, type Severity } from "../../core/types.js";
-import { openDb, type DbConn } from "../../core/db.js";
+import { openDb, type DbConn, type DbType } from "../../core/db.js";
 import { checkResult, databaseSpec, dbExpectSpec, dbQueryFields, dbQueryFor } from "./db-checks.js";
 import { expandReports } from "./flaky-tests.js";
 import { checkedPlugin } from "./support.js";
@@ -84,7 +84,7 @@ export type Scenario = z.output<typeof scenarioSpec> & { file: string };
 type Step = z.output<typeof stepSpec>;
 
 /** Read, validate and select scenarios. Problems in a file are configuration errors, never skipped silently. */
-export function loadScenarios(configDir: string, patterns: string[], dbType?: "mongodb" | "postgres" | "mysql"): Scenario[] {
+export function loadScenarios(configDir: string, patterns: string[], dbType?: DbType): Scenario[] {
   const files = expandReports(configDir, patterns, "scenario file");
   const all: Scenario[] = [];
   for (const file of files) {

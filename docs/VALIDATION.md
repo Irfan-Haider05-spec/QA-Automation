@@ -1,5 +1,126 @@
 # VeriQ validation and fixes
 
+## Readiness Phase 3: password storage, indexes, unique values, references, row locking, N+1, pooling, migrations — 16 December 2026
+
+**Why:** nine checklist items about the database had no check or only a partial one: 1, 2, 3, 4,
+5, 10, 11, 12 and 54, for Node.js, Python and PHP code and every database VeriQ's GitHub setup
+can start.
+
+**Change (five new checks, 70 plugins):**
+- **Database layer.** `src/core/db.ts` now opens SQL Server (`mssql`), Oracle (`oracledb` thin
+  mode) and SQLite (Node's `node:sqlite`, opened read-only) besides MongoDB, PostgreSQL/PGlite
+  and MySQL/MariaDB, with the same SELECT-only rule; SQL Server has no read-only transaction,
+  so it relies on the statement check, a rolled-back transaction and a `db_datareader` login.
+  MongoDB gets a short list of read-only commands (listCollections, listIndexes, serverStatus…).
+  `db-checks` accepts the three new types.
+- **`src/core/db-catalog.ts`** reads the structure the same way for all six engines (tables with
+  row estimates, columns, indexes with partial and expression flags, foreign keys with whether
+  they are validated, CHECK rules; MongoDB fields from a `$sample` with their BSON types and
+  validator minimums), the server's cumulative counters (statements and connections), and a
+  sorted fingerprint of the structure. Views are left out.
+- **`src/core/db-target.ts`** decides which database a check reads: its own setting, then
+  db-checks', then `QA_DB_URL`, then `DATABASE_URL`/`MONGODB_URI`/… only when that URL is on
+  this machine (the fresh database in GitHub). A remote URL in a framework variable is never
+  read unless named for VeriQ.
+- **`src/core/code-scan.ts`** walks Node.js, Python and PHP sources with comments blanked (line
+  numbers kept), skipping dependencies, builds, vendored code and tests.
+- **`password-storage` (54).** Code rules for fast digests on passwords, bcrypt cost < 10, PBKDF2
+  below OWASP's counts, scrypt N < 2^15, Argon2 < 19 MiB, and weak framework settings (Django,
+  passlib, Laravel, werkzeug, Flask-Bcrypt). In the database, up to 500 values per password
+  column are classified (bcrypt cost, Argon2 m/t, scrypt N, PBKDF2 iterations, crypt formats,
+  phpass, hex/base64 digests, plain text); only counts are reported.
+- **`db-schema` (1, 11, 12).** References by name without a foreign key, unvalidated keys,
+  MyISAM, orphans (on references without a key, and on SQLite and MySQL where keys can be off;
+  MongoDB with `$lookup` on a sample); identity columns without a unique index, duplicates, and
+  on case-sensitive engines duplicates in different letter case; references without an index,
+  full scans from the server's statistics, repeated and unused indexes, tables without a
+  primary key. Each case and finding names its own item.
+- **`row-locking` (10).** Read-change-write of balance/points/stock fields in the code without a
+  lock, an atomic update or a guard on the field, judged within the enclosing function; in the
+  database, a CHECK or validator keeping them at zero or above, and rows already below zero.
+- **`query-load` (2, 3).** Counts on the database server around each request: N+1 from two
+  page sizes, too many statements, a new connection per request, connections near the limit.
+  The idle share (VeriQ's own reads, background activity) is measured and subtracted.
+- **`migrations` (4, 5).** The tool and every migration's rollback (12 tools), schemas changed at
+  start-up, ORMs without migrations, dropped data; on a throwaway database, drift and a round
+  trip of the latest migration with a structure comparison, then the seed again. It runs after
+  every other check.
+- **Wiring:** generated backend config adds `password-storage`, `db-schema`, `row-locking` and
+  `migrations` to PR and all five to nightly; `action.yml` passes `QA_FRESH_DB`, `QA_APP_DIR`,
+  `QA_APP_MIGRATE` and `QA_APP_SEED` to the run when the app was started in GitHub. Hosted runs
+  are unchanged (VeriQ's server has no access to a team's database). Planned readiness items
+  went 14 → 10. CHECKS names, README, PLUGINS.md, READINESS.md and the in-app guide updated. The
+  self-test workflow has a new `databases` job with PostgreSQL 16, MySQL 8, MongoDB 7, SQL
+  Server 2022 and Oracle Free 23 services.
+
+**Bugs found while building:**
+- PostgreSQL publishes a session's transaction counts up to 10 seconds late when it published
+  less than a second before (pgstat's idle interval): the first version credited a route's 20
+  queries to the next route. Without `pg_stat_statements`, measurements now wait 11 seconds,
+  every request is made inside a measurement, at most 5 routes are measured, and the share
+  each new session adds while starting up is subtracted. A mutation test (1.5 s wait) fails.
+- WHATWG URL parsing rejects MongoDB's several-host form, which made a local replica set look
+  remote; hosts are now read from the authority directly.
+- `information_schema.columns` includes views; columns, indexes and keys of anything that isn't
+  a table are now dropped.
+
+**Tests:**
+- `test/phase3-checks.test.ts` (19):
+  - code fixtures in Node.js, Python and PHP for weak and strong hashing (a gravatar MD5, a
+    commented-out line and a test file must not be flagged) and for locked, atomic and unsafe
+    balance updates;
+  - one planted schema (missing key with an orphan, duplicates, case variants, unindexed
+    references, a repeated index, a table without a key, MD5 and plain-text passwords, a
+    negative balance, a guarded stock column) checked on PGlite, SQLite, PostgreSQL 16 and
+    MariaDB 10.11 here, and on SQL Server, Oracle and MongoDB in the `databases` job;
+  - a list API over PostgreSQL and MariaDB, N+1 and joined, pooled and opening a connection per
+    request;
+  - nine migration projects (Knex, Sequelize, TypeORM, Prisma, Django, Alembic, Laravel, an ORM
+    without migrations, Mongoose) and a SQLite round trip with good, empty, leftover and failing
+    rollbacks, including a secret in the output that must be redacted.
+- `test/db-checks.test.ts`: the type that must be refused is now an unknown one (`cassandra`);
+  SQL Server, Oracle and SQLite are accepted.
+- Expected counts: 70 plugins; "10 checks in development" in the readiness e2e.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 316/326 passed (db-checks rerun after its type test was updated), 8 skipped (no MongoDB, SQL Server or Oracle server here). The 2 failures are the known Firefox/WebKit ones: their browsers can't be downloaded here |
+| phase3-checks + db-checks (PostgreSQL 16, MariaDB) | 22 passed, 3 skipped (SQL Server, Oracle, MongoDB) |
+| API (PGlite) | 162/162 |
+| API (PostgreSQL 16) | 162/162 |
+| test:action | pass (after installing browser libraries missing from this sandbox) |
+| selftest | pass |
+| runner | 13/13 |
+| Dashboard e2e | 91 passed, 1 skipped |
+
+**Mutations caught (16):**
+- Passwords: plain text not recognised; bcrypt floor lowered; password context ignored (the
+  gravatar MD5 gets flagged).
+- Schema: orphans never counted; case-sensitive unique treated as ignoring case; unindexed
+  references skipped.
+- Locking: locks and atomic updates ignored; CHECK rules never read.
+- Queries: idle share not subtracted; pooling threshold loosened; PostgreSQL counts read after
+  1.5 s.
+- Migrations: round-trip structure not compared; round trip allowed on any database; latest
+  rollback not read.
+- Target: a remote `DATABASE_URL` read. Readiness: a single-item check counted twice.
+
+**Not established (open gaps):**
+- SQL Server, Oracle and MongoDB were not run here (no servers can be started in this sandbox);
+  their tests run in the new `databases` job on the next push, which is their first real run.
+- `query-load` against MongoDB, SQL Server and Oracle has no live test yet, only PostgreSQL and
+  MariaDB. On a busy shared database its numbers are estimates (it says so), and above 50
+  statements a second while idle it skips.
+- The code rules are pattern rules: a hasher or a balance update written in an unusual way can
+  be missed, and a lock taken in another function is not seen (findings say "medium"
+  confidence). Ruby, Java, Go and .NET code are not read.
+- The migration round trip needs a known tool (Knex, Sequelize, Alembic, Laravel) or a
+  configured command; Prisma, Drizzle and Flyway Community are forward-only by design.
+- Not yet run against Rewaldo's database.
+
 ## Readiness Phase 2: pagination, time format, safe repeats, duplicate webhooks, SSRF, AI safety — 16 December 2026
 
 **Why:** nine checklist items had no check: 14, 15, 22, 28, 53, 91, 94, 96 and 101.

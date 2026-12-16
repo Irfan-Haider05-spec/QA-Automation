@@ -3,6 +3,7 @@
 #   action    the GitHub Action, both simulated (test:action) and for real (uses: ./)
 #   platform  API tests (tenant isolation, roles, vault, runner, hosted jobs), the hosted runner
 #             end to end, and dashboard browser tests
+#   databases the database checks on real PostgreSQL, MySQL, MongoDB, SQL Server and Oracle servers
 name: QA agent self-test
 on:
   push:
@@ -91,3 +92,59 @@ jobs:
           name: dashboard-e2e-report
           path: apps/dashboard/e2e-report
           retention-days: 7
+
+  databases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Throwaway servers inside the job: their passwords are not secrets
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: app
+          MYSQL_DATABASE: app
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -papp" --health-interval 5s --health-timeout 5s --health-retries 30
+      mongodb:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval 5s --health-timeout 5s --health-retries 20
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: VeriQ_test_pw1
+        ports: ["1433:1433"]
+        options: --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P VeriQ_test_pw1 -Q 'SELECT 1'" --health-interval 10s --health-timeout 5s --health-retries 30
+      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env:
+          ORACLE_PASSWORD: app
+          APP_USER: app
+          APP_USER_PASSWORD: app
+        ports: ["1521:1521"]
+        options: --health-cmd healthcheck.sh --health-interval 10s --health-timeout 5s --health-retries 60
+    env:
+      QA_TEST_PG_URL: postgres://app:app@127.0.0.1:5432/app
+      QA_TEST_MYSQL_URL: mysql://root:app@127.0.0.1:3306/app
+      QA_TEST_MONGO_URL: mongodb://127.0.0.1:27017
+      QA_TEST_MSSQL_URL: sqlserver://127.0.0.1:1433;database=master;user=sa;password=VeriQ_test_pw1;trustServerCertificate=true
+      QA_TEST_ORACLE_URL: oracle://app:app@127.0.0.1:1521/FREEPDB1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The drivers VeriQ loads only for a project that uses that database
+      - run: npm install --no-save --no-audit --no-fund mysql2 mssql oracledb
+      - run: node --import tsx --test test/phase3-checks.test.ts test/db-checks.test.ts test/mongo-live.test.ts

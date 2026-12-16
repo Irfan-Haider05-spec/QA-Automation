@@ -33,6 +33,12 @@ const COVERS: Record<string, (s: Settings) => string[]> = {
   // Evidence per tested case (tags): a guessed parameter or an unconfigured part proves nothing
   ssrf: () => [],
   "ai-safety": () => [],
+  // Each case says which item it tested; a database or code that wasn't there is no evidence
+  "password-storage": () => [],
+  "db-schema": () => [],
+  "row-locking": () => [],
+  "query-load": () => [],
+  migrations: () => [],
   "container-iac": () => ["dependencies", "infrastructure-as-code"],
   "race-conditions": () => ["race-conditions", "row-locking"],
   "load-smoke": () => ["load-testing", "connection-pooling"],

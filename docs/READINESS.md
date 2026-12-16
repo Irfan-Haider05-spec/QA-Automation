@@ -17,18 +17,18 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 
 | # | Item | id | How it's known | Limits today |
 |---|---|---|---|---|
-| 1 | Indexes | `indexes` | VeriQ: Database indexes (`mongo-indexes`) | MongoDB only so far |
-| 2 | No N+1 queries | `n-plus-one` | VeriQ (check in development) |  |
-| 3 | Connection pooling | `connection-pooling` | VeriQ: Load (`load-smoke`), Load test (`load-stress`) | Seen only through errors and slowdowns under load |
-| 4 | Migrations | `migrations` | VeriQ (check in development) |  |
-| 5 | Migration rollback | `migration-rollback` | VeriQ (check in development) |  |
+| 1 | Indexes | `indexes` | VeriQ: Database structure (`db-schema`), Database indexes (`mongo-indexes`) |  |
+| 2 | No N+1 queries | `n-plus-one` | VeriQ: Queries per request (`query-load`) | List routes VeriQ can call; counted on a quiet database (the fresh one in GitHub, or staging) |
+| 3 | Connection pooling | `connection-pooling` | VeriQ: Queries per request (`query-load`), Load (`load-smoke`), Load test (`load-stress`) |  |
+| 4 | Migrations | `migrations` | VeriQ: Migrations (`migrations`) |  |
+| 5 | Migration rollback | `migration-rollback` | VeriQ: Migrations (`migrations`) | The round trip runs on a throwaway database, with Knex, Sequelize, Alembic, Laravel or a configured command |
 | 6 | Backups | `backups` | Team confirms |  |
 | 7 | Restore tested | `restore-test` | Team confirms |  |
 | 8 | Transactions | `transactions` | Your test (`readiness:transactions` tag) or team confirms |  |
 | 9 | Race conditions | `race-conditions` | VeriQ: Race conditions (`race-conditions`) |  |
-| 10 | Locking for balances and stock | `row-locking` | VeriQ: Race conditions (`race-conditions`) | Only the invariants configured in race-conditions |
-| 11 | Unique values enforced | `unique-constraints` | VeriQ: Data integrity (`db-checks`) | Only DB rules tagged readiness:unique-constraints |
-| 12 | No orphaned records | `foreign-keys` | VeriQ: Data integrity (`db-checks`) | Only DB rules tagged readiness:foreign-keys |
+| 10 | Locking for balances and stock | `row-locking` | VeriQ: Balances under concurrency (`row-locking`), Race conditions (`race-conditions`) |  |
+| 11 | Unique values enforced | `unique-constraints` | VeriQ: Database structure (`db-schema`), Data integrity (`db-checks`) |  |
+| 12 | No orphaned records | `foreign-keys` | VeriQ: Database structure (`db-schema`), Data integrity (`db-checks`) |  |
 | 13 | Recoverable deletes | `soft-deletes` | Team confirms |  |
 | 14 | Pagination | `pagination` | VeriQ: Pagination (`pagination`) | List routes VeriQ can call without parameters |
 
@@ -86,7 +86,7 @@ Statuses: Verified by VeriQ · Problem found · Accepted risk (the problem's iss
 | 51 | Cross-site request forgery | `csrf` | VeriQ: Browser security (`web-client-security`) | Forms and endpoints listed in web-client-security |
 | 52 | CORS | `cors` | VeriQ: Health, headers and CORS (`health-cors`) |  |
 | 53 | Server-side request forgery | `ssrf` | VeriQ: Server-side request forgery (`ssrf`) | Verified on the URL fields you name; guessed parameters are probed when the API runs on the test machine |
-| 54 | Password hashing | `password-hashing` | VeriQ (check in development) |  |
+| 54 | Password hashing | `password-hashing` | VeriQ: Password storage (`password-storage`) |  |
 | 55 | Sessions expire | `session-expiry` | VeriQ: Sessions and tokens (`auth-session`) |  |
 | 56 | Token rotation | `token-rotation` | VeriQ: Sessions and tokens (`auth-session`) | When refresh settings are configured in auth-session |
 | 57 | Minimal OAuth scopes | `oauth-scopes` | Your test (`readiness:oauth-scopes` tag) or team confirms |  |

@@ -484,11 +484,13 @@ ${accounts}
   // A change in these files tests every route
   globalPaths: [${layout ? `${JSON.stringify(layout.appFile)}, ` : ""}"src/**/middlewares/**", "src/config/**"],
   suites: {
-    pr: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "ssrf"],
+    // The database checks read the code, and the database when there is one to read: the fresh one VeriQ
+    // starts next to your app in GitHub, or the one in QA_DB_URL (use a read-only user). migrations runs last.
+    pr: ["route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "ssrf", "password-storage", "db-schema", "row-locking", "migrations"],
     staging: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format"],
     // Nightly runs after a quiet evening: cold-start times the first request before anything else wakes the app.
     // idempotency, webhook-replay and ai-safety run once configured in pluginSettings (until then they say what to configure).
-    nightly: ["cold-start", "route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "ssrf", "idempotency", "webhook-replay", "ai-safety", "load-smoke", "zap-baseline"],
+    nightly: ["cold-start", "route-auth", "env-drift", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "ssrf", "idempotency", "webhook-replay", "ai-safety", "load-smoke", "zap-baseline", "password-storage", "db-schema", "row-locking", "query-load", "migrations"],
     local: ["route-auth", "env-drift", "secrets"],
   },
   gate: { failOn: "high" },

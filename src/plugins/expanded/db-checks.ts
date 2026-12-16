@@ -3,7 +3,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import type { RunContext } from "../../core/context.js";
-import { openDb, scrubDbError, validateMongoQuery, validateSql, type DbConn, type DbQuery, type DbResult } from "../../core/db.js";
+import { DB_LABEL, DB_TYPES, openDb, scrubDbError, validateMongoQuery, validateSql, type DbConn, type DbQuery, type DbResult } from "../../core/db.js";
 import { sanitizeEvidenceText } from "../../core/http.js";
 import { assertionSchema, check, show } from "../../core/json-assert.js";
 import { SkipError, type Finding, type Severity } from "../../core/types.js";
@@ -24,7 +24,7 @@ const relPattern = z.string().min(1).max(1024).refine((p) => !path.isAbsolute(p)
 const tag = z.string().min(1).max(50).regex(/^[A-Za-z0-9_.:-]+$/);
 
 export const databaseSpec = z.object({
-  type: z.enum(["mongodb", "postgres", "mysql"]),
+  type: z.enum(DB_TYPES),
   urlEnv: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/, "Name of an environment variable, e.g. QA_DB_URL").default("QA_DB_URL"),
   database: z.string().min(1).max(64).optional(),
 }).strict();
@@ -70,7 +70,7 @@ export function dbQueryFor(type: Config["database"]["type"], q: { collection?: s
     validateMongoQuery({ collection: q.collection, filter: q.filter, pipeline: q.pipeline });
     return { collection: q.collection, ...(q.pipeline ? { pipeline: q.pipeline } : { filter: q.filter ?? {} }) };
   }
-  if (!q.sql || q.collection || q.filter || q.pipeline) throw new Error(`A ${type === "postgres" ? "PostgreSQL" : "MySQL"} check needs sql (and params) only`);
+  if (!q.sql || q.collection || q.filter || q.pipeline) throw new Error(`A ${DB_LABEL[type]} check needs sql (and params) only`);
   validateSql(q.sql);
   return { sql: q.sql, params: q.params ?? [] };
 }

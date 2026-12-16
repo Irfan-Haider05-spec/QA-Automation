@@ -29,6 +29,11 @@ import { idempotencyPlugin } from "./idempotency.js";
 import { webhookReplayPlugin } from "./webhook-replay.js";
 import { ssrfPlugin } from "./ssrf.js";
 import { aiSafetyPlugin } from "./ai-safety.js";
+import { passwordStoragePlugin } from "./password-storage.js";
+import { dbSchemaPlugin } from "./db-schema.js";
+import { rowLockingPlugin } from "./row-locking.js";
+import { queryLoadPlugin } from "./query-load.js";
+import { migrationsPlugin } from "./migrations.js";
 
 /** Registry. To add a tool: write a plugin file, add it here, list it in a suite in qa.config.ts. */
 export const PLUGINS: QaPlugin[] = [
@@ -62,6 +67,11 @@ export const PLUGINS: QaPlugin[] = [
   webhookReplayPlugin,
   ssrfPlugin,
   aiSafetyPlugin,
+  passwordStoragePlugin,
+  dbSchemaPlugin,
+  rowLockingPlugin,
+  queryLoadPlugin,
+  migrationsPlugin,
 ];
 
 export const pluginByName = new Map(PLUGINS.map((p) => [p.name, p]));

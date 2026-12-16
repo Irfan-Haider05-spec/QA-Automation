@@ -108,14 +108,17 @@ async function runOne(p: QaPlugin, ctx: RunContext): Promise<PluginResult> {
   }
 }
 
+/** Run after everything else: the migration round trip drops and recreates the latest migration's tables */
+const LAST = new Set(["migrations"]);
+
 /** Static plugins run in parallel; plugins that hit the API share one throttled client and run in order. */
 export async function runPlugins(plugins: QaPlugin[], ctx: RunContext): Promise<PluginResult[]> {
-  const staticOnes = plugins.filter((p) => p.layer === "static");
+  const staticOnes = plugins.filter((p) => p.layer === "static" && !LAST.has(p.name));
   // Web plugins log in through the dashboards. The backend keeps one session per
   // user, so they must run after the API plugins have finished with their tokens.
   // Cold starts are timed before any other check wakes the app
-  const liveOnes = [...plugins.filter((p) => p.name === "cold-start"), ...plugins.filter((p) => p.layer !== "static" && p.layer !== "web" && p.name !== "auth-session" && p.name !== "cold-start"),
-    ...plugins.filter((p) => p.name === "auth-session"), ...plugins.filter((p) => p.layer === "web")];
+  const liveOnes = [...plugins.filter((p) => p.name === "cold-start"), ...plugins.filter((p) => p.layer !== "static" && p.layer !== "web" && p.name !== "auth-session" && p.name !== "cold-start" && !LAST.has(p.name)),
+    ...plugins.filter((p) => p.name === "auth-session"), ...plugins.filter((p) => p.layer === "web"), ...plugins.filter((p) => LAST.has(p.name))];
   const staticResults = await Promise.all(staticOnes.map((p) => runOne(p, ctx)));
   const liveResults: PluginResult[] = [];
   for (const p of liveOnes) liveResults.push(await runOne(p, ctx));
