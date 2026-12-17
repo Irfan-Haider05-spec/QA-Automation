@@ -11,6 +11,8 @@ export interface Project {
   id: string; name: string; clientId: string | null; clientName: string | null; repoUrl: string | null; stack: string;
   createdAt: string; updatedAt: string; lastRun: RunMini | null; recentRuns: RunMini[]; openIssues: number; openCritical: number;
   githubRepo?: string | null; githubPrUrl?: string | null;
+  /** A fresh start: runs count from this moment; earlier runs are hidden by default */
+  countedFrom: string | null; countedFromNote: string | null; countedFromBy: string | null;
   environments?: Array<{ id: string; name: string; apiBaseUrl: string | null; disposable: boolean; verifiedAt: string | null }>;
 }
 export interface GitHubInstallation { installationId: number; account: string; accountType: "User" | "Organization"; createdAt: string }
@@ -106,6 +108,8 @@ export interface ReadinessSummary {
 }
 export interface ReadinessItemStatus {
   id: string; n: number; area: string; title: string; what: string; mode: ReadinessMode; limit: string | null; checks: string[];
+  /** The kind of project the item is about */
+  side: "backend" | "frontend" | "both" | "mobile";
   status: ReadinessStatus;
   /** runId null: measured by the uptime monitor, not a run */
   evidence: { runId: string | null; at: string; checks: Array<{ check: string; tests: number }> } | null;
@@ -113,7 +117,11 @@ export interface ReadinessItemStatus {
   problems: Array<{ issueId: string | null; title: string; severity: Severity; accepted: boolean }>;
   mark: { state: "done" | "not_applicable"; note: string; evidenceUrl: string | null; by: string | null; at: string; expiresAt: string | null } | null;
 }
-export interface Readiness { asOf: string; environmentId: string | null; summary: ReadinessSummary; items: ReadinessItemStatus[] }
+export interface Readiness {
+  asOf: string; environmentId: string | null; summary: ReadinessSummary; items: ReadinessItemStatus[];
+  /** What the project is (from its stack) and how many catalog items don't apply to it */
+  scope: { stack: string | null; sides: Array<"backend" | "frontend" | "mobile">; hidden: { checklist: number; beyond: number } };
+}
 
 export interface Report {
   version: 1; org: { name: string }; scope: { type: "project" | "client"; id: string; name: string }; period: { from: string; to: string }; generatedAt: string;

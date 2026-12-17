@@ -5,7 +5,7 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { READINESS } from "@qa/shared";
+import { READINESS, READINESS_SIDES, checkSide, readinessSide } from "@qa/shared";
 import { startApi, signup, addMember, type TestApi } from "./helpers.js";
 
 let api: TestApi;
@@ -59,9 +59,25 @@ test("the catalog: 103 checklist items in order, each with a way to know it, plu
   assert.ok(READINESS.some((i) => i.n === 0 && i.id === "tenant-isolation"));
 });
 
-test("before any run: nothing is claimed", async () => {
+// An API project without dashboards: 92 checklist items apply (the backend's and every project's)
+const API_ITEMS = READINESS.filter((i) => i.n > 0 && readinessSide(i.id) !== "frontend" && readinessSide(i.id) !== "mobile").length;
+
+test("every item has a kind of project, and the lists name real items and checks", () => {
+  const ids = new Set(READINESS.map((i) => i.id));
+  for (const id of READINESS_SIDES.keys()) assert.ok(ids.has(id), `${id} is a readiness item`);
+  const count = (side: string) => READINESS.filter((i) => i.n > 0 && readinessSide(i.id) === side).length;
+  assert.deepEqual({ backend: count("backend"), frontend: count("frontend"), both: count("both") }, { backend: 62, frontend: 11, both: 30 });
+  // Each frontend item can be tested from the browser, each backend item from the API or the code
+  for (const i of READINESS.filter((x) => x.mode === "auto" && readinessSide(x.id) === "frontend")) assert.ok(i.checks.some((c) => checkSide(c) === "frontend"), `${i.id}: a browser check`);
+  for (const i of READINESS.filter((x) => x.mode === "auto" && readinessSide(x.id) === "backend")) assert.ok(i.checks.some((c) => checkSide(c) !== "frontend"), `${i.id}: an API or code check`);
+});
+
+test("before any run: nothing is claimed; only items for an API are listed", async () => {
   const r = await readiness();
-  assert.equal(r.summary.total, 103);
+  assert.equal(API_ITEMS, 92);
+  assert.equal(r.summary.total, API_ITEMS);
+  assert.deepEqual(r.scope, { stack: "node-express", sides: ["backend"], hidden: { checklist: 103 - API_ITEMS, beyond: 5 } });
+  for (const frontendOnly of ["accessibility", "cookie-consent", "bundle-size", "debouncing", "broken-pages", "mobile"]) assert.equal(itemOf(r, frontendOnly), undefined, `${frontendOnly} doesn't apply to an API`);
   assert.equal(r.summary.verified, 0);
   assert.equal(r.summary.ready, 0);
   assert.equal(itemOf(r, "cors").status, "not_tested");
@@ -119,10 +135,15 @@ test("verified only by what a run exercised; a problem from the latest result of
 test("runs that couldn't test the code, and evidence older than 30 days, prove nothing", async () => {
   await upload([{ plugin: "file-upload", readiness: { "upload-limits": 1 } }], { envError: "Your deploy failed, so nothing new was tested." });
   assert.equal(itemOf(await readiness(envId), "upload-limits").status, "not_tested");
-  const run = await upload([{ plugin: "bundle-budget", readiness: { "bundle-size": 1 } }]);
-  assert.equal(itemOf(await readiness(envId), "bundle-size").status, "verified");
+  const run = await upload([{ plugin: "pagination", readiness: { pagination: 1 } }]);
+  assert.equal(itemOf(await readiness(envId), "pagination").status, "verified");
   await api.db.raw(`update runs set created_at = now() - interval '31 days' where id = '${run}'`);
-  assert.equal(itemOf(await readiness(envId), "bundle-size").status, "not_tested");
+  assert.equal(itemOf(await readiness(envId), "pagination").status, "not_tested");
+  // An item for another kind of project shows while a run tested it, and goes when that evidence is old
+  const old = await upload([{ plugin: "bundle-budget", readiness: { "bundle-size": 1 } }]);
+  assert.equal(itemOf(await readiness(envId), "bundle-size").status, "verified");
+  await api.db.raw(`update runs set created_at = now() - interval '31 days' where id = '${old}'`);
+  assert.equal(itemOf(await readiness(envId), "bundle-size"), undefined);
 });
 
 test("VeriQ's own records: CI runs, a tested staging server, pull requests tested running", async () => {
@@ -176,9 +197,12 @@ test("team marks: confirm only what VeriQ can't test, any item not applicable, c
   assert.equal(itemOf(r, "prompt-injection").status, "not_applicable");
   assert.equal(itemOf(r, "cors").status, "not_applicable");
   assert.equal(itemOf(r, "invoices").status, "confirmed");
-  assert.equal(r.summary.applicable, 101);
+  // The API's items, and the frontend item a run tested (cross-site scripting); two marked not applicable
+  assert.deepEqual(r.items.filter((i: any) => i.n > 0 && i.side === "frontend").map((i: any) => i.id), ["xss"]);
+  assert.equal(r.summary.total, API_ITEMS + 1);
+  assert.equal(r.summary.applicable, API_ITEMS - 1);
   assert.equal(r.summary.confirmed, 2);
-  assert.equal(r.summary.ready, Math.round(((r.summary.verified + 2) / 101) * 100));
+  assert.equal(r.summary.ready, Math.round(((r.summary.verified + 2) / (API_ITEMS - 1)) * 100));
 
   // Confirmations are asked again after 90 days
   await api.db.raw(`update readiness_marks set expires_at = now() - interval '1 day' where item = 'backups'`);
@@ -186,7 +210,7 @@ test("team marks: confirm only what VeriQ can't test, any item not applicable, c
 
   // Roles: a viewer reads but cannot mark; a developer can; removing a mark
   const viewer = await addMember(api, o, "viewer");
-  assert.equal((await readiness(envId, viewer.token)).summary.total, 103);
+  assert.equal((await readiness(envId, viewer.token)).summary.total, API_ITEMS + 1);
   assert.equal((await put("backups", { state: "done", note: "x" }, viewer.token)).status, 403);
   const dev = await addMember(api, o, "developer");
   assert.equal((await put("restore-test", { state: "done", note: "Restored last Tuesday" }, dev.token)).status, 200);
@@ -214,7 +238,7 @@ test("reports carry readiness statuses, never the team's notes, links or run det
   assert.equal(rep.status, 200, JSON.stringify(rep.body));
   const [p] = rep.body.report.readiness;
   assert.equal(p.project, "Shop API");
-  assert.equal(p.items.length, READINESS.length);
+  assert.equal(p.items.length, (await readiness()).items.length, "the report lists the items that apply to the project");
   const backups = p.items.find((i: any) => i.title === "Backups");
   assert.equal(backups.status, "expired");
   const restore = p.items.find((i: any) => i.title === "Restore tested");
@@ -259,4 +283,30 @@ test("cold starts: a passing check counts only after 10 minutes without VeriQ tr
   await api.db.raw("delete from uptime_samples where environment_id = $1", [env]);
   await upload([cold("passed")], { env });
   assert.equal(itemOf(await readiness(env), "cold-starts").status, "verified");
+});
+
+test("the project's stack decides what is listed: a web frontend, an API with dashboards, and a stack that may be anything", async () => {
+  const make = async (name: string, stack: string, env?: object) => {
+    const id = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name, stack } })).body.project.id;
+    if (env) assert.equal((await api.call("POST", `/orgs/${o.orgId}/projects/${id}/environments`, { token: o.token, body: env })).status, 201);
+    return (await api.call("GET", `/orgs/${o.orgId}/projects/${id}/readiness`, { token: o.token })).body.readiness;
+  };
+  const web = await make("Storefront dashboards", "web-frontend", { name: "staging", webApps: [{ name: "admin", baseUrl: "https://admin.shop.example", loginPath: "/login" }] });
+  assert.deepEqual(web.scope.sides, ["frontend"]);
+  assert.equal(web.summary.total, 103 - 62);
+  for (const backendOnly of ["indexes", "migrations", "cors", "payment-webhooks", "prompt-injection", "tenant-isolation"]) assert.equal(itemOf(web, backendOnly), undefined, `${backendOnly} is not a frontend's`);
+  for (const id of ["accessibility", "cookie-consent", "ci-cd", "broken-pages", "dependencies"]) assert.ok(itemOf(web, id), `${id} applies to a frontend`);
+  // Hints name only the checks that fit: a frontend's error pages are tested in the browser, not with API requests
+  assert.deepEqual(itemOf(web, "error-pages").checks, ["web-error-states", "zap-baseline"]);
+  assert.deepEqual(itemOf(web, "least-privilege").checks, ["least-privilege"]);
+
+  const withDashboards = await make("API with dashboards", "node-express", { name: "staging", apiBaseUrl: "https://api.shop.example", webApps: [{ name: "admin", baseUrl: "https://api.shop.example/admin", loginPath: "/login" }] });
+  assert.deepEqual(withDashboards.scope.sides, ["backend", "frontend"]);
+  assert.equal(withDashboards.summary.total, 103);
+  assert.equal(itemOf(withDashboards, "mobile"), undefined);
+  assert.deepEqual(itemOf(withDashboards, "error-pages").checks, ["error-pages", "web-error-states", "zap-baseline"]);
+
+  const anything = await make("Unknown kind", "other");
+  assert.deepEqual(anything.scope, { stack: "other", sides: ["backend", "frontend", "mobile"], hidden: { checklist: 0, beyond: 0 } });
+  assert.equal(anything.items.length, READINESS.length);
 });

@@ -16,11 +16,13 @@ RunsRouter.get("/trends", auth(), validate({ query: z.object({ days: z.coerce.nu
       count(*) filter(where env_error is not null)::int as "envErrors", round(avg(duration_ms))::int as "averageDurationMs",
       coalesce(sum(new_issues),0)::int as "newIssues", coalesce(sum(fixed_issues),0)::int as "fixedIssues"
       from runs where project_id=$1 and created_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC' - ($2-1)*interval '1 day'
+      and created_at >= coalesce((select counted_from from projects where id=$1), '-infinity')
       and ($3::uuid is null or environment_id=$3) and ($4::text is null or suite=$4) group by day order by day`, args);
     const plugins = await q(`select p.plugin, count(*)::int as executions, count(*) filter(where p.status='failed')::int as failed,
       count(*) filter(where p.status='errored')::int as errored, count(*) filter(where p.status='skipped')::int as skipped,
       coalesce(sum(p.finding_count),0)::int as findings from plugin_results p join runs r on r.id=p.run_id
       where r.project_id=$1 and r.created_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC' - ($2-1)*interval '1 day'
+      and r.created_at >= coalesce((select counted_from from projects where id=$1), '-infinity')
       and ($3::uuid is null or r.environment_id=$3) and ($4::text is null or r.suite=$4) group by p.plugin order by findings desc, p.plugin limit 100`, args);
     return { days, plugins };
   });
@@ -36,14 +38,23 @@ const RUN_COLUMNS = `r.id, r.environment_id as "environmentId", r.suite, r.sourc
 RunsRouter.get(
   "/",
   auth(),
-  validate({ query: z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), before: z.string().datetime().optional() }) }),
+  validate({ query: z.object({
+    limit: z.coerce.number().int().min(1).max(100).default(25), before: z.string().datetime().optional(),
+    /** earlier=true: also the runs from before the project's fresh start */
+    earlier: z.enum(["true", "false"]).default("false"),
+  }) }),
   handle(async (req, res) => {
-    const { limit, before } = query<{ limit: number; before?: string }>(req);
-    const runs = await scoped(req, async (q) => {
+    const { limit, before, earlier } = query<{ limit: number; before?: string; earlier: "true" | "false" }>(req);
+    const out = await scoped(req, async (q) => {
       await loadProject(q, req, req.params.projectId);
-      return q(`select ${RUN_COLUMNS} from runs r where r.project_id = $1 and ($2::timestamptz is null or r.created_at < $2) order by r.created_at desc limit $3`, [req.params.projectId, before ?? null, limit]);
+      const [p] = await q<{ counted_from: Date | null; earlier: number }>(
+        "select counted_from, (select count(*)::int from runs r where r.project_id = p.id and r.created_at < p.counted_from) as earlier from projects p where p.id = $1", [req.params.projectId]);
+      const from = earlier === "true" ? null : p.counted_from;
+      const runs = await q(`select ${RUN_COLUMNS} from runs r where r.project_id = $1 and ($2::timestamptz is null or r.created_at < $2) and ($4::timestamptz is null or r.created_at >= $4)
+        order by r.created_at desc limit $3`, [req.params.projectId, before ?? null, limit, from]);
+      return { runs, countedFrom: p.counted_from, earlierRuns: p.earlier };
     });
-    res.json({ runs, nextBefore: runs.length === limit ? runs[runs.length - 1].createdAt : null });
+    res.json({ ...out, nextBefore: out.runs.length === limit ? out.runs[out.runs.length - 1].createdAt : null });
   }),
 );
 

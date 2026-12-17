@@ -9,7 +9,7 @@ import { Evidence, FoundBy } from "./RunDetail";
 import { checkInfo, VERDICT_LABELS } from "@qa/shared";
 import { IssueDiscussion } from "./Collaboration";
 
-const STATUSES: Array<[string, string]> = [["open", "Open"], ["known", "Accepted"], ["ignored", "Ignored"], ["fixed", "Fixed"], ["all", "All"]];
+const STATUSES: Array<[string, string]> = [["open", "Open"], ["known", "Accepted"], ["ignored", "Ignored"], ["fixed", "Fixed"], ["archived", "Archived"], ["all", "All"]];
 const SEVS: Severity[] = ["critical", "high", "medium", "low", "info"];
 
 function Triage({ issue }: { issue: IssueDetail }) {
@@ -57,7 +57,8 @@ function Triage({ issue }: { issue: IssueDetail }) {
           {issue.status === "fixed" && <p className="muted small">Fixed issues reopen on their own if a later run finds them again.</p>}
           {issue.status === "open" && <Button onClick={() => setMode("known")}>Accept for now</Button>}
           {(issue.status === "open" || issue.status === "known") && <Button onClick={() => setMode("ignored")}>Ignore</Button>}
-          {(issue.status === "known" || issue.status === "ignored") && <Button onClick={() => run({ status: "open" }, "Issue reopened")} busy={patch.isPending}>Reopen</Button>}
+          {issue.status === "archived" && <p className="muted small">Archived by the project's fresh start: found before it and not since. It opens again if a run finds it.</p>}
+          {(issue.status === "known" || issue.status === "ignored" || issue.status === "archived") && <Button onClick={() => run({ status: "open" }, "Issue reopened")} busy={patch.isPending}>Reopen</Button>}
         </div>
       )}
       <ErrorAlert error={patch.error} />

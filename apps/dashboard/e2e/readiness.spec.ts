@@ -50,7 +50,9 @@ test("the Readiness tab: verified items, problems with their issue, and what to 
   await page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Readiness" }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/readiness$`));
   const sum = page.getByTestId("readiness-summary");
-  await expect(sum).toContainText("of 103 applicable items shown to be in place");
+  // An API project: its 92 items and the cross-site scripting item a run tested; dashboards' items are left out
+  await expect(sum).toContainText("of 93 applicable items shown to be in place");
+  await expect(page.getByTestId("readiness-scope")).toContainText("Items for backend code, from the project's stack (Node.js (Express)). 15 items for other kinds of project are left out. Wrong? Change the stack in Settings.");
   // Health and CORS from the run; CI/CD and staging from VeriQ's own records of that CI run on a server environment
   await expect(sum).toContainText("4 verified by VeriQ");
   await expect(sum).not.toContainText("in development");
@@ -66,6 +68,9 @@ test("the Readiness tab: verified items, problems with their issue, and what to 
 
   // What to turn on for an item no run tested yet; verified items under their own filter
   await expect(page.getByTestId("readiness-csrf")).toContainText("Turn on Browser security to test it.");
+  await page.getByRole("button", { name: /^All/ }).click();
+  await expect(page.getByTestId("readiness-accessibility")).toHaveCount(0);
+  await expect(page.getByTestId("readiness-indexes")).toBeVisible();
   await page.getByRole("button", { name: /^Verified or confirmed/ }).click();
   await expect(page.getByTestId("readiness-cors")).toContainText("Verified by VeriQ");
   await expect(page.getByTestId("readiness-cors")).toContainText("Tested by Health, headers and CORS");
@@ -104,7 +109,7 @@ test("the team confirms what no tool can test, marks what doesn't apply, and can
   await d.getByRole("button", { name: "Save" }).click();
   await toast(page, "Saved");
   await expect(page.getByTestId("readiness-csrf")).toContainText("Not applicable");
-  await expect(page.getByTestId("readiness-summary")).toContainText("of 102 applicable items");
+  await expect(page.getByTestId("readiness-summary")).toContainText("of 92 applicable items");
 
   await page.getByRole("button", { name: "Remove mark: Cross-site request forgery" }).click();
   await toast(page, "Mark removed");

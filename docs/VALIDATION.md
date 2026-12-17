@@ -1,5 +1,96 @@
 # VeriQ validation and fixes
 
+## Readiness by stack, aligned form fields, and a fresh start — 17 December 2026
+
+**Why (from the pilot):**
+- The Readiness tab of **Rewaldo-Frontend**, a web frontend, listed all 103 items, database
+  indexes included, with hints such as "Turn on Database structure". Items that can never apply
+  lowered its percentage and buried what matters.
+- On the Uptime and CI setup tabs, inputs side by side started at different heights.
+- Runs from before the latest VeriQ changes were mixed with new ones in the run list, the status
+  bar, trends, readiness and issues. Nobody could tell what described the project now.
+
+**Change:**
+- **Readiness lists only what applies.** Each item has a kind of project: backend (62 of the
+  checklist), frontend (11), any (30), plus the extras (the mobile app is its own kind). The
+  project's stack decides what is listed and counted:
+  - a web frontend gets 41 items;
+  - an API stack gets 92, and all 103 when one of its environments lists dashboards;
+  - Django and Laravel get both;
+  - "Other" gets everything.
+
+  An item of another kind still shows while a run tested it, or after the team confirmed it.
+  Hints name only the checks that fit: a frontend's "Friendly error pages" says *Error states or
+  Passive security scan*, not *API error answers*. The tab says which stack it used, how many
+  items are left out, and links to Settings. A project with both kinds gets a *Backend only /
+  Frontend only* filter and a tag on each item. The client report counts the same items.
+  docs/READINESS.md has a "For" column.
+- **Form fields line up.** A field in a form grid was stretched to the row's height, and its own
+  grid spread the label and the input apart. One CSS rule (`.field { align-content: start }`) fixes
+  every form grid: Uptime, CI setup (on a server and in GitHub), Schedules, Environments, Settings,
+  Acceptance. Legends of field groups now look like labels.
+- **Fresh start (Settings, owners and admins, with a reason).**
+  - The run list, the status bar, trends, readiness evidence and reports count only the runs after
+    it.
+  - Earlier runs are kept: *Show earlier runs* on the Runs tab lists them, marked "Before the fresh
+    start".
+  - Open issues become **Archived**. A later run that finds one opens it again and counts it as new,
+    not as a regression. A full run never marks an archived issue fixed.
+  - Accepted and ignored issues, and every review, stay as they are.
+  - *Count every run again* undoes it and reopens the archived issues.
+  - Migration `023_fresh_start.sql`; permission `projects.freshStart`; audit events
+    `project.fresh_start` and `project.fresh_start_removed`.
+
+**Tests:**
+- `apps/api/test/readiness.test.ts` (12):
+  - the side lists name real items, and every frontend or backend item has a fitting check;
+  - an API project lists 92 items, and a frontend item only while a run tested it;
+  - a web frontend gets 41 items with browser-only hints, an API with dashboards gets 103, and
+    "other" gets everything;
+  - the counts and the report follow.
+- `apps/api/test/fresh-start.test.ts` (5):
+  - roles and the reason;
+  - hidden but kept runs, archived issues, kept decisions;
+  - readiness, trends and reports count from it;
+  - an archived issue found again is new, and one not found stays archived;
+  - undo.
+- Dashboard e2e:
+  - `layout.spec.ts`: every form grid on nine screens, at two widths. It failed before the fix:
+    "Path to check@437, How often@469, Slow above@443".
+  - `readiness-stack.spec.ts`: a web frontend.
+  - `fresh-start.spec.ts`: Settings, the Runs banner, earlier runs, archived issues, undo.
+  - `readiness.spec.ts`: updated to an API project's 93 items.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 342/352 passed, 8 skipped. The 2 failures are the known Firefox/WebKit ones |
+| API (PGlite) | 176/176 |
+| API (PostgreSQL 16) | 176/176 |
+| runner | 14/14 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 96 passed, 1 skipped |
+
+**Mutations caught (16 of 16):**
+- Readiness: no stack filter; no exception for tested items; unfiltered hints; dashboards ignored
+  for an API.
+- Fresh start, evidence and issues: evidence from before it counted; open issues not archived;
+  ignored issues archived too; an archived issue found again not counted as new; one found again
+  left archived.
+- Fresh start, run counting: the run list, trends, the status bar and reports not filtered.
+- Fresh start, access: developers allowed; undo leaving issues archived.
+- Layout: the CSS rule removed (the layout test fails on the Uptime tab).
+
+**Not established:**
+- The side of each item is VeriQ's judgement from what the item is about. A project that is
+  unusual for its stack (a Laravel API with no pages) can change its stack or mark items not
+  applicable.
+- Rewaldo-Frontend's own stack hasn't been checked here: it must be "Frontend / web app" in
+  Settings for the frontend list.
+
 ## Improvement Phase 1: reviewing findings, check accuracy and advisory beta checks — 17 December 2026
 
 **Why:** the first step of the market-readiness plan is trust. Before more features, VeriQ must

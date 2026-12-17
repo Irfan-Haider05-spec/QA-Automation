@@ -215,3 +215,58 @@ export type ReadinessStatus = keyof typeof READINESS_STATUSES;
 export const READINESS_CONFIRM_DAYS = 90;
 /** Evidence older than this no longer counts */
 export const READINESS_EVIDENCE_DAYS = 30;
+
+// ─── Which kind of project an item applies to ────────────────────────────────
+
+/**
+ * backend: an API, its database and server-side work. frontend: dashboards and web pages.
+ * both: any project (delivery, monitoring, the team's practices). mobile: a mobile app.
+ */
+export type ReadinessSide = "backend" | "frontend" | "both" | "mobile";
+export type ProjectSide = Exclude<ReadinessSide, "both">;
+
+const FRONTEND_ITEMS = [
+  "debouncing", "cdn", "images", "bundle-size", "error-boundaries", "xss", "privacy-policy", "cookie-consent", "analytics", "accessibility", "seo",
+  "open-redirects", "broken-pages", "cross-browser", "visual-regression",
+];
+const BOTH_ITEMS = [
+  "cold-starts", "error-tracking", "uptime", "alerts", "error-pages", "status-page", "rollbacks", "feature-flags", "kill-switches", "fallbacks",
+  "postmortems", "dr-drills", "csrf", "session-expiry", "oauth-scopes", "two-factor", "dependencies", "least-privilege", "branch-protection",
+  "code-review", "tests", "ci-cd", "staging", "dev-prod-separation", "preview-deploys", "versioning", "changelog", "infrastructure-as-code",
+  "dns", "ssl-renewal", "secrets", "security-headers", "business-flows", "config-drift", "code-quality",
+];
+export const READINESS_SIDES: ReadonlyMap<string, ReadinessSide> = new Map<string, ReadinessSide>([
+  ...FRONTEND_ITEMS.map((id) => [id, "frontend"] as const),
+  ...BOTH_ITEMS.map((id) => [id, "both"] as const),
+  ["mobile", "mobile"],
+]);
+/** The kind of project an item applies to; everything not listed above is about a backend */
+export const readinessSide = (id: string): ReadinessSide => READINESS_SIDES.get(id) ?? "backend";
+
+/** Checks that look at dashboards in a browser, or at a mobile app; the rest of a check list is about a backend or any project */
+const FRONTEND_CHECKS = new Set(["web-crawl", "web-a11y", "web-caching", "web-debounce", "web-error-states", "web-visual", "lighthouse", "flows", "cross-browser",
+  "web-client-security", "web-forms", "privacy-consent", "links-seo", "bundle-budget"]);
+const MOBILE_CHECKS = new Set(["mobile", "mobile-static"]);
+const ANY_CHECKS = new Set(["deps", "secrets", "sast", "code-quality", "test-results", "diff-coverage", "flaky-tests", "release-hygiene", "repo-protection",
+  "infra-code", "least-privilege", "dns-health", "tls-dns-mail", "error-tracking", "cold-start", "zap-baseline", "container-iac", "license-sbom",
+  "post-deploy-errors", "env-drift"]);
+export const checkSide = (check: string): ReadinessSide =>
+  check.startsWith("platform:") || ANY_CHECKS.has(check) ? "both" : FRONTEND_CHECKS.has(check) ? "frontend" : MOBILE_CHECKS.has(check) ? "mobile" : "backend";
+
+/**
+ * What a project is, from its stack: a web frontend is tested in a browser; an API stack is a
+ * backend, with dashboards too when one of its environments lists some; Django and Laravel apps
+ * usually render pages as well; "other" may be anything.
+ */
+export function projectSides(stack: string | null | undefined, o: { webApps?: boolean } = {}): ProjectSide[] {
+  if (stack === "web-frontend") return ["frontend"];
+  if (stack === "django" || stack === "laravel") return ["backend", "frontend"];
+  if (stack === "other" || !stack) return ["backend", "frontend", "mobile"];
+  return o.webApps ? ["backend", "frontend"] : ["backend"];
+}
+export const appliesTo = (side: ReadinessSide, sides: readonly ProjectSide[]) => side === "both" || sides.includes(side);
+/** The checks of an item that fit the project (all of them when none fit) */
+export function checksFor(item: ReadinessItem, sides: readonly ProjectSide[]): string[] {
+  const fit = item.checks.filter((c) => appliesTo(checkSide(c), sides));
+  return fit.length ? fit : item.checks;
+}

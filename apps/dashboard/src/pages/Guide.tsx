@@ -116,10 +116,22 @@ export function GuidePage() {
         </div>
       </section>
 
+      <section className="panel" aria-labelledby="fresh-guide-h">
+        <div className="panel-head"><h2 id="fresh-guide-h">Start counting again</h2></div>
+        <div className="panel-body">
+          <p>When older runs no longer describe a project (VeriQ was updated, the setup changed, a big release), use <Ui>Fresh start</Ui> in the project's <Ui>Settings</Ui>, say why, and press <Ui>Start fresh</Ui>:</p>
+          <ul className="bullets">
+            <li>The runs list, the status bar, <Ui>Trends</Ui>, <Ui>Readiness</Ui> and reports use only the runs after it. Earlier runs are kept: <Ui>Show earlier runs</Ui> on the <Ui>Runs</Ui> tab lists them, marked before the fresh start.</li>
+            <li>Open issues are <Ui>Archived</Ui>. A new run that finds one opens it again, as new. Accepted and ignored issues, and every review, stay as they are.</li>
+            <li><Ui>Count every run again</Ui> undoes it.</li>
+          </ul>
+        </div>
+      </section>
+
       <section className="panel" aria-labelledby="rd-guide-h">
         <div className="panel-head"><h2 id="rd-guide-h">Production readiness</h2></div>
         <div className="panel-body">
-          <p>The <Ui>Readiness</Ui> tab of a project lists 103 things a team should have before real users arrive, and how each one is known:</p>
+          <p>The <Ui>Readiness</Ui> tab of a project lists the things a team should have before real users arrive (103 in all), and how each one is known. Only the items that apply to the project's stack are listed and counted: a web frontend gets no database or API items, an API without dashboards no accessibility or page-speed items. Change the stack in <Ui>Settings</Ui> if it's wrong.</p>
           <ul className="bullets">
             <li><b>VeriQ checks it</b> (CORS, cross-site scripting, upload limits, certificates…): <Ui>Verified by VeriQ</Ui> only when a run in the last 30 days actually tested it and found nothing. A check that was skipped, or not set up for that item, proves nothing; <Ui>Not tested yet</Ui> names the check to turn on. Such an item can be marked not applicable, never "in place".</li>
             <li><b>Your test</b> (refunds, plan limits, transactions…): tag an API scenario or a DB rule with <code>readiness:</code> and the item's id (for example <code>readiness:refunds</code>). A passing one verifies the item; a failing one is a problem. Or confirm it yourself.</li>

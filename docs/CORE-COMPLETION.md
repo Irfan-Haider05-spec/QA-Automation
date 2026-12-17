@@ -530,6 +530,12 @@ steps and mongo-indexes live mode against the real server.
   - What no tool can test, the team confirms, and it expires after 90 days.
   - Client reports and share links carry the statuses only.
   - Every item VeriQ tests names its checks; none is "in development" any more.
+- Readiness by stack: only the items that apply to the project's stack are listed and counted (a
+  web frontend 41, an API 92, an API with dashboards 103), with hints naming the checks that fit.
+- Fresh start: a project can count its runs from a moment on (Settings). Earlier runs are kept
+  and can be shown; open issues are archived and open again if found; readiness, trends and
+  reports count from then.
+- Form fields side by side line up on every form grid (checked by an e2e layout test).
 - Reviewing findings (improvement Phase 1): every issue can be reviewed as a real problem, a
   false positive or not applicable. False positives and accepted or ignored issues reach the
   gate of the next CI and hosted run. Ten beta checks (code patterns, not yet measured on

@@ -6,6 +6,7 @@ import type { Project } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, ErrorAlert, Field, Input, useToast } from "../../components/ui";
 import { STACKS } from "../Projects";
+import { fmtDate } from "../../lib/format";
 
 export function ProjectSettingsTab() {
   const project = useOutletContext<Project>();
@@ -15,6 +16,11 @@ export function ProjectSettingsTab() {
   const nav = useNavigate();
   const [f, setF] = useState({ name: project.name, clientId: project.clientId ?? "", repoUrl: project.repoUrl ?? "", stack: project.stack });
   const [deleting, setDeleting] = useState(false);
+  const [freshNote, setFreshNote] = useState("");
+  const [undoing, setUndoing] = useState(false);
+  const refresh = [keys.project(orgId, project.id), keys.projects(orgId)];
+  const fresh = useAction(() => api<{ archivedIssues: number; earlierRuns: number }>("POST", `/orgs/${orgId}/projects/${project.id}/fresh-start`, { note: freshNote.trim() }), refresh);
+  const undo = useAction(() => api<{ reopenedIssues: number }>("DELETE", `/orgs/${orgId}/projects/${project.id}/fresh-start`), refresh);
   const save = useAction(
     () => api("PATCH", `/orgs/${orgId}/projects/${project.id}`, { name: f.name.trim(), clientId: f.clientId || null, repoUrl: f.repoUrl.trim() || null, stack: f.stack }),
     [keys.project(orgId, project.id), keys.projects(orgId), keys.clients(orgId)],
@@ -50,6 +56,48 @@ export function ProjectSettingsTab() {
           <p className="muted small">Project ID <span className="mono">{project.id}</span></p>
         </form>
       </section>
+      {can("projects.freshStart") && (
+        <section className="panel" aria-labelledby="pf-h">
+          <div className="panel-head"><h2 id="pf-h">Fresh start</h2></div>
+          <div className="panel-body" style={{ display: "grid", gap: 10 }}>
+            {project.countedFrom ? (
+              <>
+                <p style={{ margin: 0 }} data-testid="fresh-start-status">
+                  Counting from <b>{fmtDate(project.countedFrom)}</b>{project.countedFromBy && <> · {project.countedFromBy}</>}{project.countedFromNote && <> · “{project.countedFromNote}”</>}
+                </p>
+                <p className="muted small" style={{ margin: 0 }}>Runs before it are kept: the Runs tab shows them on request. To start again from today, count every run first.</p>
+                <div><Button onClick={() => setUndoing(true)}>Count every run again</Button></div>
+              </>
+            ) : (
+              <form className="form" onSubmit={async (e) => {
+                e.preventDefault();
+                const r = await fresh.mutateAsync(undefined).catch(() => null);
+                if (r) { toast(`Counting from now: ${r.earlierRuns} earlier run${r.earlierRuns === 1 ? "" : "s"} hidden, ${r.archivedIssues} open issue${r.archivedIssues === 1 ? "" : "s"} archived`); setFreshNote(""); }
+              }}>
+                <p className="muted small" style={{ margin: 0 }}>
+                  When older runs no longer describe the project (VeriQ was updated, the setup changed, a big release), count from now on.
+                  The runs list, the status bar, trends, readiness and reports then use only new runs. Earlier runs are kept and can be shown.
+                  Open issues are archived and open again if a new run finds them; accepted and ignored issues and every review stay.
+                </p>
+                <Field label="Why start fresh?" hint="Shown with the date on the Runs tab.">
+                  {(id) => <Input id={id} value={freshNote} onChange={(e) => setFreshNote(e.target.value)} required minLength={3} maxLength={500} placeholder="New VeriQ version: start counting again" />}
+                </Field>
+                <ErrorAlert error={fresh.error} />
+                <div><Button type="submit" busy={fresh.isPending}>Start fresh</Button></div>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
+      {undoing && (
+        <Confirm
+          title="Count every run again?"
+          body="Earlier runs count again in the runs list, the status bar, trends, readiness and reports, and archived issues open again (a later full run marks the gone ones fixed)."
+          action="Count every run again"
+          onConfirm={async () => { const r = await undo.mutateAsync(undefined); toast(`Every run counts again; ${r.reopenedIssues} archived issue${r.reopenedIssues === 1 ? "" : "s"} reopened`); }}
+          onClose={() => setUndoing(false)}
+        />
+      )}
       {can("projects.delete") && <IssueIntegrationSettings key={project.id} />}
       {can("projects.delete") && (
         <section className="panel" aria-labelledby="pd-h">

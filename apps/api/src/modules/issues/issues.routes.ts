@@ -27,7 +27,7 @@ IssuesRouter.get(
   auth(),
   validate({
     query: z.object({
-      status: z.enum(["open", "known", "ignored", "fixed", "all"]).default("open"),
+      status: z.enum(["open", "known", "ignored", "fixed", "archived", "all"]).default("open"),
       /** unreviewed: no verdict yet; reviewed: with one */
       review: z.enum(["all", "unreviewed", "reviewed"]).default("all"),
       severity: SeveritySchema.optional(),

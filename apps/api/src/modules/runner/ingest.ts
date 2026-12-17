@@ -5,6 +5,7 @@
  * - New fingerprint → new issue (status "known" if the engine's baseline already knew it).
  * - A "fixed" issue that appears again is reopened (regression).
  * - A "known" issue whose until-date has passed is reopened.
+ * - An issue archived by the project's fresh start that appears again opens again, as new.
  * - An open issue is marked fixed only by a run with full route coverage in which
  *   its plugin actually ran and did not report it. Partial (diff-selected) PR runs
  *   and skipped/errored plugins never close issues.
@@ -111,7 +112,7 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
           [runId, f.plugin, f.severity, f.category, f.title, f.detail ?? null, f.target, f.fingerprint, JSON.stringify(evidence)]);
         continue;
       }
-      const [issue] = await q<{ id: string; inserted: boolean; reopened: boolean }>(
+      const [issue] = await q<{ id: string; inserted: boolean; reopened: boolean; returned: boolean }>(
         `with prev as (select status, status_until from issues where project_id = $1 and fingerprint = $2)
          insert into issues (org_id, project_id, fingerprint, plugin, severity, category, title, target, status, status_reason, first_seen_run_id, last_seen_run_id)
          values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
@@ -122,17 +123,21 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
            fixed_at = case when issues.status = 'fixed' then null else issues.fixed_at end,
            status = case
              when issues.status = 'fixed' then 'open'
+             when issues.status = 'archived' then excluded.status
              when issues.status = 'known' and issues.status_until is not null and issues.status_until < current_date then 'open'
              else issues.status end,
            status_reason = case
              when issues.status = 'fixed' then 'Regression: found again after being fixed'
+             when issues.status = 'archived' then coalesce(excluded.status_reason, 'Found again after the fresh start')
              when issues.status = 'known' and issues.status_until is not null and issues.status_until < current_date then 'Accepted-until date passed'
              else issues.status_reason end
          returning id, (xmax = 0) as inserted,
-           (select p.status = 'fixed' or (p.status = 'known' and p.status_until is not null and p.status_until < current_date) from prev p) as reopened`,
+           (select p.status = 'fixed' or (p.status = 'known' and p.status_until is not null and p.status_until < current_date) from prev p) as reopened,
+           (select p.status = 'archived' from prev p) as returned`,
         [projectId, f.fingerprint, f.plugin, f.severity, f.category, f.title, f.target, f.known ? "known" : "open", f.known ? f.known.reason : null, runId],
       );
-      if (issue.inserted) { newIssues++; newIssueIds.push(issue.id); }
+      // An issue archived by a fresh start and found again is new since the fresh start, not a regression
+      if (issue.inserted || issue.returned) { newIssues++; newIssueIds.push(issue.id); }
       else if (issue.reopened) { reopenedIssues++; reopenedIssueIds.push(issue.id); }
       await q(
         "insert into findings (org_id, run_id, issue_id, plugin, severity, category, title, detail, target, fingerprint, evidence, known, readiness) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",

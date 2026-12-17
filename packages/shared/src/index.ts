@@ -26,6 +26,8 @@ export const PERMISSIONS = {
   "projects.create": ["owner", "admin", "developer"],
   "projects.update": ["owner", "admin", "developer"],
   "projects.delete": ["owner", "admin"],
+  /** Count a project's runs from now on (a fresh start), or count every run again */
+  "projects.freshStart": ["owner", "admin"],
   "environments.manage": ["owner", "admin", "developer"],
   "environments.setDisposable": ["owner", "admin"],
   "credentials.manage": ["owner", "admin", "developer"],
@@ -227,5 +229,6 @@ export const RunUploadSchema = z.object({
 });
 export type RunUpload = z.infer<typeof RunUploadSchema>;
 
-export const ISSUE_STATUSES = ["open", "known", "ignored", "fixed"] as const;
+/** archived: open before the project's fresh start and not found since (a later run that finds it opens it again) */
+export const ISSUE_STATUSES = ["open", "known", "ignored", "fixed", "archived"] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];

@@ -59,6 +59,9 @@ export const useCredentials = (o: string, p: string, e: string, enabled = true) 
 export const useApiKeys = (o: string, p: string, enabled = true) =>
   useQuery({ queryKey: keys.apiKeys(o, p), queryFn: () => api<{ apiKeys: ApiKey[] }>("GET", `/orgs/${o}/projects/${p}/api-keys`).then((r) => r.apiKeys), enabled });
 export const useRuns = (o: string, p: string) => useQuery({ queryKey: keys.runs(o, p), queryFn: () => api<{ runs: Run[] }>("GET", `/orgs/${o}/projects/${p}/runs?limit=50`).then((r) => r.runs) });
+/** The run list: from the fresh start on, or every run (earlier) */
+export const useRunList = (o: string, p: string, earlier: boolean) =>
+  useQuery({ queryKey: [...keys.runs(o, p), { earlier }], queryFn: () => api<{ runs: Run[]; countedFrom: string | null; earlierRuns: number }>("GET", `/orgs/${o}/projects/${p}/runs?limit=50${earlier ? "&earlier=true" : ""}`) });
 export const useRun = (o: string, p: string, r: string) => useQuery({ queryKey: keys.run(o, p, r), queryFn: () => api<{ run: RunDetail }>("GET", `/orgs/${o}/projects/${p}/runs/${r}`).then((x) => x.run) });
 export const useIssues = (o: string, p: string, f: { status: string; severity?: string; review?: string }) =>
   useQuery({

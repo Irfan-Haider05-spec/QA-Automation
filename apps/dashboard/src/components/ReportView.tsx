@@ -147,7 +147,7 @@ function ReadinessSection({ readiness, single }: { readiness: NonNullable<Report
     <section aria-labelledby="rr-h">
       <h2 id="rr-h">Production readiness</h2>
       <p className="small muted">
-        Of a {readiness[0].summary.total}-item production checklist: "Verified by VeriQ" means a VeriQ test of the item ran in the 30 days before the report's end and found no problem.
+        {single ? `Of the ${readiness[0].summary.total} production checklist items that apply to this project` : "Of the production checklist items that apply to each project"}: "Verified by VeriQ" means a VeriQ test of the item ran in the 30 days before the report's end and found no problem.
         "Confirmed by the team" covers what no outside tool can test (backups, incident practice), as stated by the team.
       </p>
       <div className="table-wrap"><table className="table compact">

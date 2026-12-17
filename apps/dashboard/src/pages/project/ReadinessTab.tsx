@@ -84,12 +84,18 @@ function Details({ item, base }: { item: ReadinessItemStatus; base: string }) {
   return <div style={{ display: "grid", gap: 4 }}>{lines}</div>;
 }
 
+const SIDE_LABEL = { backend: "Backend", frontend: "Frontend", mobile: "Mobile app" } as const;
+const STACK_LABEL: Record<string, string> = {
+  "node-express": "Node.js (Express)", nestjs: "NestJS", fastapi: "FastAPI", django: "Django", laravel: "Laravel", "openapi-only": "API (OpenAPI)", "web-frontend": "web frontend", other: "other",
+};
+
 export function ReadinessTab() {
   const { orgId, can } = useCurrentOrg();
   const { projectId = "" } = useParams();
   const envs = useEnvironments(orgId, projectId);
   const [env, setEnv] = useState("");
   const [filter, setFilter] = useState<Filter>("attention");
+  const [side, setSide] = useState<"" | "backend" | "frontend" | "mobile">("");
   const [marking, setMarking] = useState<ReadinessItemStatus | null>(null);
   const [unmarking, setUnmarking] = useState<string | null>(null);
   const q = useReadiness(orgId, projectId, env);
@@ -100,7 +106,10 @@ export function ReadinessTab() {
   if (q.error) return <ErrorAlert error={q.error} />;
   const r = q.data!;
   const s = r.summary;
-  const shown = r.items.filter((i) => matches(filter, i.status));
+  const sides = r.scope.sides;
+  const ofSide = (i: ReadinessItemStatus) => !side || i.side === side || i.side === "both";
+  const shown = r.items.filter((i) => matches(filter, i.status) && ofSide(i));
+  const hidden = r.scope.hidden.checklist + r.scope.hidden.beyond;
   const areas = Object.entries(READINESS_AREAS).filter(([a]) => shown.some((i) => i.area === a));
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
@@ -124,13 +133,29 @@ export function ReadinessTab() {
               {s.accepted > 0 && <> · {s.accepted} accepted risk</>} · {s.notTested} not tested yet · {s.needsEvidence + s.expired} need your test or confirmation
               {s.notApplicable > 0 && <> · {s.notApplicable} not applicable</>}
             </p>
+            <p className="small" style={{ margin: 0 }} data-testid="readiness-scope">
+              Items for {sides.map((x) => SIDE_LABEL[x].toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1")} code, from the project's stack ({STACK_LABEL[r.scope.stack ?? ""] ?? r.scope.stack ?? "not set"}).
+              {hidden > 0 && <> {hidden} item{hidden === 1 ? "" : "s"} for other kinds of project {hidden === 1 ? "is" : "are"} left out.</>}
+              {can("projects.update") && <> Wrong? Change the stack in <Link to={`${base}/settings`}>Settings</Link>.</>}
+            </p>
             <p className="muted small" style={{ margin: 0 }}>
               VeriQ counts an item only when a run in the last {READINESS_EVIDENCE_DAYS} days actually tested it. Items no tool can test are confirmed by the team and asked again after {READINESS_CONFIRM_DAYS} days.
               Beyond the checklist, VeriQ verified {s.beyond.verified} more{s.beyond.issues > 0 && <> and found problems in {s.beyond.issues}</>}.
             </p>
           </div>
-          <div className="seg" role="group" aria-label="Show">
-            {FILTERS.map(([f, label]) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>{label} ({r.items.filter((i) => matches(f, i.status)).length})</button>)}
+          <div className="btn-row">
+            <div className="seg" role="group" aria-label="Show">
+              {FILTERS.map(([f, label]) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>{label} ({r.items.filter((i) => matches(f, i.status) && ofSide(i)).length})</button>)}
+            </div>
+            {sides.length > 1 && (
+              <>
+                <label className="sr-only" htmlFor="rd-side">Kind of code</label>
+                <select id="rd-side" className="input" style={{ width: "auto" }} value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
+                  <option value="">{sides.map((x) => SIDE_LABEL[x]).join(" and ")}</option>
+                  {sides.map((x) => <option key={x} value={x}>{SIDE_LABEL[x]} only</option>)}
+                </select>
+              </>
+            )}
           </div>
         </div>
       </section>
@@ -145,7 +170,7 @@ export function ReadinessTab() {
               {shown.filter((i) => i.area === area).map((i) => (
                 <tr key={i.id} data-testid={`readiness-${i.id}`}>
                   <td className="muted">{i.n || "+"}</td>
-                  <td><strong>{i.title}</strong><div className="muted small">{i.what}</div></td>
+                  <td><strong>{i.title}</strong>{sides.length > 1 && i.side !== "both" && <> <span className="tag">{SIDE_LABEL[i.side]}</span></>}<div className="muted small">{i.what}</div></td>
                   <td className="small">{HOW[i.mode]}</td>
                   <td><ReadinessLabel s={i.status} /></td>
                   <td className="small"><Details item={i} base={base} /></td>

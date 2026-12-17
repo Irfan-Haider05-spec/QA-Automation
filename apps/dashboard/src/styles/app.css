@@ -128,8 +128,9 @@ code, .mono { font-family: var(--mono); font-size: 0.9em; }
 .btn.ghost:hover { background: var(--sunken); }
 .btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.field { display: grid; gap: 5px; }
-.field label { font-weight: 500; color: var(--ink-2); font-size: 13.5px; }
+/* align-content: a field in a grid row is stretched to the row's height; its label and control stay at the top */
+.field { display: grid; gap: 5px; align-content: start; }
+.field label, .field legend { font-weight: 500; color: var(--ink-2); font-size: 13.5px; }
 .field .hint { color: var(--muted); font-size: 12.5px; }
 .field .err { color: var(--danger); font-size: 12.5px; }
 .input, select.input, textarea.input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
@@ -182,6 +183,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .status.known::before { background: var(--env); }
 .status.ignored::before { background: var(--none); }
 .status.fixed::before { background: var(--pass); }
+.status.archived::before { background: var(--none); }
 /* Hosted jobs: running pulses (the one moving thing on the page), queued is hollow */
 .status.running::before { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 .status.queued::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }

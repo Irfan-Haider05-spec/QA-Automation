@@ -40,12 +40,13 @@ export async function computeReport(q: Query, scope: Scope, from: string, to: st
   const end = new Date(new Date(`${to}T00:00:00Z`).getTime() + 86_400_000).toISOString();
 
   const runs = await q<{ project_id: string; status: string; day: string }>(
-    `select project_id, status, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD') as day from runs
-     where project_id = any($1::uuid[]) and created_at >= $2 and created_at < $3`,
+    `select r.project_id, r.status, to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD') as day from runs r join projects p on p.id = r.project_id
+     where r.project_id = any($1::uuid[]) and r.created_at >= $2 and r.created_at < $3 and r.created_at >= coalesce(p.counted_from, '-infinity')`,
     [ids, start, end],
   );
   const lastRuns = await q<{ project_id: string; status: string; created_at: Date }>(
-    `select distinct on (project_id) project_id, status, created_at from runs where project_id = any($1::uuid[]) and created_at < $2 order by project_id, created_at desc`,
+    `select distinct on (r.project_id) r.project_id, r.status, r.created_at from runs r join projects p on p.id = r.project_id
+     where r.project_id = any($1::uuid[]) and r.created_at < $2 and r.created_at >= coalesce(p.counted_from, '-infinity') order by r.project_id, r.created_at desc`,
     [ids, end],
   );
   const issues = await q<{ id: string; project_id: string; plugin: string; title: string; severity: Sev; target: string; status: string; status_reason: string | null; status_until: string | null; first_seen_at: Date; occurrences: number; fixed_at: Date | null; reopened_at: Date | null }>(
@@ -56,8 +57,8 @@ export async function computeReport(q: Query, scope: Scope, from: string, to: st
   // Which checks ran in the period, on how many runs, and what each one does
   const checkRows = await q<{ plugin: string; ran: number; skipped: number }>(
     `select p.plugin, count(*) filter (where p.status in ('passed', 'failed'))::int as ran, count(*) filter (where p.status in ('skipped', 'errored'))::int as skipped
-     from plugin_results p join runs r on r.id = p.run_id
-     where r.project_id = any($1::uuid[]) and r.created_at >= $2 and r.created_at < $3 and r.status <> 'env_error'
+     from plugin_results p join runs r on r.id = p.run_id join projects pj on pj.id = r.project_id
+     where r.project_id = any($1::uuid[]) and r.created_at >= $2 and r.created_at < $3 and r.status <> 'env_error' and r.created_at >= coalesce(pj.counted_from, '-infinity')
      group by p.plugin order by p.plugin`,
     [ids, start, end],
   );

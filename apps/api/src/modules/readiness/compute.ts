@@ -11,10 +11,14 @@
  *  - Team items, and scenario items without a passing tagged test, take the team's mark; a
  *    "done" mark expires after READINESS_CONFIRM_DAYS. Any item can be marked not applicable.
  *  - CI, staging and tested pull requests are verified from VeriQ's own records.
+ *  - A project's fresh start: evidence from before it doesn't count.
+ *  - Only items that apply to the project are listed: a web frontend doesn't get database items,
+ *    an API without dashboards doesn't get accessibility (packages/shared readinessSide). An
+ *    item of the other side still shows when a run tested it or the team confirmed it.
  */
 import {
-  CHECKS, READINESS, READINESS_CONFIRM_DAYS, READINESS_EVIDENCE_DAYS, isLoopbackUrl,
-  type ReadinessItem, type ReadinessStatus,
+  CHECKS, READINESS, READINESS_CONFIRM_DAYS, READINESS_EVIDENCE_DAYS, appliesTo, checksFor, isLoopbackUrl, projectSides, readinessSide,
+  type ProjectSide, type ReadinessItem, type ReadinessSide, type ReadinessStatus,
 } from "@qa/shared";
 import type { Query } from "../../db/index.js";
 import { uptimeReadiness, uptimeStatus } from "../uptime/compute.js";
@@ -27,6 +31,9 @@ export interface ReadinessEvidence { runId: string | null; at: string; checks: A
 export interface ReadinessMark { state: "done" | "not_applicable"; note: string; evidenceUrl: string | null; by: string | null; at: string; expiresAt: string | null }
 export interface ReadinessRow {
   id: string; n: number; area: ReadinessItem["area"]; title: string; what: string; mode: ReadinessItem["mode"]; limit: string | null;
+  /** The kind of project the item is about */
+  side: ReadinessSide;
+  /** The checks that can verify it on this project */
   checks: string[]; status: ReadinessStatus;
   /** Why an item VeriQ checks isn't tested yet, when it's not just "no run yet" */
   reason?: string;
@@ -38,7 +45,13 @@ export interface ReadinessRow {
 interface Latest { plugin: string; readiness: Record<string, number>; run_id: string; at: Date }
 
 export async function computeReadiness(q: Query, projectId: string, environmentId: string | null, asOf = new Date()) {
-  const since = new Date(asOf.getTime() - READINESS_EVIDENCE_DAYS * DAY);
+  // What the project is (its stack, and whether an environment lists dashboards), and since when it counts its runs
+  const [project] = await q<{ stack: string; web_apps: boolean; counted_from: Date | null }>(
+    `select p.stack, p.counted_from, exists (select 1 from environments e where e.project_id = p.id and jsonb_array_length(e.web_apps) > 0) as web_apps from projects p where p.id = $1`, [projectId]);
+  const sides: ProjectSide[] = projectSides(project?.stack, { webApps: project?.web_apps });
+  // Evidence counts for 30 days, and never from before a fresh start
+  const window = new Date(asOf.getTime() - READINESS_EVIDENCE_DAYS * DAY);
+  const since = project?.counted_from && project.counted_from > window ? project.counted_from : window;
   const envFilter = "($4::uuid is null or r.environment_id = $4 or r.environment_id is null)";
   const args = [projectId, since, asOf, environmentId];
 
@@ -83,10 +96,10 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
      from readiness_marks m left join users u on u.id = m.marked_by where m.project_id = $1`, [projectId],
   )).map((m) => [m.item, m]));
 
-  const items: ReadinessRow[] = READINESS.map((item) => {
+  const all: ReadinessRow[] = READINESS.map((item) => {
     const m = marks.get(item.id);
     const mark: ReadinessMark | null = m ? { state: m.state, note: m.note, evidenceUrl: m.evidence_url, by: m.by, at: m.marked_at.toISOString(), expiresAt: m.expires_at?.toISOString() ?? null } : null;
-    const base = { id: item.id, n: item.n, area: item.area, title: item.title, what: item.what, mode: item.mode, limit: item.limit ?? null, checks: item.checks, mark };
+    const base = { id: item.id, n: item.n, area: item.area, title: item.title, what: item.what, mode: item.mode, limit: item.limit ?? null, side: readinessSide(item.id), checks: checksFor(item, sides), mark };
     if (m?.state === "not_applicable") return { ...base, status: "not_applicable", evidence: null, problems: [] };
 
     // Evidence: platform records, or the latest result of each check that exercised the item
@@ -114,6 +127,8 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
     if (m?.state === "done") return { ...base, status: m.expires_at && m.expires_at < asOf ? "expired" : "confirmed", evidence: null, problems: [] };
     return { ...base, status: "needs_evidence", evidence: null, problems: [] };
   });
+  // Items of another kind of project are left out, unless a run tested one or the team confirmed it
+  const items = all.filter((i) => appliesTo(i.side, sides) || i.evidence !== null || i.mark?.state === "done");
 
   const checklist = items.filter((i) => i.n > 0);
   const count = (list: ReadinessRow[], s: ReadinessStatus) => list.filter((i) => i.status === s).length;
@@ -121,6 +136,8 @@ export async function computeReadiness(q: Query, projectId: string, environmentI
   return {
     asOf: asOf.toISOString(),
     environmentId,
+    /** The project's stack, the kinds of project it is, and how many catalog items don't apply */
+    scope: { stack: project?.stack ?? null, sides, hidden: { checklist: all.filter((i) => i.n > 0).length - checklist.length, beyond: all.filter((i) => i.n === 0).length - items.filter((i) => i.n === 0).length } },
     summary: {
       total: checklist.length, applicable,
       verified: count(checklist, "verified"), confirmed: count(checklist, "confirmed"),
