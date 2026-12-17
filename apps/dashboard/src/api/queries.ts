@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "./client";
-import type { UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
+import type { CheckAccuracy, UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -20,6 +20,7 @@ export const keys = {
   run: (o: string, p: string, r: string) => ["org", o, "project", p, "run", r] as const,
   issues: (o: string, p: string, f: object) => ["org", o, "project", p, "issues", f] as const,
   issue: (o: string, p: string, i: string) => ["org", o, "project", p, "issue", i] as const,
+  checks: (o: string, p: string) => ["org", o, "project", p, "checks"] as const,
   deployments: (o: string, p: string) => ["org", o, "project", p, "deployments"] as const,
   jobs: (o: string, p: string) => ["org", o, "project", p, "jobs"] as const,
   schedules: (o: string, p: string) => ["org", o, "project", p, "schedules"] as const,
@@ -59,13 +60,13 @@ export const useApiKeys = (o: string, p: string, enabled = true) =>
   useQuery({ queryKey: keys.apiKeys(o, p), queryFn: () => api<{ apiKeys: ApiKey[] }>("GET", `/orgs/${o}/projects/${p}/api-keys`).then((r) => r.apiKeys), enabled });
 export const useRuns = (o: string, p: string) => useQuery({ queryKey: keys.runs(o, p), queryFn: () => api<{ runs: Run[] }>("GET", `/orgs/${o}/projects/${p}/runs?limit=50`).then((r) => r.runs) });
 export const useRun = (o: string, p: string, r: string) => useQuery({ queryKey: keys.run(o, p, r), queryFn: () => api<{ run: RunDetail }>("GET", `/orgs/${o}/projects/${p}/runs/${r}`).then((x) => x.run) });
-export const useIssues = (o: string, p: string, f: { status: string; severity?: string }) =>
+export const useIssues = (o: string, p: string, f: { status: string; severity?: string; review?: string }) =>
   useQuery({
     queryKey: keys.issues(o, p, f),
     queryFn: () =>
-      api<{ issues: Issue[]; counts: Array<{ status: string; severity: string; n: number }> }>(
+      api<{ issues: Issue[]; counts: Array<{ status: string; severity: string; n: number }>; unreviewed: number }>(
         "GET",
-        `/orgs/${o}/projects/${p}/issues?status=${f.status}${f.severity ? `&severity=${f.severity}` : ""}&limit=500`,
+        `/orgs/${o}/projects/${p}/issues?status=${f.status}${f.severity ? `&severity=${f.severity}` : ""}${f.review && f.review !== "all" ? `&review=${f.review}` : ""}&limit=500`,
       ),
   });
 export const useIssue = (o: string, p: string, i: string | undefined) =>
@@ -113,6 +114,9 @@ export const useUatRelease = (o: string, p: string, r: string) =>
 /** Refreshed every minute: the monitor checks every minute */
 export const useUptime = (o: string, p: string) =>
   useQuery({ queryKey: keys.uptime(o, p), queryFn: () => api<{ environments: UptimeEnvironment[] }>("GET", `/orgs/${o}/projects/${p}/uptime`).then((r) => r.environments), refetchInterval: 60_000 });
+export const useChecks = (o: string, p: string) =>
+  useQuery({ queryKey: keys.checks(o, p), queryFn: () => api<{ checks: CheckAccuracy[]; rules: { promoteMinReviewed: number; promoteMaxNoise: number; demoteMinReviewed: number; demoteMinNoise: number } }>("GET", `/orgs/${o}/projects/${p}/checks`) });
+
 export const useReadiness = (o: string, p: string, env: string) =>
   useQuery({ queryKey: [...keys.readiness(o, p), env], queryFn: () => api<{ readiness: Readiness }>("GET", `/orgs/${o}/projects/${p}/readiness${env ? `?environmentId=${env}` : ""}`).then((r) => r.readiness) });
 

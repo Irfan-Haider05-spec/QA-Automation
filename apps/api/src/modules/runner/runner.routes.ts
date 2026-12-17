@@ -5,6 +5,7 @@
  *   POST /runner/runs                                upload a finished run
  *   POST /runner/deployments                         "this version is now live" (before a post-deploy run)
  *   GET  /runner/environments/:id/credentials        test-account passwords, for keys with credentials:read
+ *   GET  /runner/decisions                           issues the team accepted or ignored, checks made blocking or advisory
  */
 import { Router, type Request } from "express";
 import { DeploymentUploadSchema, RunUploadSchema } from "@qa/shared";
@@ -13,6 +14,7 @@ import { ApiError, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps, scoped } from "../../lib/context.js";
 import type { Query } from "../../db/index.js";
 import { ingestRun } from "./ingest.js";
+import { loadDecisions } from "../../lib/review.js";
 import { actionBundle } from "../../lib/action-bundle.js";
 import { queueRunNotifications } from "../../lib/notify/events.js";
 
@@ -81,6 +83,21 @@ RunnerRouter.post(
       orgId: runner.orgId,
       runUrl: appUrl ? `${appUrl}/o/${runner.orgId}/projects/${runner.projectId}/runs/${out.runId}` : null,
     });
+  }),
+);
+
+/** Applied by the run before its gate, so an issue ignored on the dashboard doesn't fail the next pull request */
+RunnerRouter.get(
+  "/decisions",
+  authApiKey("runs:write"),
+  validate({}),
+  handle(async (req, res) => {
+    const decisions = await scoped(req, async (q) => {
+      const d = await loadDecisions(q, req.runner!.projectId);
+      await touchKey(q, req);
+      return d;
+    });
+    res.set("cache-control", "no-store").json(decisions);
   }),
 );
 

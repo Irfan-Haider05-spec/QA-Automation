@@ -14,7 +14,8 @@ export interface RunSummary {
   selectionReason: string;
   requests: number;
   results: PluginResult[];
-  gate: { failOn: Severity; passed: boolean; blocking: number; envError?: string };
+  /** advisory: findings at failOn or above from advisory checks (beta, or made advisory), not counted */
+  gate: { failOn: Severity; passed: boolean; blocking: number; envError?: string; advisory?: number };
   git?: { sha?: string; ref?: string; pr?: string; repo?: string; ciUrl?: string };
 }
 
@@ -49,7 +50,8 @@ export function markdown(s: RunSummary): string {
   if (s.gate.envError) lines.push(`\n**Environment problem:** ${s.gate.envError}`);
   lines.push(
     `\n**Gate:** ${s.gate.passed ? "passed" : `failed: ${s.gate.blocking} new finding(s) at ${s.gate.failOn} or above; ${errors} errored check(s)`} · ` +
-      `critical ${c.critical} · high ${c.high} · medium ${c.medium} · low ${c.low} · known ${known}`,
+      `critical ${c.critical} · high ${c.high} · medium ${c.medium} · low ${c.low} · known ${known}` +
+      (s.gate.advisory ? ` · ${s.gate.advisory} advisory (beta checks, not counted)` : ""),
   );
   lines.push(`\nTarget: \`${s.target ?? "static only"}\` · routes ${s.routesSelected}/${s.routesTotal} (${s.selectionReason}) · ${s.requests} requests · ${(s.durationMs / 1000).toFixed(0)}s`);
   lines.push(`\n| Plugin | Status | Findings | Time |\n|---|---|---|---|`);
@@ -60,7 +62,7 @@ export function markdown(s: RunSummary): string {
   const top = sortFindings(all.filter((f) => !f.known)).slice(0, 15);
   if (top.length) {
     lines.push(`\n### New findings`);
-    for (const f of top) lines.push(`- **${f.severity}** · ${f.title} · \`${f.target}\` _(${f.plugin}, ${f.fingerprint})_`);
+    for (const f of top) lines.push(`- **${f.severity}**${f.advisory ? " (advisory)" : ""} · ${f.title} · \`${f.target}\` _(${f.plugin}, ${f.fingerprint})_`);
     if (all.filter((f) => !f.known).length > top.length) lines.push(`- …and ${all.filter((f) => !f.known).length - top.length} more in the full report`);
   }
   lines.push(`\nFull report: \`report.html\` in the run artifacts.`);
@@ -78,6 +80,7 @@ export function html(s: RunSummary): string {
       const ev = f.evidence ?? {};
       const evParts = [
         f.flaky ? `<div><b>Flaky:</b> failure followed by success; excluded from the gate.</div>` : "",
+        f.advisory ? `<div><b>Advisory:</b> this check is in beta or the project made it advisory; reported, not counted by the gate.</div>` : "",
         f.confidence ? `<div><b>Confidence</b> ${esc(f.confidence)}</div>` : "",
         f.cwe?.length ? `<div><b>CWE</b> ${esc(f.cwe.join(", "))}</div>` : "",
         f.remediation ? `<div><b>Remediation</b> ${esc(f.remediation)}</div>` : "",
@@ -89,7 +92,7 @@ export function html(s: RunSummary): string {
         ev.image ? `<a href="${esc(ev.image)}" target="_blank"><img class="shot" loading="lazy" src="${esc(ev.image)}" alt="Screenshot for this finding"></a>` : "",
       ].join("");
       return `<tr class="sev-${f.severity}${f.known ? " known" : ""}" data-sev="${f.severity}" data-known="${f.known ? 1 : 0}">
-<td><span class="pill ${f.severity}">${f.severity}</span>${f.known ? '<span class="pill k">known</span>' : ""}</td>
+<td><span class="pill ${f.severity}">${f.severity}</span>${f.known ? '<span class="pill k">known</span>' : ""}${f.advisory ? '<span class="pill k">advisory</span>' : ""}</td>
 <td><div class="t">${esc(f.title)}</div><div class="tg"><code>${esc(f.target)}</code></div>${f.detail ? `<p>${esc(f.detail)}</p>` : ""}${f.known ? `<p class="kn">Known: ${esc(f.known.reason)}</p>` : ""}
 ${evParts ? `<details><summary>Evidence</summary>${evParts}</details>` : ""}</td>
 <td>${esc(f.plugin)}<div class="fp">${esc(f.category)} · ${esc(f.fingerprint)}</div></td></tr>`;
@@ -130,7 +133,7 @@ ${s.gate.envError ? `<div class="box" style="padding:12px 14px"><b>Environment p
 <div class="tiles">
 <div class="tile critical"><b>${c.critical}</b>critical</div><div class="tile high"><b>${c.high}</b>high</div><div class="tile medium"><b>${c.medium}</b>medium</div><div class="tile low"><b>${c.low}</b>low</div>
 <div class="tile"><b>${c.info}</b>info</div><div class="tile"><b>${known}</b>known</div><div class="tile"><b>${s.routesSelected}/${s.routesTotal}</b>routes tested</div><div class="tile"><b>${s.requests}</b>requests</div></div>
-<p class="muted" style="margin:0">Gate fails on new findings at <b>${esc(s.gate.failOn)}</b> or above. Route selection: ${esc(s.selectionReason)}.</p>
+<p class="muted" style="margin:0">Gate fails on new findings at <b>${esc(s.gate.failOn)}</b> or above${s.gate.advisory ? `; ${s.gate.advisory} more from advisory (beta) checks are reported, not counted` : ""}. Route selection: ${esc(s.selectionReason)}.</p>
 <div><h2>Plugins</h2><div class="box"><table><thead><tr><th>Plugin</th><th>Status</th><th>New</th><th>Time</th><th>Notes</th></tr></thead><tbody>${pluginRows}</tbody></table></div></div>
 <div><h2>Findings</h2>
 <div class="filters"><label><input type="checkbox" id="hideKnown"> Hide known</label>

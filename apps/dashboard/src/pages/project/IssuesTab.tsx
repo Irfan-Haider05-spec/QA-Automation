@@ -6,7 +6,7 @@ import type { IssueDetail, Severity } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Empty, ErrorAlert, Field, IssueStatusLabel, Loading, SeverityLabel, useToast, When } from "../../components/ui";
 import { Evidence, FoundBy } from "./RunDetail";
-import { checkInfo } from "@qa/shared";
+import { checkInfo, VERDICT_LABELS } from "@qa/shared";
 import { IssueDiscussion } from "./Collaboration";
 
 const STATUSES: Array<[string, string]> = [["open", "Open"], ["known", "Accepted"], ["ignored", "Ignored"], ["fixed", "Fixed"], ["all", "All"]];
@@ -65,6 +65,57 @@ function Triage({ issue }: { issue: IssueDetail }) {
   );
 }
 
+/**
+ * A person's review: whether the issue is a real problem. It measures how accurate each check is,
+ * and a false positive or "not applicable" also ignores the issue, so runs stop failing on it.
+ */
+function Review({ issue }: { issue: IssueDetail }) {
+  const { orgId, can } = useCurrentOrg();
+  const { projectId = "" } = useParams();
+  const toast = useToast();
+  const [mode, setMode] = useState<"false_positive" | "not_applicable" | null>(null);
+  const [reason, setReason] = useState("");
+  const prefix = ["org", orgId, "project", projectId];
+  const patch = useAction((b: Record<string, unknown>) => api("PATCH", `/orgs/${orgId}/projects/${projectId}/issues/${issue.id}`, b), [prefix]);
+  useEffect(() => { setMode(null); setReason(""); patch.reset(); }, [issue.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allowed = can("issues.triage");
+  const run = async (b: Record<string, unknown>, msg: string) => {
+    if (await patch.mutateAsync(b).then(() => true).catch(() => false)) { toast(msg); setMode(null); setReason(""); }
+  };
+  return (
+    <section style={{ display: "grid", gap: 10 }} aria-label="Review">
+      <h3 style={{ marginTop: 6 }}>Review</h3>
+      {issue.verdict ? (
+        <div className="alert">
+          <b>{VERDICT_LABELS[issue.verdict]}</b>{issue.verdictReason && <> · {issue.verdictReason}</>}
+          <div className="small muted">{issue.verdictByName ?? "Someone"} · <When at={issue.verdictAt} /></div>
+        </div>
+      ) : (
+        <p className="small muted">Not reviewed yet. Your review tells VeriQ how accurate the {checkInfo(issue.plugin).name} check is on this project.</p>
+      )}
+      {allowed && (mode ? (
+        <form className="form" onSubmit={(e) => { e.preventDefault(); run({ verdict: mode, reason: reason.trim() }, mode === "false_positive" ? "Marked as a false positive" : "Marked as not applicable"); }}>
+          <Field label={mode === "false_positive" ? "Why is this not a real problem?" : "Why doesn't this apply here?"} hint="The issue is also ignored with this reason, so runs stop failing on it.">
+            {(id) => <textarea id={id} className="input" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} maxLength={1000} />}
+          </Field>
+          <div className="btn-row">
+            <Button variant="primary" type="submit" busy={patch.isPending}>{mode === "false_positive" ? "Mark false positive" : "Mark not applicable"}</Button>
+            <Button type="button" onClick={() => setMode(null)}>Cancel</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="btn-row">
+          {issue.verdict !== "confirmed" && <Button onClick={() => run({ verdict: "confirmed" }, "Marked as a real problem")} busy={patch.isPending}>Real problem</Button>}
+          {issue.verdict !== "false_positive" && <Button onClick={() => setMode("false_positive")}>False positive</Button>}
+          {issue.verdict !== "not_applicable" && <Button onClick={() => setMode("not_applicable")}>Not applicable</Button>}
+          {issue.verdict && <Button variant="ghost" onClick={() => run({ verdict: null }, "Review removed")} busy={patch.isPending}>Remove review</Button>}
+        </div>
+      ))}
+      <ErrorAlert error={patch.error} />
+    </section>
+  );
+}
+
 function IssuePanel({ issueId }: { issueId: string }) {
   const { orgId } = useCurrentOrg();
   const { projectId = "" } = useParams();
@@ -102,6 +153,7 @@ function IssuePanel({ issueId }: { issueId: string }) {
             <dt>Fingerprint</dt><dd className="mono">{q.data!.fingerprint}</dd>
           </dl>
           <Triage issue={q.data!} />
+          <Review issue={q.data!} />
           <IssueDiscussion key={issueId} issueId={issueId} />
           {q.data!.history[0] && (
             <div style={{ display: "grid", gap: 8 }}>
@@ -123,7 +175,8 @@ export function IssuesTab() {
   const nav = useNavigate();
   const [status, setStatus] = useState("open");
   const [severity, setSeverity] = useState<Severity | "">("");
-  const q = useIssues(orgId, projectId, { status, severity: severity || undefined });
+  const [review, setReview] = useState<"all" | "unreviewed" | "reviewed">("all");
+  const q = useIssues(orgId, projectId, { status, severity: severity || undefined, review });
   const base = `/o/${orgId}/projects/${projectId}`;
   const countBy = (st: string) => (q.data?.counts ?? []).filter((c) => st === "all" || c.status === st).reduce((n, c) => n + c.n, 0);
   return (
@@ -138,9 +191,15 @@ export function IssuesTab() {
             <option value="">All severities</option>
             {SEVS.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
           </select>
+          <label className="sr-only" htmlFor="review-filter">Review</label>
+          <select id="review-filter" className="input" style={{ width: 190 }} value={review} onChange={(e) => setReview(e.target.value as typeof review)}>
+            <option value="all">Reviewed or not</option>
+            <option value="unreviewed">Not reviewed{q.data ? ` (${q.data.unreviewed} open)` : ""}</option>
+            <option value="reviewed">Reviewed</option>
+          </select>
         </div>
         {q.isLoading ? <Loading /> : q.error ? <div className="panel-body"><ErrorAlert error={q.error} /></div> : !q.data!.issues.length ? (
-          <Empty title={status === "open" ? "No open issues" : "Nothing here"}>{status === "open" ? "Every finding from recent runs is fixed, accepted or ignored." : "No issues match these filters."}</Empty>
+          <Empty title={status === "open" && review === "all" ? "No open issues" : "Nothing here"}>{status === "open" && review === "all" ? "Every finding from recent runs is fixed, accepted or ignored." : "No issues match these filters."}</Empty>
         ) : (
           <div className="table-wrap">
             <table className="table">
@@ -151,7 +210,7 @@ export function IssuesTab() {
                     <td className={`edge ${i.severity}`}><span /></td>
                     <td>
                       <Link to={`${base}/issues/${i.id}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 600, color: "var(--ink)" }}>{i.title}</Link>
-                      <div className="small muted"><span className={`sev ${i.severity}`} style={{ fontWeight: 500 }}>{i.severity}</span> · {checkInfo(i.plugin).name} · <span className="mono">{i.target}</span>{i.assigneeName && <> · {i.assigneeName}</>}</div>
+                      <div className="small muted"><span className={`sev ${i.severity}`} style={{ fontWeight: 500 }}>{i.severity}</span> · {checkInfo(i.plugin).name} · <span className="mono">{i.target}</span>{i.assigneeName && <> · {i.assigneeName}</>}{i.verdict && <> · <b>{VERDICT_LABELS[i.verdict]}</b></>}</div>
                     </td>
                     <td className="nowrap"><IssueStatusLabel status={i.status} /></td>
                     <td className="num">{i.occurrences}</td>

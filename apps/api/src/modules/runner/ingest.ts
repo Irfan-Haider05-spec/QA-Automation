@@ -103,7 +103,7 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
       if (seen.has(f.fingerprint)) continue;
       seen.add(f.fingerprint);
       findingCount++;
-      const evidence = { ...f.evidence, veriq: { confidence: f.confidence, cwe: f.cwe, owasp: f.owasp, remediation: f.remediation, flaky: f.flaky ?? false } };
+      const evidence = { ...f.evidence, veriq: { confidence: f.confidence, cwe: f.cwe, owasp: f.owasp, remediation: f.remediation, flaky: f.flaky ?? false, advisory: f.advisory ?? false } };
       if (f.flaky || f.category === "env") {
         // Keep transient failures and setup problems visible on the run without opening or
         // reopening issues. Their fingerprints remain seen so such a run cannot mark a real issue fixed.

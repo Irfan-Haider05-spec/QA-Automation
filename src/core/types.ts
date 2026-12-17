@@ -71,6 +71,8 @@ export interface Finding {
   owasp?: string[];
   remediation?: string;
   flaky?: boolean;
+  /** Filled by the gate: the check is in beta or the project made it advisory, so this is reported but not counted */
+  advisory?: boolean;
   /** Production-readiness items this finding is about (src/core/readiness.ts fills it) */
   readiness?: string[];
 }

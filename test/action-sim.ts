@@ -107,9 +107,12 @@ let envWebApps: unknown[] | null = null;
 let envDeployWords: { own: string[]; others: string[] } | null = null;
 /** The project's Cloudflare token in VeriQ (CI setup); null: none set */
 let platformCloudflare: string | null = null;
+/** The team's dashboard decisions; until set, the platform answers 404 like a server without the endpoint */
+let platformDecisions: unknown = null;
 const platform = await fakeServer((r, res) => {
   if (r.auth !== `Bearer ${KEY}`) return json(res, 401, { error: { message: "Invalid or revoked API key" } });
   if (r.method === "GET" && r.url === "/api/v1/runner/cloudflare") return json(res, 200, { token: platformCloudflare });
+  if (r.method === "GET" && r.url === "/api/v1/runner/decisions" && platformDecisions) return json(res, 200, platformDecisions);
   if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}` && (envWebApps || envDeployWords)) return json(res, 200, { environment: { id: ENV_ID, name: "staging", apiBaseUrl: null, webApps: envWebApps ?? [], deployWords: envDeployWords ?? { own: [], others: [] } } });
   if (r.method === "GET" && r.url === `/api/v1/runner/environments/${ENV_ID}/credentials`) {
     return json(res, 200, { credentials: [
@@ -246,6 +249,7 @@ try {
   check(/Test accounts from the platform: merchantA, merchantB, admin/.test(r1.stdout), "PR run: platform accounts filled the config");
   check(/Couldn't read the environment's dashboards from the platform \(.*404.*\): using the ones in the config/.test(r1.stdout) && !/Dashboards from the platform/.test(r1.stdout), "PR run: a platform that can't list the dashboards leaves the config's, with a warning");
   check(/::error file=backend\/src\/[^,]+,line=\d+,title=QA /.test(r1.stdout), "PR run: inline annotations point at files relative to the repo root");
+  check(/Couldn't read the team's decisions from VeriQ \(.*404.*\): the gate uses the local known-issues file only/.test(r1.stdout), "PR run: a platform without decisions leaves the local known-issues file, with a warning");
   check(r1.summary.includes("<!-- qa-agent-report -->") && r1.summary.includes("Open this run on the QA platform"), "PR run: job summary with a link to the platform");
   const mine = comments.filter((c) => c.body.includes("<!-- qa-agent-report -->"));
   check(mine.length === 1 && mine[0].body.includes("https://qa.example.com/o/o/projects/p/runs/33333333"), "PR run: one PR comment, linking to the run");
@@ -256,6 +260,18 @@ try {
   github.log.length = 0;
   await runStep_(base, pr);
   check(comments.filter((c) => c.body.includes("<!-- qa-agent-report -->")).length === 1 && github.log.some((x) => x.method === "PATCH"), "second PR run: the same comment is updated");
+
+  // 2b. The team marked every blocking finding of that run a false positive on the dashboard: the next run passes
+  const blockingUp = up1.results.flatMap((x: any) => x.findings).filter((f: any) => !f.known && !f.flaky && !f.advisory && ["critical", "high"].includes(f.severity) && f.category !== "env");
+  platformDecisions = { issues: blockingUp.map((f: any) => ({ fingerprint: f.fingerprint, status: "ignored", reason: "Planted on purpose in the fixture", until: null, verdict: "false_positive" })), checks: {} };
+  platform.log.length = 0;
+  const r2b = await runStep_(base, pr);
+  const up2b = platform.log.find((x) => x.url === "/api/v1/runner/runs")!.body;
+  const marked = up2b.results.flatMap((x: any) => x.findings).filter((f: any) => f.known?.reason?.startsWith("False positive (marked in VeriQ): Planted on purpose"));
+  check(blockingUp.length > 0 && r2b.outputs.code === "0" && up2b.gate.passed && marked.length >= blockingUp.length,
+    `PR run after the team's review: false positives marked on the dashboard don't fail the gate (code=${r2b.outputs.code}, ${marked.length}/${blockingUp.length} marked)`);
+  check(new RegExp(`Team decisions from VeriQ: ${blockingUp.length} accepted or ignored issue\\(s\\), 0 check setting\\(s\\)`).test(r2b.stdout), "PR run: the decisions it applied are logged");
+  platformDecisions = null;
 
   // 3. After a staging deploy
   platform.log.length = 0;

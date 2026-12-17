@@ -530,6 +530,12 @@ steps and mongo-indexes live mode against the real server.
   - What no tool can test, the team confirms, and it expires after 90 days.
   - Client reports and share links carry the statuses only.
   - Every item VeriQ tests names its checks; none is "in development" any more.
+- Reviewing findings (improvement Phase 1): every issue can be reviewed as a real problem, a
+  false positive or not applicable. False positives and accepted or ignored issues reach the
+  gate of the next CI and hosted run. Ten beta checks (code patterns, not yet measured on
+  customer projects) are advisory: reported, not failing the gate. The Checks tab shows each
+  check's reviews and noise, and owners choose blocking or advisory (qa.config.ts can too). Not
+  yet measured on Rewaldo: the accuracy numbers start at zero.
 - Operations, repository and privacy checks: time limits and retries on calls to other services,
   scheduled jobs that check in, the error tracker, JSON logs with request ids, over-broad
   permissions in infrastructure and workflow files and an administrator database user, the main

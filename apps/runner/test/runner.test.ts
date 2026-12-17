@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { startApi, signup, type TestApi } from "../../api/test/helpers.js";
 import { PlatformClient } from "../src/platform.js";
 import { processOne } from "../src/loop.js";
-import { buildConfig, pluginsFor, MAX_REQUESTS_PER_MINUTE, type ClaimPayload } from "../src/job.js";
+import { buildConfig, knownIssuesFile, pluginsFor, MAX_REQUESTS_PER_MINUTE, type ClaimPayload } from "../src/job.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const TOKEN = "runner-token-for-tests-0123456789abcdef";
@@ -179,4 +179,28 @@ test("config builder: logins only in env vars, capped rate, write tests only on 
   // Dashboard only, no profile: only web checks
   assert.deepEqual(pluginsFor({ ...p, profile: null, checks: { api: false, web: true } }), ["web-crawl", "web-a11y", "web-caching", "web-debounce", "web-error-states", "lighthouse", "cold-start", "zap-baseline"]);
   assert.deepEqual(pluginsFor({ ...p, job: { ...p.job, suite: "staging" } }), ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "web-crawl", "web-caching"]);
+});
+
+test("the team's dashboard decisions reach the hosted run: known issues file and gate lists", () => {
+  const p: ClaimPayload = {
+    job: { id: "00000000-0000-4000-8000-000000000003", suite: "staging", trigger: "manual", attempts: 1 },
+    project: { id: "p", name: "Shop" },
+    environment: { id: "e", name: "staging", apiBaseUrl: null, webApps: [{ name: "admin", baseUrl: "https://shop.test/admin", loginPath: "/login" }], disposable: false, domain: "shop.test" },
+    profile: null, checks: { api: false, web: true }, accounts: [],
+  };
+  // An older platform sends no decisions: nothing accepted, every check follows its tier
+  assert.deepEqual(JSON.parse(knownIssuesFile(p)), { issues: [] });
+  assert.deepEqual(buildConfig(p, "/tmp/x").config.gate, { failOn: "high" });
+  const decided: ClaimPayload = { ...p, decisions: {
+    issues: [{ fingerprint: "aaaaaa111111", status: "ignored", reason: "Public by design", until: null, verdict: "false_positive" },
+      { fingerprint: "bbbbbb222222", status: "known", reason: "Fix in March", until: "2999-03-01", verdict: null }],
+    checks: { "web-caching": "advisory", "row-locking": "blocking", "web-a11y": "advisory" },
+  } };
+  assert.deepEqual(JSON.parse(knownIssuesFile(decided)).issues, [
+    { fingerprint: "aaaaaa111111", title: "False positive (marked in VeriQ)", reason: "False positive (marked in VeriQ): Public by design" },
+    { fingerprint: "bbbbbb222222", title: "Accepted in VeriQ", reason: "Accepted in VeriQ: Fix in March", until: "2999-03-01" },
+  ]);
+  assert.deepEqual(buildConfig(decided, "/tmp/x").config.gate, { failOn: "high", blocking: ["row-locking"], advisory: ["web-a11y", "web-caching"] });
+  // Decisions in the wrong shape stop the job before anything runs
+  assert.throws(() => pluginsFor({ ...p, decisions: { issues: [{ fingerprint: "x" }], checks: {} } as any }), /decisions from the platform are not in the expected shape/);
 });

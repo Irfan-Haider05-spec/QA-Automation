@@ -18,6 +18,7 @@ import { audit, deps } from "../../lib/context.js";
 import { withContext, type Query } from "../../db/index.js";
 import { ingestRun } from "../runner/ingest.js";
 import { readiness } from "../jobs/readiness.js";
+import { loadDecisions } from "../../lib/review.js";
 import { queueJobError, queueRunNotifications } from "../../lib/notify/events.js";
 import { ArtifactUploadSchema, storeArtifact } from "../artifacts/artifacts.routes.js";
 import { recordRunUsage } from "../../lib/billing.js";
@@ -101,6 +102,8 @@ HostedRouter.post(
         profile: profile?.profile ?? null,
         checks: { api: r.api, web: r.web },
         accounts: creds.map((c) => ({ name: c.name, role: c.role, identifier: c.identifier, device: c.device, secret: vault.decrypt(c.secret_blob, `${job.org_id}:${c.id}`) })),
+        // The team's dashboard decisions, applied before the run's gate
+        decisions: await loadDecisions(q, job.project_id),
       };
     });
     res.set("cache-control", "no-store").json(payload);

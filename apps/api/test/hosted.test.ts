@@ -119,6 +119,8 @@ test("claim → heartbeat → complete stores a hosted run; one running job per 
   assert.equal(c.body.profile.routes.length, 5);
   assert.deepEqual(c.body.checks, { api: true, web: false });
   assert.deepEqual(c.body.accounts.map((a: any) => [a.name, a.secret]), [["merchantA", "s3cret-A"]]);
+  // The team's dashboard decisions travel with the job (test/review.test.ts covers their content)
+  assert.deepEqual(c.body.decisions, { issues: [], checks: {} });
   // Same environment is busy: the nightly job waits even for another runner
   assert.equal((await hosted("POST", "/jobs/claim", undefined, runner("runner-2"))).status, 204);
   // Another runner can't touch this job

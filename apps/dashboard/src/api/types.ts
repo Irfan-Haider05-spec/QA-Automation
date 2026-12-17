@@ -54,6 +54,15 @@ export interface Issue {
   id: string; fingerprint: string; plugin: string; severity: Severity; category: string; title: string; target: string; status: IssueStatus;
   statusReason: string | null; statusUntil: string | null; assigneeId: string | null; assigneeName: string | null; firstSeenAt: string; lastSeenAt: string;
   occurrences: number; firstSeenRunId: string | null; lastSeenRunId: string | null;
+  /** A person's review: a real problem, a false positive or not applicable */
+  verdict: Verdict | null; verdictReason: string | null; verdictAt: string | null; verdictByName: string | null;
+}
+export type Verdict = "confirmed" | "false_positive" | "not_applicable";
+export type CheckGate = "blocking" | "advisory";
+/** A check's reviews on a project and whether it may fail the gate (GET …/checks) */
+export interface CheckAccuracy {
+  plugin: string; name: string; tier: "stable" | "beta"; betaReason: string | null; setting: CheckGate | null; gate: CheckGate;
+  issues: number; unreviewed: number; confirmed: number; falsePositive: number; notApplicable: number; noise: number | null; suggestion: "block" | "advise" | null;
 }
 export interface IssueOccurrence { id: string; runId: string; runAt: string; suite: string; detail: string | null; evidence: Record<string, any> | null }
 export interface IssueDetail extends Issue { history: IssueOccurrence[] }

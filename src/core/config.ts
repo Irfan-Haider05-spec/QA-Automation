@@ -143,7 +143,11 @@ export interface QaConfig {
   envDrift: { ignoreKeys: string[] };
   fuzz: { maxExamples: number; account: string };
   suites: Record<Suite, string[]>;
-  gate: { failOn: Severity };
+  /**
+   * failOn: the lowest severity that fails the gate. blocking / advisory: checks whose findings
+   * do or don't count, whatever their tier or the dashboard says (beta checks are advisory by default).
+   */
+  gate: { failOn: Severity; blocking?: string[]; advisory?: string[] };
   /** Allow plugins to send POST/PATCH/DELETE with real tokens. Only true on throwaway databases. */
   allowMutations: boolean;
   knownIssuesFile: string;
@@ -324,6 +328,16 @@ async function autoBackend(config: QaConfig, user: UserConfig) {
 export const defaultLoginTemplate = (device?: string): Record<string, string> =>
   ({ identifier: "{{identifier}}", password: "{{password}}", ...(device ? { device: "{{device}}" } : {}) });
 
+/** gate.blocking / gate.advisory: lists of check names, none in both */
+function checkGatePolicy(g: QaConfig["gate"]) {
+  for (const key of ["blocking", "advisory"] as const) {
+    const list = g[key];
+    if (list !== undefined && (!Array.isArray(list) || list.some((n) => typeof n !== "string" || !n.trim()))) throw new Error(`gate.${key} must be a list of check names`);
+  }
+  const both = (g.blocking ?? []).filter((n) => g.advisory?.includes(n));
+  if (both.length) throw new Error(`gate.blocking and gate.advisory both name ${both.join(", ")}; keep each check in one list`);
+}
+
 export async function loadConfig(
   configPath: string,
   overrides: Partial<{ baseUrl: string; backendDir: string; allowMutations: boolean; platformAccounts: PlatformAccount[]; platformWebApps: PlatformWebApp[] }>,
@@ -358,6 +372,7 @@ export async function loadConfig(
     lighthouse: { ...DEFAULTS.lighthouse, ...(user.lighthouse ?? {}), thresholds: { ...DEFAULTS.lighthouse.thresholds, ...(user.lighthouse?.thresholds ?? {}) } },
     load: { ...DEFAULTS.load, ...(user.load ?? {}), thresholds: { ...DEFAULTS.load.thresholds, ...(user.load?.thresholds ?? {}) } },
   } as QaConfig;
+  checkGatePolicy(config.gate);
   const configDir = path.dirname(abs);
   if (config.login.customScript) config.login.customScript = path.resolve(configDir, config.login.customScript);
   if (overrides.backendDir) config.backend.dir = overrides.backendDir;

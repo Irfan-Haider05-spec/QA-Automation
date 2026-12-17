@@ -13,10 +13,10 @@ import { HttpClient } from "./core/http.js";
 import { AuthProvider } from "./core/auth.js";
 import { runPlugins, targetNeeded } from "./core/runner.js";
 import { exportUptimeHistory, resolveStorePath } from "./core/observation-history.js";
-import { gate, loadKnownIssues, triage, writeBaseline } from "./core/triage.js";
+import { gate, loadKnownIssues, mergeKnown, triage, writeBaseline } from "./core/triage.js";
 import { writeReports, type RunSummary } from "./core/report.js";
-import { allowIps, removeRules, CloudflareError, type AllowedRule } from "@qa/shared";
-import { fetchAccounts, fetchCloudflareToken, fetchDeployWords, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
+import { allowIps, checkGate, knownFromDecisions, removeRules, CloudflareError, type AllowedRule, type Decisions } from "@qa/shared";
+import { fetchAccounts, fetchCloudflareToken, fetchDecisions, fetchDeployWords, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
@@ -103,6 +103,23 @@ async function platformAccounts() {
   const accounts = await fetchAccounts(p, p.environmentId);
   if (process.env.GITHUB_ACTIONS === "true") for (const a of accounts) console.log(`::add-mask::${a.secret}`);
   return accounts;
+}
+
+/**
+ * The team's decisions on the dashboard (accepted and ignored issues, blocking/advisory checks),
+ * applied before the gate. Without them the run still works, from the local known-issues file.
+ */
+async function platformDecisions(): Promise<Decisions | undefined> {
+  const p = platform();
+  if (!p || process.env.QA_PLATFORM_DECISIONS === "false") return undefined;
+  try {
+    const d = await fetchDecisions(p);
+    log.info(`Team decisions from VeriQ: ${d.issues.length} accepted or ignored issue(s), ${Object.keys(d.checks).length} check setting(s)`);
+    return d;
+  } catch (e) {
+    log.warn(`Couldn't read the team's decisions from VeriQ (${(e as Error).message}): the gate uses the local known-issues file only`);
+    return undefined;
+  }
 }
 
 /** A run tied to a platform environment takes its dashboards from there (QA_PLATFORM_WEB=false keeps the file's) */
@@ -230,13 +247,17 @@ async function cmdRun() {
 
   let results = await runPlugins(plugins, ctx);
   const knownFile = path.resolve(configDir, config.knownIssuesFile);
-  results = triage(results, loadKnownIssues(knownFile));
+  const decisions = await platformDecisions();
+  const fromPlatform = decisions ? knownFromDecisions(decisions) : [];
+  const known = () => mergeKnown(loadKnownIssues(knownFile), fromPlatform);
+  results = triage(results, known());
   if (opt.baseline) {
-    const n = writeBaseline(knownFile, results, loadKnownIssues(knownFile));
+    const n = writeBaseline(knownFile, results, loadKnownIssues(knownFile), new Set(fromPlatform.map((k) => k.fingerprint)));
     log.info(`Baseline written: ${n} known issue(s) in ${knownFile}`);
-    results = triage(results, loadKnownIssues(knownFile));
+    results = triage(results, known());
   }
-  const g = gate(results, config.gate.failOn);
+  const g = gate(results, config.gate.failOn, (plugin) => checkGate(plugin, config.gate, decisions?.checks));
+  if (g.advisory.length) log.info(`${g.advisory.length} finding(s) at ${config.gate.failOn} or above come from advisory checks (beta, or made advisory): reported, not counted by the gate`);
   // The code could not be tested (a test account couldn't log in…): an environment problem, not code findings
   if (!envError && g.setup.length) {
     envError = g.setup.map((f) => f.title).join("; ").slice(0, 1000);
@@ -248,7 +269,7 @@ async function cmdRun() {
     startedAt: new Date(started).toISOString(), durationMs: Date.now() - started,
     routesTotal: routes.length, routesSelected: targetRoutes.length, selectionReason,
     requests: ctx.http?.requestCount ?? 0, results,
-    gate: { failOn: config.gate.failOn, passed: g.blocking.length === 0 && !g.errors.length && !envError, blocking: g.blocking.length, envError },
+    gate: { failOn: config.gate.failOn, passed: g.blocking.length === 0 && !g.errors.length && !envError, blocking: g.blocking.length, envError, ...(g.advisory.length ? { advisory: g.advisory.length } : {}) },
     git: gh ? gitInfo(gh) : { sha: process.env.GITHUB_SHA, ref: process.env.GITHUB_REF_NAME, pr: process.env.QA_PR_NUMBER },
   };
   writeReports(outDir, summary);

@@ -96,9 +96,23 @@ export function GuidePage() {
             <li><Ui>Runs</Ui>: every run, from GitHub or this platform. <Ui>Test runs</Ui> tested the code; <Ui>Couldn't test</Ui> lists runs stopped by a setup problem, with what stopped each one. Those open no issues.</li>
             <li><Ui>Issues</Ui>: each problem once, however often it's found, with where it is (pages and elements, or file and line), how to fix it and how it was found.</li>
             <li><Ui>Readiness</Ui>: a 103-item production checklist and what is shown to be in place, by VeriQ's tests or the team's word.</li>
+            <li><Ui>Checks</Ui>: how accurate each check is on the project, from your reviews, and whether it may fail the gate (below).</li>
             <li><Ui>Reports</Ui>: quality over a period for a client or a project, with its production readiness. The pass rate counts only runs that tested the code; download it as PDF or CSV, or share a link.</li>
             <li>In GitHub: a "QA gate" status on each commit and the job's log, which names every problem and its cause.</li>
           </ul>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="review-guide-h">
+        <div className="panel-head"><h2 id="review-guide-h">Review issues, so VeriQ stays accurate</h2></div>
+        <div className="panel-body">
+          <p>Open an issue and say what it is under <Ui>Review</Ui>:</p>
+          <ul className="bullets">
+            <li><Ui>Real problem</Ui>: it stays open until a run no longer finds it. If it was ignored, it opens again.</li>
+            <li><Ui>False positive</Ui> or <Ui>Not applicable</Ui>, with why: the issue is ignored with that reason, and the next run from GitHub or this platform no longer fails on it. Issues you accept for now or ignore count the same way.</li>
+            <li>The <Ui>Not reviewed</Ui> filter on <Ui>Issues</Ui> lists what is left to judge.</li>
+          </ul>
+          <p>The <Ui>Checks</Ui> tab counts the reviews for each check. <Ui>Blocking</Ui> checks fail the gate at your severity; <Ui>Advisory</Ui> ones report without failing it. Checks marked <Ui>Beta</Ui> read code patterns and haven't been measured on customer projects yet, so they are advisory until reviews show they are accurate. When enough reviews agree, the tab suggests <Ui>Make blocking</Ui> or <Ui>Make advisory</Ui>; owners and admins choose. A repository can also decide in qa.config.ts with <code>gate.blocking</code> and <code>gate.advisory</code>, and that wins for its runs.</p>
         </div>
       </section>
 

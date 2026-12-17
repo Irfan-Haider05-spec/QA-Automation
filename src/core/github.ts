@@ -84,7 +84,8 @@ const escProp = (s: string) => escData(s).replace(/:/g, "%3A").replace(/,/g, "%2
 /**
  * Workflow commands that put findings on the code. Findings with a source file get
  * file/line (shown inline in the PR diff); others are listed on the job.
- * Blocking findings are errors, the rest warnings. Baseline (known) findings are skipped.
+ * Findings that stop the job are errors, the rest (below the gate, flaky, advisory) warnings.
+ * Baseline (known) findings are skipped.
  */
 export function annotations(s: RunSummary, opts: { backendDir: string; workspace: string; max?: number }): string[] {
   const findings = s.results.flatMap((r) => r.findings).filter((f) => !f.known);
@@ -93,7 +94,8 @@ export function annotations(s: RunSummary, opts: { backendDir: string; workspace
 }
 
 function annotation(f: Finding, failOn: Severity, opts: { backendDir: string; workspace: string }) {
-  const level = severityRank(f.severity) <= severityRank(failOn) ? "error" : "warning";
+  // An error only for what stops the job (blocking findings, setup problems): flaky and advisory findings are warnings
+  const level = severityRank(f.severity) <= severityRank(failOn) && !f.flaky && !f.advisory ? "error" : "warning";
   const props = [`title=${escProp(`QA ${f.severity}: ${f.title}`.slice(0, 200))}`];
   if (f.evidence?.file) {
     const file = path.relative(opts.workspace, path.resolve(opts.backendDir, f.evidence.file)).replace(/\\/g, "/");
@@ -189,6 +191,6 @@ export async function setCommitStatus(
 
 export function statusFor(s: RunSummary): { state: "success" | "failure" | "error"; description: string } {
   if (s.gate.envError) return { state: "error", description: `Environment problem: ${s.gate.envError}` };
-  if (s.gate.passed) return { state: "success", description: `Passed · ${s.suite} suite · no new ${s.gate.failOn}+ findings` };
+  if (s.gate.passed) return { state: "success", description: `Passed · ${s.suite} suite · no new ${s.gate.failOn}+ findings${s.gate.advisory ? ` (${s.gate.advisory} advisory)` : ""}` };
   return { state: "failure", description: `${s.gate.blocking} new finding(s) at ${s.gate.failOn} or above · ${s.suite} suite` };
 }

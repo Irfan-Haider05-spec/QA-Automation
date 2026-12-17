@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { HOSTED_PLUGINS, ProjectProfileSchema, type HostedSuite, type ProjectProfile } from "@qa/shared";
+import { DecisionsSchema, HOSTED_PLUGINS, knownFromDecisions, ProjectProfileSchema, type Decisions, type HostedSuite, type ProjectProfile } from "@qa/shared";
 
 export interface ClaimPayload {
   job: { id: string; suite: HostedSuite; trigger: "manual" | "schedule" | "deploy"; attempts: number };
@@ -20,6 +20,8 @@ export interface ClaimPayload {
   profile: ProjectProfile | null;
   checks: { api: boolean; web: boolean };
   accounts: Array<{ name: string; role: string; identifier: string; device: string | null; secret: string }>;
+  /** The team's dashboard decisions (accepted/ignored issues, blocking/advisory checks); older platforms send none */
+  decisions?: Decisions;
 }
 
 /** Hosted runs stay gentle on customer environments whatever the profile says */
@@ -28,12 +30,23 @@ export const MAX_REQUESTS_PER_MINUTE = 120;
 export function pluginsFor(p: ClaimPayload): string[] {
   if (p.profile && !ProjectProfileSchema.safeParse(p.profile).success) throw new Error("The hosted project profile contains invalid or unsafe settings");
   if (p.profile?.hostedUnsupportedReason) throw new Error(p.profile.hostedUnsupportedReason);
+  if (p.decisions && !DecisionsSchema.safeParse(p.decisions).success) throw new Error("The team's decisions from the platform are not in the expected shape");
   const set = HOSTED_PLUGINS[p.job.suite];
   const api = p.checks.api && p.profile ? set.api : [];
   const web = p.checks.web ? set.web : [];
   const extra = Object.keys(p.profile?.hostedSettings ?? {}).filter((name) => ["data-exposure", "authz-matrix"].includes(name) ? api.length : web.length);
   return [...api, ...web, ...(api.length || web.length ? set.any : []), ...extra];
 }
+
+/** The dashboard's blocking/advisory choices as the engine config's gate lists */
+function gateLists(d: Decisions | undefined) {
+  const entries = Object.entries(d?.checks ?? {});
+  const pick = (g: string) => entries.filter(([, v]) => v === g).map(([k]) => k).sort();
+  return entries.length ? { blocking: pick("blocking"), advisory: pick("advisory") } : {};
+}
+
+/** The engine's known-issues file: the issues the team accepted or ignored on the dashboard */
+export const knownIssuesFile = (p: ClaimPayload) => JSON.stringify({ issues: p.decisions ? knownFromDecisions(p.decisions) : [] }, null, 2) + "\n";
 
 /** Engine config (no secrets) + the env vars that carry the account logins */
 export function buildConfig(p: ClaimPayload, dir: string) {
@@ -69,7 +82,8 @@ export function buildConfig(p: ClaimPayload, dir: string) {
     tenantIsolation: { sharedResources: [], pairs: [], maxIdsPerRoute: 3, ...(ti ?? {}), owner, attacker },
     ...(prof ? { cors: prof.cors } : {}),
     suites: { pr: [], local: [], staging: plugins, nightly: plugins },
-    gate: { failOn: prof?.gateFailOn ?? "high" },
+    // Checks the team made blocking or advisory on the dashboard; the rest follow their tier
+    gate: { failOn: prof?.gateFailOn ?? "high", ...gateLists(p.decisions) },
     // Write requests only where the customer marked the database as disposable
     allowMutations: p.environment.disposable,
     disposable: p.environment.disposable,
@@ -188,6 +202,7 @@ export async function runJob(p: ClaimPayload, o: RunJobOptions): Promise<RunOutc
     fs.writeFileSync(path.join(dir, "hosted.json"), JSON.stringify(config, null, 2));
     fs.writeFileSync(path.join(dir, "qa.config.mjs"), CONFIG_MODULE);
     fs.writeFileSync(path.join(dir, "routes.json"), JSON.stringify(p.profile?.routes ?? []));
+    fs.writeFileSync(path.join(dir, "known-issues.json"), knownIssuesFile(p));
     const out = path.join(dir, "out");
     const child = spawn(
       process.execPath,

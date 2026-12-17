@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type { Finding, PluginResult, Severity } from "./types.js";
 import { severityRank } from "./types.js";
+import type { CheckGate } from "@qa/shared";
 
 /**
  * Deterministic triage: stable fingerprints, dedupe, known-issue lookup.
@@ -80,20 +81,34 @@ export function triage(results: PluginResult[], known: KnownIssue[]) {
  * account that couldn't log in, a request that got no answer. At the gate level they make the
  * run an environment problem (`setup`) instead of blocking findings: the code was not tested.
  */
-export function gate(results: PluginResult[], failOn: Severity) {
+export function gate(results: PluginResult[], failOn: Severity, gateOf: (plugin: string) => CheckGate = () => "blocking") {
   const all = results.flatMap((r) => r.findings);
+  // Findings of advisory checks (beta, or made advisory by the project) are reported, not counted.
+  // Known findings are accepted already; setup problems say the code wasn't tested, whatever the check.
+  for (const f of all) {
+    if (!f.known && f.category !== "env" && gateOf(f.plugin) === "advisory") f.advisory = true;
+    else delete f.advisory;
+  }
   const atGate = all.filter((f) => !f.known && !f.flaky && severityRank(f.severity) <= severityRank(failOn));
-  const blocking = atGate.filter((f) => f.category !== "env");
+  const blocking = atGate.filter((f) => f.category !== "env" && !f.advisory);
+  const advisory = atGate.filter((f) => f.advisory);
   const setup = atGate.filter((f) => f.category === "env");
-  return { all, blocking, setup, errors: results.filter((r) => r.status === "errored"), newFindings: all.filter((f) => !f.known) };
+  return { all, blocking, advisory, setup, errors: results.filter((r) => r.status === "errored"), newFindings: all.filter((f) => !f.known) };
+}
+
+/** Local known issues first; the team's dashboard decisions add the fingerprints the file doesn't have */
+export function mergeKnown(local: KnownIssue[], fromPlatform: KnownIssue[]): KnownIssue[] {
+  const seen = new Set(local.map((k) => k.fingerprint));
+  return [...local, ...fromPlatform.filter((k) => !seen.has(k.fingerprint))];
 }
 
 /** Write every current finding into the known-issues file (used once when adopting the agent) */
-export function writeBaseline(file: string, results: PluginResult[], existing: KnownIssue[]) {
+export function writeBaseline(file: string, results: PluginResult[], existing: KnownIssue[], skip: ReadonlySet<string> = new Set()) {
   const map = new Map(existing.map((k) => [k.fingerprint, k]));
   const today = new Date().toISOString().slice(0, 10);
   for (const f of results.flatMap((r) => r.findings)) {
-    if (!f.fingerprint || map.has(f.fingerprint)) continue;
+    // Issues the team decided on in VeriQ stay decided there, not copied into the file
+    if (!f.fingerprint || map.has(f.fingerprint) || skip.has(f.fingerprint)) continue;
     map.set(f.fingerprint, {
       fingerprint: f.fingerprint,
       title: `[${f.severity}] ${f.plugin}: ${f.title} (${f.target})`,

@@ -408,6 +408,28 @@ marked **known**, but don't fail the gate. Remove an entry when it is fixed, or 
 
 Fix the critical findings before you baseline. Don't baseline them.
 
+## Reviewing findings: false positives, beta checks and the gate
+
+On the platform, every issue can be reviewed as a **real problem**, a **false positive** or
+**not applicable** (with why). A false positive or "not applicable" is also ignored with that
+reason. Before its gate, a run reads the issues the team accepted or ignored on the platform
+(`GET /runner/decisions`, with the project's API key) and treats them like entries of the
+known-issues file, so a false positive marked once doesn't fail the next pull request. The
+local file wins for the same fingerprint, and `--baseline` doesn't copy platform decisions into
+it. Without the platform (or with `QA_PLATFORM_DECISIONS=false`) only the file counts.
+
+Checks in **beta** (they read code patterns or infer from names, and haven't been measured on
+customer projects yet: `outbound-calls`, `cron-monitoring`, `error-tracking`, `structured-logs`,
+`least-privilege`, `infra-code`, `release-hygiene`, `privacy-rights`, `row-locking`,
+`db-schema`) are **advisory**: their findings are reported, open issues and are marked
+"advisory", but don't fail the gate. The project's **Checks** tab shows each check's reviews and
+noise, suggests a change once enough reviews agree, and lets owners and admins make any check
+blocking or advisory. A repository can decide too, and that wins for its runs:
+
+```ts
+gate: { failOn: "high", blocking: ["row-locking"], advisory: ["api-fuzz"] },
+```
+
 ## Configuration (`qa.config.ts`)
 
 - `publicRoutes`: routes that are meant to work without a token, as `"METHOD /path"` (globs allowed, e.g. `"GET /rules/*"`).

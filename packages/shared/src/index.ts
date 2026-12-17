@@ -10,6 +10,7 @@ export * from "./checks.js";
 export * from "./cloudflare.js";
 export * from "./readiness.js";
 export * from "./detect.js";
+export * from "./review.js";
 
 // ─── Roles & permissions ──────────────────────────────────────────────────────
 
@@ -42,6 +43,8 @@ export const PERMISSIONS = {
   /** Confirm a readiness item the team owns, or mark any item not applicable */
   "readiness.mark": ["owner", "admin", "developer"],
   "uptime.manage": ["owner", "admin", "developer"],
+  /** Make a check blocking or advisory for a project */
+  "checks.manage": ["owner", "admin"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (role: Role, p: Permission) => (PERMISSIONS[p] as readonly Role[]).includes(role);
@@ -66,6 +69,8 @@ export const FindingUploadSchema = z.object({
   owasp: z.array(z.string().max(100)).max(20).optional(),
   remediation: z.string().max(5000).optional(),
   flaky: z.boolean().optional(),
+  /** The check is in beta or advisory: reported, but not counted by the gate */
+  advisory: z.boolean().optional(),
   /** Production-readiness items the finding is about; ids this platform doesn't know are dropped */
   readiness: z.array(z.string().regex(/^[a-z0-9-]{1,50}$/)).max(10).optional(),
 });
@@ -206,7 +211,9 @@ export const RunUploadSchema = z.object({
   selectionReason: z.string().max(500),
   requests: z.number().int().nonnegative(),
   results: z.array(PluginResultUploadSchema).max(100),
-  gate: z.object({ failOn: SeveritySchema, passed: z.boolean(), blocking: z.number().int().nonnegative(), envError: z.string().optional() }),
+  gate: z.object({ failOn: SeveritySchema, passed: z.boolean(), blocking: z.number().int().nonnegative(), envError: z.string().optional(),
+    /** Findings at the gate's severity from advisory checks: reported, not counted */
+    advisory: z.number().int().nonnegative().optional() }),
   git: GitInfoSchema.optional(),
   /** Platform-only */
   environmentId: z.string().uuid().optional(),

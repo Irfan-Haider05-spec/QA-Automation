@@ -49,6 +49,7 @@ export function Evidence({ e }: { e: Record<string, any> | null }) {
         {e.veriq?.confidence && <><dt>Confidence</dt><dd>{e.veriq.confidence}</dd></>}
         {Array.isArray(e.veriq?.cwe) && e.veriq.cwe.length > 0 && <><dt>Standards</dt><dd>{e.veriq.cwe.join(", ")}</dd></>}
         {e.veriq?.flaky && <><dt>Stability</dt><dd>Flaky — excluded from the gate</dd></>}
+        {e.veriq?.advisory && <><dt>Gate</dt><dd>Advisory — the check is in beta or made advisory; reported, not counted</dd></>}
         {e.status !== undefined && <><dt>Status</dt><dd>{String(e.status)}</dd></>}
         {e.url && <><dt>URL</dt><dd className="mono">{e.url}</dd></>}
         {e.file && <><dt>Source</dt><dd className="mono">{e.file}{e.line ? `:${e.line}` : ""}</dd></>}

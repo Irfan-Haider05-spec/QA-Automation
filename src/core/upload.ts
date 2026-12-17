@@ -8,6 +8,8 @@
  * - fetchAccounts: test-account logins stored in the platform's vault, for keys
  *   with the credentials:read permission. Fills config.accounts so CI needs no
  *   copy of the passwords.
+ * - fetchDecisions: issues the team accepted or ignored on the dashboard and checks it made
+ *   blocking or advisory, applied before the gate.
  */
 import type { RunSummary } from "./report.js";
 import type { AccountConfig } from "./config.js";
@@ -16,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { readBoundedText } from "@qa/shared/http";
+import { DecisionsSchema, type Decisions } from "@qa/shared";
 
 export interface PlatformOptions {
   url: string;
@@ -130,6 +133,13 @@ export interface PlatformAccount { name: string; role: string; identifier: strin
 
 /** A dashboard as the platform's environment describes it; account already resolved by the platform */
 export interface PlatformWebApp { name: string; baseUrl: string; loginPath: string; account: string | null }
+
+/** Issues the team accepted or ignored on the dashboard, and checks it made blocking or advisory */
+export async function fetchDecisions(o: PlatformOptions): Promise<Decisions> {
+  const parsed = DecisionsSchema.safeParse(await call<unknown>(o, "GET", "/runner/decisions"));
+  if (!parsed.success) throw new Error("the platform's decisions were not in the expected shape");
+  return parsed.data;
+}
 
 /** The project's Cloudflare token, set in VeriQ (CI setup), or null */
 export async function fetchCloudflareToken(o: PlatformOptions): Promise<string | null> {

@@ -1,5 +1,97 @@
 # VeriQ validation and fixes
 
+## Improvement Phase 1: reviewing findings, check accuracy and advisory beta checks — 17 December 2026
+
+**Why:** the first step of the market-readiness plan is trust. Before more features, VeriQ must
+know how accurate each check is, and a false positive must stop failing runs once a person has
+said so. Until now an issue ignored on the dashboard still failed the next CI run: the gate only
+read the repository's known-issues file.
+
+**Change:**
+- **Review on every issue.** *Real problem*, *False positive* or *Not applicable* (the last two
+  with why), who and when. A false positive or "not applicable" is also ignored with that reason;
+  a real problem that was ignored opens again. A *Not reviewed* filter and count on *Issues*.
+  Migration `022_review.sql` (verdict columns with checks: a date with every verdict, a reason
+  with every false positive or "not applicable"). Audit event `issue.reviewed`.
+- **The team's decisions reach the gate.** `GET /runner/decisions` (the project's API key) lists
+  the issues accepted for now (not past their date) or ignored, and the checks the project made
+  blocking or advisory. The CLI reads it before its gate and treats those issues like entries of
+  the known-issues file (the file wins for the same fingerprint; `--baseline` doesn't copy them).
+  Hosted jobs receive the same decisions in their claim and write them into the job's
+  known-issues file and gate lists. A platform without the endpoint, or an error, leaves the
+  local file only, with a warning. `QA_PLATFORM_DECISIONS=false` turns it off.
+- **Beta checks are advisory.** Ten checks that read code patterns or infer from names, and that
+  haven't been measured on customer projects (`outbound-calls`, `cron-monitoring`,
+  `error-tracking`, `structured-logs`, `least-privilege`, `infra-code`, `release-hygiene`,
+  `privacy-rights`, `row-locking`, `db-schema`), report their findings as **advisory**: shown,
+  opening issues and counted in reports, but not failing the gate. The findings carry
+  `advisory: true` to the platform; reports show an "advisory" mark and count; GitHub annotations
+  for them are warnings; the commit status says "(N advisory)". Known findings and setup problems
+  are never advisory. Nothing was removed from any suite: every check still runs.
+- **Per-project gate.** `gate.blocking` / `gate.advisory` in qa.config.ts (validated: lists of
+  names, none in both) win, then the dashboard's choice (`check_settings`, owners and admins,
+  permission `checks.manage`, audit `check.gate_set`), then the tier.
+- **Checks tab.** For each check the project ran in 90 days, has issues from or has a setting
+  for: tier, gate, open issues to review, real / false positive / not applicable counts, noise
+  (the share of reviews that weren't real problems), and a suggestion: blocking after 10 reviews
+  with at most 5% noise, advisory after 5 reviews with more than 20%. The rules are in
+  `ACCURACY_RULES` (packages/shared/src/review.ts).
+- **Docs:** README ("Reviewing findings"), PLUGINS.md, the in-app guide (a new section; names
+  checked by the docs-drift test).
+
+**Fix found on the way (existing behaviour):** flaky findings at the gate's severity were
+annotated as errors in GitHub although the gate leaves them out. Flaky and advisory findings are
+warnings now; setup problems stay errors, because they stop the job.
+
+**Tests:**
+- `test/review.test.ts` (7, engine): beta checks exist and are in the catalog; the gate order;
+  advisory flags (recomputed each time, never on known or setup findings); decisions to known
+  issues; the file wins; the baseline skips them; reports, annotations, status and upload;
+  config validation; noise and suggestions.
+- `apps/api/test/review.test.ts` (7): verdict rules and refusals, who judged, filters and count,
+  reopening, roles (viewer refused, developer allowed), decisions (accepted, ignored, not open,
+  fixed or expired; key-only; per project), check settings (roles, validation, reset), accuracy
+  and suggestions, other organizations get 404. `hosted.test.ts` checks the claim carries
+  decisions.
+- `apps/runner/test/runner.test.ts`: decisions become the job's known-issues file and gate lists;
+  a malformed payload stops the job.
+- `test/action-sim.ts`: a platform without the endpoint gives a warning; after the team marks the
+  run's blocking findings as false positives on the platform, the same PR run passes (exit 0) and
+  the findings carry "False positive (marked in VeriQ)".
+- `apps/dashboard/e2e/review.spec.ts` (2): reviewing in the issue panel (with axe), the filter,
+  the decision a CI key then reads, and the Checks tab (beta row, choosing and resetting a gate).
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16) | 338/352 passed, 12 skipped. The 2 failures are the known Firefox/WebKit ones (browsers can't be downloaded here) |
+| phase3 + phase4 + db-checks + review on MariaDB 10.11 and PostgreSQL 16 | 48 passed, 3 skipped (SQL Server, Oracle, MongoDB run in CI) |
+| API (PGlite) | 169/169 |
+| API (PostgreSQL 16) | 169/169 |
+| runner | 14/14 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 93 passed, 1 skipped |
+
+**Mutations caught (14 of 14):** the gate counting advisory findings; the dashboard overriding
+qa.config.ts; no beta tier; dashboard decisions overriding the local file; the baseline copying
+decisions; an ignored decision getting an end date; advisory findings annotated as errors; a
+false positive left open; expired acceptances sent to runs; a real problem not reopened; any
+member setting a gate; the review filter inverted; the runner dropping the dashboard's gates; the
+CLI not applying decisions.
+
+**Not established (open gaps):**
+- No check has been measured yet: the accuracy numbers start at zero. Steps 1, 2 and 5 of the
+  phase need Rewaldo: run every suite on it, review every issue on the dashboard, then fix or
+  keep advisory the noisy checks. Until then the beta list is a judgement from how each check
+  works, not from data.
+- The thresholds (10 reviews / 5%, 5 reviews / 20%) are a starting point, not tuned.
+- A noise rate is per project; there is no view across all customers yet.
+- Decisions travel with each run (up to 50,000 issues). A CI run on a server without the new
+  endpoint keeps the old behaviour (local file only).
+
 ## Readiness Phase 4: outside calls, scheduled jobs, error tracking, logs, least privilege, branch protection, reviews, versions, changelog, infrastructure, DNS, privacy rights — 16 December 2026
 
 **Why:** the last 14 readiness items with no check or only a partial one: 20, 21, 26, 34, 35, 62,

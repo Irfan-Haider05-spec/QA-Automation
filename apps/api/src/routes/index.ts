@@ -18,6 +18,7 @@ import { IssuesRouter } from "../modules/issues/issues.routes.js";
 import { CollaborationRouter } from "../modules/issues/collaboration.routes.js";
 import { UatRouter } from "../modules/uat/uat.routes.js";
 import { ReadinessRouter } from "../modules/readiness/readiness.routes.js";
+import { ChecksRouter } from "../modules/checks/checks.routes.js";
 import { UptimeRouter } from "../modules/uptime/uptime.routes.js";
 import { AuditRouter } from "../modules/audit/audit.routes.js";
 import { RunnerRouter } from "../modules/runner/runner.routes.js";
@@ -64,6 +65,7 @@ const apiRoutes = [
   { path: "/orgs/:orgId/projects/:projectId/collaboration", route: CollaborationRouter },
   { path: "/orgs/:orgId/projects/:projectId/uat", route: UatRouter },
   { path: "/orgs/:orgId/projects/:projectId/readiness", route: ReadinessRouter },
+  { path: "/orgs/:orgId/projects/:projectId/checks", route: ChecksRouter },
   { path: "/orgs/:orgId/projects/:projectId/uptime", route: UptimeRouter },
   { path: "/orgs/:orgId/projects/:projectId/deployments", route: DeploymentsRouter },
   { path: "/orgs/:orgId/projects/:projectId/jobs", route: JobsRouter },

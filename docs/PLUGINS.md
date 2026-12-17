@@ -5,6 +5,13 @@ does not mean all checks ran. A missing prerequisite is **skipped**, invalid inp
 a failed tool is **errored**, and an errored selected check fails the CLI gate.
 Review the coverage table in every report before drawing conclusions.
 
+Checks in **beta** report their findings as **advisory**: shown, opening issues, but not failing
+the gate until the team's reviews show they are accurate (see the README, "Reviewing findings").
+They are `outbound-calls`, `cron-monitoring`, `error-tracking`, `structured-logs`,
+`least-privilege`, `infra-code`, `release-hygiene`, `privacy-rights`, `row-locking` and
+`db-schema` (`BETA_CHECKS` in packages/shared/src/review.ts, with the reason for each).
+`gate.blocking` / `gate.advisory` in qa.config.ts or the platform's Checks tab change that.
+
 The root nightly suite includes all 53. Active checks require explicit settings;
 they are not guessed from a production application's route names.
 
