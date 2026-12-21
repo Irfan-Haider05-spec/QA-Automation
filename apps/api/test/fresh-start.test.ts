@@ -100,10 +100,24 @@ test("after it: runs count again; an archived issue found again is new, not a re
   assert.equal((await api.call("GET", `/orgs/${o.orgId}/reports?scope=project&id=${projectId}&from=${day}&to=${day}`, { token: o.token })).body.report.totals.runs, 2);
 });
 
+test("starting fresh again moves the point to now: runs since the first one are hidden too, open issues archived", async () => {
+  const before = (await get("")).project.countedFrom;
+  await new Promise((r) => setTimeout(r, 20));
+  const r = await api.call("POST", `${base()}/fresh-start`, { token: o.token, body: { note: "Test login fixed: count from here" } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.archivedIssues, r.body.earlierRuns], [2, 4]);
+  assert.ok(new Date(r.body.countedFrom) > new Date(before));
+  const p = (await get("")).project;
+  assert.deepEqual([p.countedFromNote, p.recentRuns.length, p.openIssues], ["Test login fixed: count from here", 0, 0]);
+  assert.equal((await get("/runs")).earlierRuns, 4);
+  assert.equal((await get("/issues?status=archived")).issues.length, 3);
+  assert.equal((await get("/readiness")).readiness.items.find((i: any) => i.id === "cors").status === "verified", false, "evidence from before the new point no longer counts");
+});
+
 test("undoing it counts every run again and opens the archived issues", async () => {
   const r = await api.call("DELETE", `${base()}/fresh-start`, { token: o.token });
   assert.equal(r.status, 200);
-  assert.equal(r.body.reopenedIssues, 1);
+  assert.equal(r.body.reopenedIssues, 3);
   const p = (await get("")).project;
   assert.deepEqual([p.countedFrom, p.countedFromNote, p.recentRuns.length], [null, null, 4]);
   assert.equal((await get("/runs")).earlierRuns, 0);

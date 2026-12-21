@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser } from 'playwright';
-import { login } from '../src/web/crawler.js';
+import { login, LOGIN_WAIT } from '../src/web/crawler.js';
 import { chromiumLaunchOptions } from '../src/web/browser-options.js';
 
 const PASSWORD = 'S3cret-pw!';
@@ -20,6 +20,7 @@ const form = (api: string) => `<!DOCTYPE html><html><head><title>Admin</title></
     .catch(function () { document.getElementById("err").textContent = "Network error"; });
 });</script></body></html>`;
 
+const held: http.ServerResponse[] = [];
 let app: http.Server, other: http.Server, base: string, otherBase: string, browser: Browser;
 before(async () => {
   // A second origin without CORS headers: the browser refuses its answer
@@ -34,11 +35,17 @@ before(async () => {
       case '/cf/login': return html(form('/api/cf'));
       case '/cors/login': return html(form(`${otherBase}/api/login`));
       case '/ok/login': return html(form('/api/ok'));
+      case '/waking/login': return html(form('/api/waking'));
+      case '/asleep/login': return html(form('/api/asleep'));
       case '/challenge/login': return html('<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><div id="challenge-running">Verify you are human</div></body></html>');
       case '/nofields/login': return html('<!DOCTYPE html><html><body><p>Maintenance</p></body></html>');
       case '/api/wrong?attempt=1': return json(401, { message: 'Invalid credentials' });
       case '/api/cf': return json(403, { message: 'Forbidden' }, { 'cf-mitigated': 'challenge' });
       case '/api/ok': return json(200, { ok: true });
+      // An API that is starting up: it answers after the first wait, then the app moves on
+      case '/api/waking': { setTimeout(() => json(200, { ok: true }), 2500); return; }
+      // One that is still asleep: no answer within the limit
+      case '/api/asleep': { held.push(res); return; }
       default: return html('<!DOCTYPE html><html><body><h1>Home</h1></body></html>');
     }
   });
@@ -47,6 +54,7 @@ before(async () => {
   browser = await chromium.launch(chromiumLaunchOptions());
 });
 after(async () => {
+  for (const r of held) r.destroy();
   await browser?.close();
   app?.close();
   other?.close();
@@ -85,4 +93,29 @@ test('a page without the form and a working login keep their results', async () 
   assert.match((await tryLogin('nofields'))!, /^login form fields not found/);
   assert.equal(await tryLogin('ok'), undefined);
   assert.match((await login(await browser.newPage(), { name: 'x', baseUrl: base, loginPath: '/ok/login', account: 'missing' } as any, ctx))!, /account "missing" is not configured/);
+});
+
+test('an API that is starting up: the login waits for its answer and succeeds', async () => {
+  const saved = { ...LOGIN_WAIT };
+  Object.assign(LOGIN_WAIT, { firstMs: 1000, slowMs: 8000, afterAnswerMs: 3000 });
+  const logged: string[] = [];
+  const c = { ...ctx, log: { info: (m: string) => logged.push(m), warn() {}, debug() {} } };
+  const page = await browser.newPage();
+  try {
+    const why = await login(page, { name: 'admin', baseUrl: `${base}/waking`, loginPath: '/login', account: 'qa', seedRoutes: ['/'], excludePaths: [], maxPages: 5 } as any, c);
+    assert.equal(why, undefined);
+    assert.match(logged.join('\n'), /^admin: the login took [2-8] s \(the API was slow to answer, probably starting up\)$/m);
+  } finally { await page.close(); Object.assign(LOGIN_WAIT, saved); }
+});
+
+test('an API that stays asleep: the reason names the unanswered login request and the likely cause', async () => {
+  const saved = { ...LOGIN_WAIT };
+  Object.assign(LOGIN_WAIT, { firstMs: 1000, slowMs: 3000, afterAnswerMs: 1000 });
+  try {
+    const t0 = Date.now();
+    const why = await tryLogin('asleep');
+    assert.match(why!, new RegExp(`^still on the login page: the login request POST ${base}/api/asleep got no answer in [3-5] s\\. The API may be asleep or starting up: free hosting such as Render`));
+    assert.ok(Date.now() - t0 < 8000, 'gives up at the limit');
+    assert.ok(!why!.includes(PASSWORD));
+  } finally { Object.assign(LOGIN_WAIT, saved); }
 });

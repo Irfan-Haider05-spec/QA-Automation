@@ -60,32 +60,40 @@ export function ProjectSettingsTab() {
         <section className="panel" aria-labelledby="pf-h">
           <div className="panel-head"><h2 id="pf-h">Fresh start</h2></div>
           <div className="panel-body" style={{ display: "grid", gap: 10 }}>
-            {project.countedFrom ? (
+            {project.countedFrom && (
               <>
                 <p style={{ margin: 0 }} data-testid="fresh-start-status">
                   Counting from <b>{fmtDate(project.countedFrom)}</b>{project.countedFromBy && <> · {project.countedFromBy}</>}{project.countedFromNote && <> · “{project.countedFromNote}”</>}
                 </p>
-                <p className="muted small" style={{ margin: 0 }}>Runs before it are kept: the Runs tab shows them on request. To start again from today, count every run first.</p>
-                <div><Button onClick={() => setUndoing(true)}>Count every run again</Button></div>
+                <p className="muted small" style={{ margin: 0 }}>Runs before it are kept: the Runs tab shows them on request.</p>
               </>
-            ) : (
-              <form className="form" onSubmit={async (e) => {
-                e.preventDefault();
-                const r = await fresh.mutateAsync(undefined).catch(() => null);
-                if (r) { toast(`Counting from now: ${r.earlierRuns} earlier run${r.earlierRuns === 1 ? "" : "s"} hidden, ${r.archivedIssues} open issue${r.archivedIssues === 1 ? "" : "s"} archived`); setFreshNote(""); }
-              }}>
+            )}
+            <form className="form" onSubmit={async (e) => {
+              e.preventDefault();
+              const r = await fresh.mutateAsync(undefined).catch(() => null);
+              if (r) { toast(`Counting from now: ${r.earlierRuns} earlier run${r.earlierRuns === 1 ? "" : "s"} hidden, ${r.archivedIssues} open issue${r.archivedIssues === 1 ? "" : "s"} archived`); setFreshNote(""); }
+            }}>
+              {project.countedFrom ? (
+                <p className="muted small" style={{ margin: 0 }}>
+                  Start fresh again to count from now instead, for example after failed test runs or a fix to the setup. Runs since the
+                  last fresh start are then hidden too, and open issues are archived; nothing is deleted.
+                </p>
+              ) : (
                 <p className="muted small" style={{ margin: 0 }}>
                   When older runs no longer describe the project (VeriQ was updated, the setup changed, a big release), count from now on.
                   The runs list, the status bar, trends, readiness and reports then use only new runs. Earlier runs are kept and can be shown.
                   Open issues are archived and open again if a new run finds them; accepted and ignored issues and every review stay.
                 </p>
-                <Field label="Why start fresh?" hint="Shown with the date on the Runs tab.">
-                  {(id) => <Input id={id} value={freshNote} onChange={(e) => setFreshNote(e.target.value)} required minLength={3} maxLength={500} placeholder="New VeriQ version: start counting again" />}
-                </Field>
-                <ErrorAlert error={fresh.error} />
-                <div><Button type="submit" busy={fresh.isPending}>Start fresh</Button></div>
-              </form>
-            )}
+              )}
+              <Field label="Why start fresh?" hint="Shown with the date on the Runs tab.">
+                {(id) => <Input id={id} value={freshNote} onChange={(e) => setFreshNote(e.target.value)} required minLength={3} maxLength={500} placeholder={project.countedFrom ? "Test login fixed: count from here" : "New VeriQ version: start counting again"} />}
+              </Field>
+              <ErrorAlert error={fresh.error} />
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Button type="submit" busy={fresh.isPending}>{project.countedFrom ? "Start fresh again" : "Start fresh"}</Button>
+                {project.countedFrom && <Button type="button" variant="ghost" onClick={() => setUndoing(true)}>Count every run again</Button>}
+              </div>
+            </form>
           </div>
         </section>
       )}

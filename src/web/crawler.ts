@@ -85,6 +85,13 @@ async function botCheck(page: Page): Promise<boolean> {
 const BOT_CHECK = "Cloudflare's bot check stopped the browser before the app loaded. Cloudflare's Security Events show which feature challenged it. Bot Fight Mode ignores WAF skip rules: turn it off, or allow the runner's fixed IP with an IP Access rule, then run again";
 
 /**
+ * How long a login may take. Most apps answer within the first wait. While the login request is
+ * still waiting for an answer, VeriQ keeps waiting up to slowMs: an API on free hosting (Render,
+ * for one) is stopped after 15 minutes without requests and takes about a minute to start again.
+ */
+export const LOGIN_WAIT = { firstMs: 20_000, slowMs: 120_000, afterAnswerMs: 15_000 };
+
+/**
  * Log in through the app's own form. On failure the reason says what went wrong as far as the
  * browser can tell: the form, Cloudflare's bot check, or what the app's login request answered
  * (method, URL without query and status only; never the request body).
@@ -104,8 +111,16 @@ export async function login(page: Page, app: WebAppConfig, ctx: RunContext): Pro
     if (!["fetch", "xhr"].includes(req.resourceType()) || /ERR_ABORTED|NS_BINDING_ABORTED/.test(why)) return;
     calls.push(`${req.method()} ${req.url().split("?")[0]} got no answer (${why}: a CORS refusal or an unreachable API)`);
   };
+  // Requests sent after the form was submitted that have no answer yet (the login request among them)
+  let submitted = false;
+  const pending = new Set<import("playwright").Request>();
+  const onRequest = (req: import("playwright").Request) => { if (submitted && ["fetch", "xhr"].includes(req.resourceType())) pending.add(req); };
+  const settled = (req: import("playwright").Request) => { pending.delete(req); };
   page.on("response", onResponse);
   page.on("requestfailed", onFailed);
+  page.on("request", onRequest);
+  page.on("requestfinished", settled);
+  page.on("requestfailed", settled);
   try {
     await page.goto(app.baseUrl + app.loginPath, { waitUntil: "domcontentloaded", timeout: 30000 });
     await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
@@ -120,11 +135,26 @@ export async function login(page: Page, app: WebAppConfig, ctx: RunContext): Pro
       return "login form fields not found (set web.apps[].selectors in qa.config.ts)";
     }
     const submit = page.locator(sel.submit ?? 'button[type="submit"], input[type="submit"], button:has-text("Log in"), button:has-text("Login"), button:has-text("Sign in")').first();
+    submitted = true;
+    const sentAt = Date.now();
     await submit.click({ timeout: 10000 }).catch(() => pwField.press("Enter"));
     const loginUrl = app.baseUrl + app.loginPath;
-    try {
-      await page.waitForURL((u) => !u.toString().startsWith(loginUrl), { timeout: 20000 });
-    } catch {
+    const leaves = (timeout: number) => page.waitForURL((u) => !u.toString().startsWith(loginUrl), { timeout: Math.max(1, timeout) }).then(() => true, () => false);
+    let left = await leaves(LOGIN_WAIT.firstMs);
+    if (!left && pending.size) {
+      // Still waiting for an answer: likely an API that is starting up. Wait for it, within the limit.
+      const first = [...pending][0];
+      const what = `${first.method()} ${first.url().split("?")[0]}`;
+      const deadline = sentAt + LOGIN_WAIT.slowMs;
+      while (!left && pending.size && Date.now() < deadline) left = await leaves(Math.min(1000, deadline - Date.now()));
+      if (!left && !pending.size) left = await leaves(LOGIN_WAIT.afterAnswerMs);
+      const seconds = Math.round((Date.now() - sentAt) / 1000);
+      if (left) ctx.log.info(`${app.name}: the login took ${seconds} s (the API was slow to answer, probably starting up)`);
+      else if (pending.size) {
+        return `still on the login page: the login request ${what} got no answer in ${seconds} s. The API may be asleep or starting up: free hosting such as Render stops a service after 15 minutes without requests and takes about a minute to start it. Run again, or keep the API awake (an uptime check every few minutes, or an instance that doesn't sleep)`;
+      }
+    }
+    if (!left) {
       if (await botCheck(page)) return BOT_CHECK;
       const said = calls.length ? `; the login request ${calls[0]}` : "; no request from the page failed (wrong selectors, or the app stayed on this URL)";
       const msg = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 160);
@@ -135,6 +165,9 @@ export async function login(page: Page, app: WebAppConfig, ctx: RunContext): Pro
   } finally {
     page.off("response", onResponse);
     page.off("requestfailed", onFailed);
+    page.off("request", onRequest);
+    page.off("requestfinished", settled);
+    page.off("requestfailed", settled);
   }
 }
 

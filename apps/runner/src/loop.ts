@@ -23,7 +23,9 @@ export async function processOne(client: PlatformClient, opts: Omit<RunJobOption
           await client.setEvidenceStatus(p.job.id, "complete");
           if (count) log(`job ${p.job.id}: ${count} evidence files uploaded`);
         } catch (error) {
-          log(`job ${p.job.id}: evidence upload failed: ${error instanceof Error ? error.message : "unknown error"}`);
+          const why = error instanceof Error ? error.message : "unknown error";
+          // A server without evidence storage refuses every upload; the platform records the run as "not stored"
+          log(/→ 503: Evidence storage is not configured/.test(why) ? `job ${p.job.id}: screenshots not kept: the platform has no evidence storage (ARTIFACT_BUCKET)` : `job ${p.job.id}: evidence upload failed: ${why}`);
           try { await client.setEvidenceStatus(p.job.id, "failed"); }
           catch (statusError) { log(`job ${p.job.id}: evidence failure status could not be saved: ${statusError instanceof Error ? statusError.message : "unknown error"}`); }
         }

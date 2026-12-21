@@ -26,7 +26,7 @@ test("start fresh, see only new runs, show the earlier ones, then count every ru
   await page.goto(`/o/${orgId}/projects/${projectId}/settings`);
   const panel = page.getByRole("region", { name: "Fresh start" });
   await panel.getByLabel("Why start fresh?").fill("New VeriQ version: start counting again");
-  await panel.getByRole("button", { name: "Start fresh" }).click();
+  await panel.getByRole("button", { name: "Start fresh", exact: true }).click();
   await toast(page, "Counting from now: 2 earlier runs hidden, 2 open issues archived");
   await expect(panel.getByTestId("fresh-start-status")).toContainText("“New VeriQ version: start counting again”");
   expect(await new AxeBuilder({ page }).include("section[aria-labelledby=pf-h]").analyze().then((x) => x.violations)).toEqual([]);
@@ -50,10 +50,23 @@ test("start fresh, see only new runs, show the earlier ones, then count every ru
   await expect(page.getByRole("link", { name: /fresh-old-2/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /fresh-old-1/ })).toHaveCount(0);
 
+  // Start fresh again, any number of times: the run after the first fresh start is hidden too
+  await page.goto(`/o/${orgId}/projects/${projectId}/settings`);
+  await expect(panel.getByRole("button", { name: "Start fresh", exact: true })).toHaveCount(0);
+  await panel.getByLabel("Why start fresh?").fill("Test login fixed: count from here");
+  await panel.getByRole("button", { name: "Start fresh again" }).click();
+  await toast(page, "Counting from now: 3 earlier runs hidden, 1 open issue archived");
+  await expect(panel.getByTestId("fresh-start-status")).toContainText("“Test login fixed: count from here”");
+  await expect(panel.getByLabel("Why start fresh?")).toHaveValue("");
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("link", { name: "Runs" }).click();
+  await expect(page.getByTestId("counted-from")).toContainText("3 earlier runs are kept but not shown or counted.");
+  await expect(page.getByText("No runs since the fresh start")).toBeVisible();
+
   await page.goto(`/o/${orgId}/projects/${projectId}/settings`);
   await panel.getByRole("button", { name: "Count every run again" }).click();
   await dialog(page).getByRole("button", { name: "Count every run again" }).click();
-  await toast(page, "Every run counts again; 1 archived issue reopened");
-  await expect(panel.getByRole("button", { name: "Start fresh" })).toBeVisible();
+  await toast(page, "Every run counts again; 2 archived issues reopened");
+  await expect(panel.getByRole("button", { name: "Start fresh", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Count every run again" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

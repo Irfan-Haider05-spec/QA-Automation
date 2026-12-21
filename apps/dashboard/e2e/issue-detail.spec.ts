@@ -54,7 +54,7 @@ test("a frontend issue shows where, steps to reproduce, the fix and the browser'
   await expect(page.getByTestId("evidence-console")).toContainText("TypeError: Cannot read properties of undefined");
   await expect(page.getByTestId("evidence-requests")).toContainText("GET /api/v1/insights/summary → 500");
   // No artifact bucket here: the screenshot is named, with where to find it
-  await expect(page.getByTestId("evidence-screenshot")).toContainText("In the CI report artifact (web/business-insights.png)");
+  await expect(page.getByTestId("evidence-screenshot")).toContainText("Saved with the run's report (web/business-insights.png)");
   // A non-web reference link is never rendered as a link
   await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
   await expect(page.getByText("Seen in runs")).toBeVisible();

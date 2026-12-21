@@ -123,7 +123,8 @@ export function GuidePage() {
           <ul className="bullets">
             <li>The runs list, the status bar, <Ui>Trends</Ui>, <Ui>Readiness</Ui> and reports use only the runs after it. Earlier runs are kept: <Ui>Show earlier runs</Ui> on the <Ui>Runs</Ui> tab lists them, marked before the fresh start.</li>
             <li>Open issues are <Ui>Archived</Ui>. A new run that finds one opens it again, as new. Accepted and ignored issues, and every review, stay as they are.</li>
-            <li><Ui>Count every run again</Ui> undoes it.</li>
+            <li>You can do it again whenever you need, for example after failed test runs or a fix to the setup: <Ui>Start fresh again</Ui> counts from that moment, and the runs since the last fresh start are hidden too. Nothing is deleted.</li>
+            <li><Ui>Count every run again</Ui> undoes it: every run counts again and every archived issue opens again.</li>
           </ul>
         </div>
       </section>
@@ -164,6 +165,7 @@ export function GuidePage() {
             <li><Ui>Cloudflare's bot check stopped the browser</Ui>: add a token under <Ui>Cloudflare bot protection</Ui> in <Ui>CI setup</Ui>.</li>
             <li><b>the login request … answered 401</b> (or "Invalid credentials"): the test account's email or password doesn't match staging. Fix it in <Ui>Environments</Ui>.</li>
             <li><Ui>got no answer</Ui>: the API refused the dashboard's origin (CORS) or is down. Allow the dashboard's origin on the API.</li>
+            <li><Ui>The API may be asleep or starting up</Ui>: the login request had no answer after two minutes. VeriQ waits that long for an API that is starting (free hosting such as Render stops a service after 15 minutes without requests and takes about a minute to start it). Run again, or keep the API awake with an uptime check every few minutes.</li>
             <li><Ui>login form fields not found</Ui>: the login page's address is wrong, or its form is unusual; check the dashboard's login page in <Ui>Environments</Ui>.</li>
           </ul>
         </div>

@@ -75,7 +75,7 @@ export function Evidence({ e, screenshot }: { e: Record<string, any> | null; scr
           <h3>Screenshot</h3>
           {screenshot
             ? <p className="small"><a href={screenshot.downloadUrl} target="_blank" rel="noreferrer">Open the screenshot</a> <span className="muted">({screenshot.name})</span></p>
-            : <p className="small muted">In the CI report artifact ({String(e.image)}). Configure an artifact bucket to open it here.</p>}
+            : <p className="small muted">Saved with the run's report ({String(e.image)}): in the CI report artifact for a run from CI. It opens here when the VeriQ server has evidence storage (ARTIFACT_BUCKET).</p>}
         </div>
       )}
       <dl className="kv">
@@ -155,6 +155,7 @@ export function RunDetailPage() {
         {r.envError && <div className="alert warn"><b>Couldn't test the environment:</b> {r.envError}. This is a setup problem, not a code finding: it opens no issue and doesn't count in the pass rate.</div>}
         {r.evidenceStatus === "pending" && <div className="alert warn"><b>Evidence is pending:</b> The runner has not confirmed that evidence files were attached.</div>}
         {r.evidenceStatus === "failed" && <div className="alert warn"><b>Evidence upload failed:</b> {r.evidenceError ?? "Evidence files could not be attached to this run."}</div>}
+        {r.evidenceStatus === "not_stored" && <p className="small muted" data-testid="evidence-not-stored">Screenshots from this run aren't kept: this VeriQ server has no evidence storage (ARTIFACT_BUCKET). The findings and issues are complete.</p>}
         <dl className="kv">
           <dt>Target</dt><dd className="mono">{r.target ?? "static checks only"}</dd>
           <dt>Coverage</dt><dd>{r.fullCoverage ? "All routes" : `${r.routesSelected} of ${r.routesTotal} routes (${r.selectionReason})`}</dd>

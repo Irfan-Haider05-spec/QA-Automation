@@ -380,7 +380,9 @@ symlinks. Server checks base64 and SHA-256, scopes ownership to the API-key proj
 and makes each artifact name immutable. The dashboard exposes authorized download
 links valid for five minutes. Content is attachment/octet-stream, not executable
 HTML on the application origin. Missing storage leaves the run intact and reports
-incomplete evidence upload explicitly. Hosted-run evidence upload is not yet wired.
+incomplete evidence upload explicitly. Hosted runs upload their evidence the same way. On a server
+without `ARTIFACT_BUCKET` a hosted run's evidence is marked "not stored" (a note on the run page,
+not a failure): screenshots stay in the runner's report only.
 
 `ARTIFACT_RETENTION_DAYS` defaults to 30; API cleanup retries object deletion before
 removing metadata. Run deletion retains cleanup tombstones. Configure a bucket

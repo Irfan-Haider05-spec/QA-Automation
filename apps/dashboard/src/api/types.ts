@@ -38,7 +38,7 @@ export interface Run {
   id: string; environmentId: string | null; suite: string; source: string; status: RunStatus; target: string | null; startedAt: string; durationMs: number;
   routesTotal: number; routesSelected: number; selectionReason: string; fullCoverage: boolean; requests: number; gateFailOn: Severity; blocking: number;
   newIssues: number; fixedIssues: number; envError: string | null; git: GitInfo | null; createdAt: string;
-  evidenceStatus: "pending" | "complete" | "failed"; evidenceError: string | null;
+  evidenceStatus: "pending" | "complete" | "failed" | "not_stored"; evidenceError: string | null;
   trigger: RunTrigger | null; deploymentId: string | null; deployment: { id: string; sha: string | null; ref: string | null; version: string | null; url: string | null; createdAt: string } | null;
 }
 export interface GitInfo { sha?: string; ref?: string; pr?: string; repo?: string; ciUrl?: string }

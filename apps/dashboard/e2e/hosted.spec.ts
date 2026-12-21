@@ -102,6 +102,11 @@ test("Run now → waiting → running → the result appears by itself", async (
   await expect(first).toContainText("Run now");
   await expect(first).toContainText("Failed");
   await expect(page.getByRole("link", { name: /^Issues/ })).toContainText("1");
+  // This server has no evidence storage: the run says screenshots aren't kept, not that an upload failed
+  await first.getByRole("link", { name: /^Open run from/ }).click();
+  await expect(page.getByTestId("evidence-not-stored")).toContainText("this VeriQ server has no evidence storage");
+  await expect(page.getByText("Evidence upload failed")).toHaveCount(0);
+  await expect(page.getByText("Evidence is pending")).toHaveCount(0);
 });
 
 test("cancelling a waiting run and a running one", async ({ request }) => {

@@ -1,5 +1,119 @@
 # VeriQ validation and fixes
 
+## Start fresh again, whenever needed — 21 December 2026
+
+**Why (from the pilot):** after one fresh start, Settings offered only *Count every run again*,
+with "To start again from today, count every run first". A team whose runs failed for a setup
+reason could not hide those runs and start counting again in one step.
+
+**Change:**
+- The Fresh start panel always has the reason field. Once a fresh start exists:
+  - it shows when counting started and why;
+  - *Start fresh again* moves the point to now;
+  - *Count every run again* sits next to it.
+- Starting fresh again hides the runs since the last fresh start as well, and archives the issues
+  open then. Nothing is deleted.
+- Undo still reopens every archived issue, from both fresh starts.
+- The API already accepted a repeated fresh start. Only the dashboard blocked it.
+- The Guide and CORE-COMPLETION say the same.
+
+**Tests:**
+- `apps/api/test/fresh-start.test.ts`, new:
+  - a second fresh start moves the point to now, with the new reason;
+  - the runs since the first one become earlier runs (4);
+  - 2 open issues are archived;
+  - readiness evidence from before no longer counts;
+  - undo reopens all 3 archived issues.
+- Dashboard e2e `fresh-start.spec.ts`:
+  - *Start fresh again* with a new reason ("3 earlier runs hidden, 1 open issue archived");
+  - the field empties;
+  - the Runs banner says 3 earlier runs and no runs since;
+  - undo reopens 2 issues and leaves only *Start fresh*.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| API (PGlite) | 179/179 |
+| API (PostgreSQL 16) | 179/179 |
+| Dashboard e2e | 97 passed, 1 skipped |
+| docs-drift | pass |
+
+Engine, runner and action code did not change.
+
+**Mutations caught (2 of 2):**
+- The form hidden again once a fresh start exists (e2e).
+- A repeated fresh start that keeps the first point (API).
+
+## A login that waits for an API starting up, and "not stored" evidence — 21 December 2026
+
+**Why (from the pilot):** a "Run now" of Rewaldo-Frontend ended as "Couldn't test":
+- **The login.** The message said "Could not log in to the admin dashboard: still on the login
+  page after submitting; no request from the page failed". The page said "Signing in…", so the
+  login request was still waiting. The staging API runs on Render's free tier, which stops a
+  service after 15 minutes without requests and takes about 50 seconds to start it again. VeriQ
+  waited 20 seconds for the page to move on, then gave up. Both browser checks failed at about
+  33 seconds.
+- **The evidence banner.** The run also said "Evidence upload failed". This server has no
+  evidence storage (`ARTIFACT_BUCKET` is empty by default), so every upload is refused (503
+  `storage_disabled`) and the runner reported a failure. That is a setting, not a failure.
+
+**Change:**
+- **Login (`src/web/crawler.ts`, used by every browser check).** The first wait is still 20
+  seconds. If a request sent after submitting is still waiting for an answer then, VeriQ keeps
+  waiting for it, up to 2 minutes after submitting. Once it answers, VeriQ gives the page 15
+  seconds more to move on.
+  - A login that succeeds this way is logged as "the login took N s (the API was slow to answer,
+    probably starting up)".
+  - If there is still no answer, the reason names the request and says the API may be asleep or
+    starting up, with what to do: run again, or keep it awake.
+  - A wrong password is answered at once, so it is reported after 20 seconds as before.
+- **Evidence (API, migration `024_evidence_not_stored.sql`).** On a server without evidence
+  storage, a hosted run's evidence is `not_stored`:
+  - it is never "pending" there;
+  - a runner's "failed" report is recorded as `not_stored`.
+
+  The run page shows a short note ("Screenshots from this run aren't kept…") in place of the
+  warning, and the runner's log says the same. The issue's screenshot note no longer assumes a
+  CI artifact.
+- The Guide's "Couldn't test" list and docs/PLUGINS.md say the same.
+
+**Tests:**
+- `test/web-login.test.ts`, new:
+  - an API that answers after the first wait: the login succeeds and logs the slow start;
+  - one that never answers: the reason names the request and the likely cause, gives up at the
+    limit, and never includes the password.
+- `apps/api/test/hosted-evidence.test.ts`, new: without storage, a hosted run's evidence is
+  "not stored" at once, an upload is refused with `storage_disabled`, and a runner's "failed"
+  report is recorded as "not stored".
+- Dashboard e2e `hosted.spec.ts`: the hosted run's page shows the note, and no "Evidence upload
+  failed" or "Evidence is pending".
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 345/355 passed, 8 skipped. The 2 failures are the known Firefox/WebKit ones |
+| API (PGlite) | 178/178 |
+| API (PostgreSQL 16) | 178/178 |
+| runner | 14/14 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 97 passed, 1 skipped |
+
+**Mutations caught (6 of 6):**
+- Login: no wait for a pending login request; no limit on the wait; the "asleep" reason dropped.
+- Evidence: "pending" without storage; the runner's "failed" kept without storage; the note not
+  shown.
+
+**Not established:**
+- Not yet run against Rewaldo's own Render API. Run again on the deployed server to confirm.
+- A Render service that takes more than 2 minutes to start still fails, with the new reason.
+- Hosted runs keep no screenshots until `ARTIFACT_BUCKET` (S3, R2 or another S3-compatible
+  bucket) is set on the server.
+
 ## Frontend issues with full detail — 21 December 2026
 
 **Why (from the pilot):** the question was whether problems VeriQ finds in a frontend show on the

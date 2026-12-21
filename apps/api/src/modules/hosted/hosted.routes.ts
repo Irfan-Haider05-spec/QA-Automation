@@ -35,17 +35,19 @@ HostedRouter.post("/jobs/:jobId/artifacts", authRunner(), validate({ body: Artif
 }));
 
 // Mark evidence complete only after all report-linked files were considered,
-// or persist a fixed safe message if one or more uploads failed.
+// or persist a fixed safe message if one or more uploads failed. A server without evidence storage
+// refuses every upload: that run's evidence is 'not_stored', whatever the runner reports.
 HostedRouter.post("/jobs/:jobId/evidence-status", authRunner(), validate({ body: z.object({ status: z.enum(["complete", "failed"]) }).strict() }), handle(async (req, res) => {
+  const status = deps(req).artifacts ? req.body.status : "not_stored";
   const updated = await inJobOrg(req, async (q) => q<{ id: string }>(
     `update runs r set evidence_status = $1, evidence_error = $2
      from run_jobs j where j.id = $3 and j.runner_id = $4 and j.status = 'done'
        and j.run_id = r.id and j.finished_at > now() - interval '15 minutes'
      returning r.id`,
-    [req.body.status, req.body.status === "failed" ? "Evidence upload failed. Review the hosted runner log for details." : null, req.params.jobId, req.hostedRunner!.id],
+    [status, status === "failed" ? "Evidence upload failed. Review the hosted runner log for details." : null, req.params.jobId, req.hostedRunner!.id],
   ));
   if (!updated.length) throw notFound("Completed job");
-  res.json({ status: req.body.status });
+  res.json({ status });
 }));
 
 // A runner may lose the HTTP response after completion committed. Keep the
@@ -153,7 +155,8 @@ HostedRouter.post(
       // Hosted results are stored exactly like uploads, attributed to the job's environment and trigger
       const { profile: _ignored, ...run } = req.body.run;
       const result = await ingestRun(q, job.project_id, null, { ...run, durationMs: elapsedMs, source: "hosted", trigger: job.trigger_type, environmentId: job.environment_id, deploymentId: undefined }, deps(req).config);
-      await q("update runs set evidence_status = 'pending', evidence_error = null where id = $1", [result.runId]);
+      // With no evidence storage on this server nothing will be uploaded: say so instead of waiting for it
+      await q("update runs set evidence_status = $2, evidence_error = null where id = $1", [result.runId, deps(req).artifacts ? "pending" : "not_stored"]);
       await q("update run_jobs set status = 'done', run_id = $1, runtime_ms = $2, finished_at = now(), usage_accounted_at = now() where id = $3 and status = 'running'", [result.runId, elapsedMs, job.id]);
       await queueRunNotifications(q, {
         projectId: job.project_id, environmentId: job.environment_id, result, suite: run.suite, source: "hosted", trigger: job.trigger_type,

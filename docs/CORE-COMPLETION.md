@@ -512,7 +512,11 @@ steps and mongo-indexes live mode against the real server.
   platform environment (`GET /runner/environments/:id`), so changing a dashboard in VeriQ
   needs no edit to `qa.config.ts`.
 - A failed dashboard login names its cause: the login request's status, a CORS refusal, or
-  Cloudflare's bot check.
+  Cloudflare's bot check. While the login request is still waiting for an answer (an API that
+  is starting up, such as a free Render service after 15 idle minutes), the login waits up to
+  two minutes; if there is still no answer, the reason says the API may be asleep.
+- A hosted run on a server without evidence storage is marked "not stored", not "Evidence upload
+  failed".
 - Setup problems are not code issues. A run that couldn't log in is env_error (exit 3) and
   opens no issue. Runs show such runs apart under *Couldn't test*. The pass rate counts only
   runs that tested the code, and migration 018 brings earlier runs in line.
@@ -534,7 +538,8 @@ steps and mongo-indexes live mode against the real server.
   web frontend 41, an API 92, an API with dashboards 103), with hints naming the checks that fit.
 - Fresh start: a project can count its runs from a moment on (Settings). Earlier runs are kept
   and can be shown; open issues are archived and open again if found; readiness, trends and
-  reports count from then.
+  reports count from then. It can be done again at any time (*Start fresh again* moves the point
+  to now) or undone.
 - Form fields side by side line up on every form grid (checked by an e2e layout test).
 - Frontend issues carry what a developer needs to see and fix them: the app, the page (a link),
   the test account, the browser, numbered steps to reproduce, a fix written for that kind of

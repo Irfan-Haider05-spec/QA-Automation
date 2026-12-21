@@ -128,3 +128,26 @@ test("Hosted artifacts and evidence status expire after the assignment recovery 
   assert.equal((await callRunner("POST", `/hosted/jobs/${jobId}/artifacts`, payload("late.png"))).status, 404);
   assert.equal((await callRunner("POST", `/hosted/jobs/${jobId}/evidence-status`, { status: "failed" })).status, 404);
 });
+
+test("On a server without evidence storage a hosted run's evidence is 'not stored', not a failed upload", async () => {
+  const bare = await startApi({ RUNNER_TOKEN });
+  try {
+    const u = await signup(bare, "hosted-no-storage");
+    const p = (await bare.call("POST", `/orgs/${u.orgId}/projects`, { token: u.token, body: { name: "No storage" } })).body.project.id;
+    const env = (await bare.call("POST", `/orgs/${u.orgId}/projects/${p}/environments`, { token: u.token, body: { name: "staging", webApps: [{ name: "web", baseUrl: "https://staging.example.test", loginPath: "/login" }] } })).body.environment.id;
+    await bare.db.raw("update environments set verified_at = now() where id = $1", [env]);
+    const job = (await bare.call("POST", `/orgs/${u.orgId}/projects/${p}/jobs`, { token: u.token, body: { environmentId: env, suite: "staging" } })).body.job.id;
+    const call = (method: string, path: string, body?: unknown) => bare.call(method, path, { body, token: RUNNER_TOKEN, headers: { "x-runner-id": runner } });
+    assert.equal((await call("POST", "/hosted/jobs/claim")).status, 200);
+    const run = (await call("POST", `/hosted/jobs/${job}/complete`, { run: sampleRun([]) })).body.runId;
+    const view = async () => (await bare.call("GET", `/orgs/${u.orgId}/projects/${p}/runs/${run}`, { token: u.token })).body.run;
+    assert.equal((await view()).evidenceStatus, "not_stored", "nothing is pending when nothing can be stored");
+    const upload = await call("POST", `/hosted/jobs/${job}/artifacts`, payload("web/login.png"));
+    assert.equal(upload.status, 503);
+    assert.equal(upload.body.error.code, "storage_disabled");
+    // What a runner reports after the refused upload
+    const reported = await call("POST", `/hosted/jobs/${job}/evidence-status`, { status: "failed" });
+    assert.deepEqual([reported.status, reported.body], [200, { status: "not_stored" }]);
+    assert.deepEqual([(await view()).evidenceStatus, (await view()).evidenceError], ["not_stored", null]);
+  } finally { await bare.close(); }
+});
