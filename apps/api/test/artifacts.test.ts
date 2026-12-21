@@ -80,3 +80,33 @@ test("Flaky findings retain metadata without opening issues; errored uploads can
   const broken = sampleRun([]); broken.results[0].status = "errored";
   const error = await api.call("POST", "/runner/runs", { token: key, body: broken }); assert.equal(error.body.status, "failed");
 });
+
+test("A frontend issue shows where it happened, the environment and a link to its latest screenshot", async () => {
+  const env = (await api.call("POST", `/orgs/${owner.orgId}/projects/${projectId}/environments`, { token: owner.token, body: { name: "Business staging", apiBaseUrl: "https://staging.example.com" } })).body.environment;
+  const body = { ...sampleRun([{ fp: "web-page-js-01", plugin: "web-crawl" }]), environmentId: env.id };
+  Object.assign(body.results[0].findings[0], {
+    title: "Uncaught JavaScript error: x is undefined", target: "business /insights", category: "regression",
+    remediation: "Fix the code that throws: the Console tab shows the file and line.",
+    evidence: { url: "https://test-business.example.com/insights", app: "business", account: "merchantA (role MERCHANT)", image: "web\\business-insights.png",
+      steps: ["Log in to the business dashboard as the test account merchantA (role MERCHANT).", "Open https://test-business.example.com/insights"], console: ["TypeError: x is undefined"], requests: ["GET /api/v1/insights → 500"] },
+  });
+  const run = (await api.call("POST", "/runner/runs", { token: key, body })).body.runId;
+  const issues = (await api.call("GET", `/orgs/${owner.orgId}/projects/${projectId}/issues`, { token: owner.token })).body.issues;
+  const id = issues.find((i: any) => i.fingerprint === "web-page-js-01").id;
+  const get = () => api.call("GET", `/orgs/${owner.orgId}/projects/${projectId}/issues/${id}`, { token: owner.token });
+  // Not uploaded yet: the evidence still names the screenshot, with no link
+  let issue = (await get()).body.issue;
+  assert.equal(issue.screenshot, null);
+  assert.equal(issue.history[0].environment, "Business staging");
+  assert.deepEqual(issue.history[0].evidence.steps.length, 2);
+  assert.equal(issue.history[0].evidence.veriq.remediation, "Fix the code that throws: the Console tab shows the file and line.");
+  assert.equal((await upload(payload("web/business-insights.png"), key, run)).status, 201);
+  issue = (await get()).body.issue;
+  assert.equal(issue.screenshot.name, "web/business-insights.png");
+  assert.match(issue.screenshot.downloadUrl, /^https:\/\/private-storage\.example\/.+signed=fixture$/);
+  assert.equal(issue.screenshot.object_key, undefined);
+  assert.equal(issue.shot, undefined);
+  // Another org's user can't reach it
+  const stranger = await signup(api, "issue-shot");
+  assert.equal((await api.call("GET", `/orgs/${owner.orgId}/projects/${projectId}/issues/${id}`, { token: stranger.token })).status, 404);
+});

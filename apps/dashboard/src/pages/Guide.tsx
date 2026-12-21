@@ -94,7 +94,7 @@ export function GuidePage() {
         <div className="panel-body">
           <ul className="bullets">
             <li><Ui>Runs</Ui>: every run, from GitHub or this platform. <Ui>Test runs</Ui> tested the code; <Ui>Couldn't test</Ui> lists runs stopped by a setup problem, with what stopped each one. Those open no issues.</li>
-            <li><Ui>Issues</Ui>: each problem once, however often it's found, with where it is (pages and elements, or file and line), how to fix it and how it was found.</li>
+            <li><Ui>Issues</Ui>: each problem once, however often it's found, with where it is (pages and elements, or file and line), how to fix it and how it was found. A problem on a page also shows the app, the test account, <Ui>Steps to reproduce</Ui>, the <Ui>Browser errors</Ui> and <Ui>Failed requests</Ui> seen there, and the screenshot.</li>
             <li><Ui>Readiness</Ui>: a 103-item production checklist and what is shown to be in place, by VeriQ's tests or the team's word.</li>
             <li><Ui>Checks</Ui>: how accurate each check is on the project, from your reviews, and whether it may fail the gate (below).</li>
             <li><Ui>Reports</Ui>: quality over a period for a client or a project, with its production readiness. The pass rate counts only runs that tested the code; download it as PDF or CSV, or share a link.</li>

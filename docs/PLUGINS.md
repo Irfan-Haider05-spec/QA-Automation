@@ -387,6 +387,28 @@ removing metadata. Run deletion retains cleanup tombstones. Configure a bucket
 lifecycle rule as disaster-recovery protection for a platform/database outage.
 This is evidence retention, not yet per-plan billing or PostgreSQL run retention.
 
+## What a browser finding carries
+
+Findings from the browser checks (web-crawl, web-visual, lighthouse, flows, web-error-states,
+web-debounce, web-client-security, web-forms, cross-browser, links-seo, privacy-consent) put these
+fields in `evidence`, next to `url` and `image`:
+
+| Field | What it holds |
+|---|---|
+| `app` | The dashboard's name from `web.apps` |
+| `account` | The test account's name and role, e.g. `merchantA (role MERCHANT)`; never its login or password. Absent for public pages |
+| `steps` | Steps to see the problem again: log in (or a private window for public pages), open the page, then what to do or watch |
+| `console` | Uncaught errors and console errors on the page (up to 8) |
+| `requests` | Failed requests on the page, as `METHOD path → status` (up to 8) |
+| `browser` | The engine and window size, for cross-browser findings |
+
+Each finding also has a `remediation` written for that kind of problem (a 404 page, a 401 from an
+API call, a CORS failure, a blank page, a layout shift, a token in localStorage, and so on); the
+generic text is only a fallback. On an issue the dashboard shows them as **Where**, **Steps to
+reproduce**, **How to fix**, **Browser errors**, **Failed requests** and **Screenshot**. The
+screenshot opens from the issue when the run uploaded it (see Evidence storage); otherwise the
+issue names the file in the CI report artifact.
+
 ## Fingerprints, merged findings and uploads
 
 A finding's fingerprint is its plugin, title and target with volatile numbers and ids

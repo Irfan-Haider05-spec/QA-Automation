@@ -536,6 +536,10 @@ steps and mongo-indexes live mode against the real server.
   and can be shown; open issues are archived and open again if found; readiness, trends and
   reports count from then.
 - Form fields side by side line up on every form grid (checked by an e2e layout test).
+- Frontend issues carry what a developer needs to see and fix them: the app, the page (a link),
+  the test account, the browser, numbered steps to reproduce, a fix written for that kind of
+  problem, the browser's console errors and failed requests, and the screenshot (a link when an
+  artifact bucket is configured). The issue lists the environment of each run that saw it.
 - Reviewing findings (improvement Phase 1): every issue can be reviewed as a real problem, a
   false positive or not applicable. False positives and accepted or ignored issues reach the
   gate of the next CI and hosted run. Ten beta checks (code patterns, not yet measured on

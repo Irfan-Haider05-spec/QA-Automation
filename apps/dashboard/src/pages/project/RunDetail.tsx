@@ -27,15 +27,31 @@ export function FoundBy({ plugin }: { plugin: string }) {
   );
 }
 
-export function Evidence({ e }: { e: Record<string, any> | null }) {
+const httpUrl = (u: unknown): string | null => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : null);
+const lines = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
+
+/** A finding's evidence, in the order a developer uses it: where, how to see it, how to fix it, then the raw material */
+export function Evidence({ e, screenshot }: { e: Record<string, any> | null; screenshot?: { name: string; downloadUrl: string } | null }) {
   if (!e) return null;
   const elements: Array<{ selector: string; html?: string; page?: string }> = Array.isArray(e.elements) ? e.elements : [];
+  const url = httpUrl(e.url);
+  const steps = lines(e.steps), errors = lines(e.console), requests = lines(e.requests);
+  const docs = httpUrl(e.docsUrl);
+  const where = Boolean(e.app || url || e.account || e.browser || (Array.isArray(e.pages) && e.pages.length));
   return (
-    <div style={{ display: "grid", gap: 8 }}>
-      {Array.isArray(e.pages) && e.pages.length > 0 && (
-        <div>
+    <div style={{ display: "grid", gap: 10 }} data-testid="evidence">
+      {where && (
+        <div data-testid="evidence-where">
           <h3>Where</h3>
-          <p className="small">On {e.pages.length} page{e.pages.length === 1 ? "" : "s"}: <span className="mono">{e.pages.slice(0, 12).join(", ")}{e.pages.length > 12 ? " …" : ""}</span></p>
+          <dl className="kv">
+            {e.app && <><dt>App</dt><dd>{String(e.app)}</dd></>}
+            {url ? <><dt>Page</dt><dd className="mono"><a href={url} target="_blank" rel="noreferrer">{url}</a></dd></> : e.url ? <><dt>Page</dt><dd className="mono">{String(e.url)}</dd></> : null}
+            {e.account && <><dt>Logged in as</dt><dd>{String(e.account)}</dd></>}
+            {e.browser && <><dt>Browser</dt><dd>{String(e.browser)}</dd></>}
+          </dl>
+          {Array.isArray(e.pages) && e.pages.length > 0 && (
+            <p className="small">On {e.pages.length} page{e.pages.length === 1 ? "" : "s"}: <span className="mono">{e.pages.slice(0, 12).join(", ")}{e.pages.length > 12 ? " …" : ""}</span></p>
+          )}
           {elements.map((el, i) => (
             <div key={i} className="small" style={{ marginTop: 6 }}>
               <div>Element{el.page ? <> on <span className="mono">{el.page}</span></> : null}: <span className="mono">{el.selector}</span></div>
@@ -44,16 +60,32 @@ export function Evidence({ e }: { e: Record<string, any> | null }) {
           ))}
         </div>
       )}
-      {e.veriq?.remediation && <div><h3>How to fix</h3><p className="small"><Linked text={e.veriq.remediation} /></p></div>}
+      {steps.length > 0 && (
+        <div data-testid="evidence-steps"><h3>Steps to reproduce</h3><ol className="small steps">{steps.map((s, i) => <li key={i}><Linked text={s} /></li>)}</ol></div>
+      )}
+      {e.veriq?.remediation && <div data-testid="evidence-fix"><h3>How to fix</h3><p className="small" style={{ whiteSpace: "pre-line" }}><Linked text={e.veriq.remediation} /></p></div>}
+      {errors.length > 0 && (
+        <div data-testid="evidence-console"><h3>Browser errors</h3><pre className="code" tabIndex={0} aria-label="Browser errors">{errors.join("\n")}</pre></div>
+      )}
+      {requests.length > 0 && (
+        <div data-testid="evidence-requests"><h3>Failed requests</h3><pre className="code" tabIndex={0} aria-label="Failed requests">{requests.join("\n")}</pre></div>
+      )}
+      {(e.image || screenshot) && (
+        <div data-testid="evidence-screenshot">
+          <h3>Screenshot</h3>
+          {screenshot
+            ? <p className="small"><a href={screenshot.downloadUrl} target="_blank" rel="noreferrer">Open the screenshot</a> <span className="muted">({screenshot.name})</span></p>
+            : <p className="small muted">In the CI report artifact ({String(e.image)}). Configure an artifact bucket to open it here.</p>}
+        </div>
+      )}
       <dl className="kv">
         {e.veriq?.confidence && <><dt>Confidence</dt><dd>{e.veriq.confidence}</dd></>}
         {Array.isArray(e.veriq?.cwe) && e.veriq.cwe.length > 0 && <><dt>Standards</dt><dd>{e.veriq.cwe.join(", ")}</dd></>}
         {e.veriq?.flaky && <><dt>Stability</dt><dd>Flaky — excluded from the gate</dd></>}
         {e.veriq?.advisory && <><dt>Gate</dt><dd>Advisory — the check is in beta or made advisory; reported, not counted</dd></>}
         {e.status !== undefined && <><dt>Status</dt><dd>{String(e.status)}</dd></>}
-        {e.url && <><dt>URL</dt><dd className="mono">{e.url}</dd></>}
         {e.file && <><dt>Source</dt><dd className="mono">{e.file}{e.line ? `:${e.line}` : ""}</dd></>}
-        {e.image && <><dt>Screenshot</dt><dd className="muted">In the CI report artifact ({e.image})</dd></>}
+        {docs && <><dt>Reference</dt><dd><a href={docs} target="_blank" rel="noreferrer">Read about this rule</a></dd></>}
       </dl>
       {e.curl && <pre className="code" tabIndex={0} aria-label="Reproduce with curl">{e.curl}</pre>}
       {e.responseSnippet && <pre className="code" tabIndex={0} aria-label="Response">{e.responseSnippet}</pre>}

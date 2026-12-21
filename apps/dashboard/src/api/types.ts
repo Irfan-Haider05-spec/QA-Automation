@@ -66,8 +66,9 @@ export interface CheckAccuracy {
   plugin: string; name: string; tier: "stable" | "beta"; betaReason: string | null; setting: CheckGate | null; gate: CheckGate;
   issues: number; unreviewed: number; confirmed: number; falsePositive: number; notApplicable: number; noise: number | null; suggestion: "block" | "advise" | null;
 }
-export interface IssueOccurrence { id: string; runId: string; runAt: string; suite: string; detail: string | null; evidence: Record<string, any> | null }
-export interface IssueDetail extends Issue { history: IssueOccurrence[] }
+export interface IssueOccurrence { id: string; runId: string; runAt: string; suite: string; environment: string | null; detail: string | null; evidence: Record<string, any> | null }
+/** screenshot: a signed link to the latest screenshot, when the run uploaded it */
+export interface IssueDetail extends Issue { history: IssueOccurrence[]; screenshot: { name: string; downloadUrl: string } | null }
 export interface Member { userId: string; name: string; email: string; role: Role; clientIds: string[] | null; joinedAt: string }
 export interface Invite { id: string; email: string; role: Role; clientIds: string[] | null; expiresAt: string; createdAt: string }
 export interface AuditEvent { id: string; action: string; entityType: string; entityId: string | null; data: any; createdAt: string; actorUserId: string | null; actorName: string | null; actorApiKeyId: string | null }

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { chromium, firefox, webkit, type Page, type BrowserContext } from "playwright";
 import { z } from "zod";
 import type { RunContext } from "../../core/context.js";
-import { type Finding } from "../../core/types.js";
+import { type Evidence, type Finding } from "../../core/types.js";
+import { pageEvidence } from "../../web/evidence.js";
 import { login } from "../../web/crawler.js";
 import { checkedPlugin, disposable, issue, localPath, readJson } from "./support.js";
 import { chromiumLaunchOptions } from "../../web/browser-options.js";
@@ -18,6 +19,14 @@ import { checkJsonCsrf, jsonCsrfCaseSchema } from './json-csrf-check.js';
 const pageSpec = z.object({ app: z.string(), path: localPath, public: z.boolean().default(false) });
 const pagesSchema = z.object({ pages: z.array(pageSpec).min(1).max(30) }).strict();
 type PageSpec = z.output<typeof pageSpec>;
+/** Where a person sees the problem: the page, logged in as the test account or in a private window for public pages */
+function where(ctx: RunContext, spec: PageSpec, then: string[] = [], extra: Evidence = {}): Evidence {
+  const app = ctx.config.web.apps.find((a) => a.name === spec.app);
+  if (!app?.baseUrl) return extra;
+  const url = new URL(spec.path, app.baseUrl).href;
+  return spec.public ? { url, app: app.name, steps: [`Open ${url} in a private window (not logged in).`, ...then], ...extra } : pageEvidence(ctx.config, app, url, then, extra);
+}
+const at = (f: Finding, ev: Evidence): Finding => ({ ...f, evidence: { ...f.evidence, ...ev } });
 async function visit<T>(ctx: RunContext, spec: PageSpec, run: (p: Page, context: BrowserContext) => Promise<T>,
   options: { engine?: "chromium" | "firefox" | "webkit"; width?: number; height?: number; before?: (p: Page) => unknown; locale?: string } = {}) {
   const app = ctx.config.web.apps.find((a) => a.name === spec.app);
@@ -76,9 +85,9 @@ export const webClientSecurity = checkedPlugin("web-client-security", "web", "Br
         origin: location.origin,
       })));
       const target = `${spec.app} ${spec.path}`;
-      if (state.tokenKeys.length) findings.push(issue("web-client-security", "Credential-like keys in localStorage", target, `${state.tokenKeys.length} matching keys. Values and names omitted. Verify whether these contain credentials.`, "medium", "security", "CWE-922"));
-      if (state.mixed) findings.push(issue("web-client-security", "Mixed-content resource declared", target, "HTTPS document references an HTTP resource.", "medium", "security", "CWE-319"));
-      if (state.scripts.some((s) => new URL(s.src).origin !== state.origin && !s.integrity)) findings.push(issue("web-client-security", "Third-party script lacks integrity metadata", target, "Review external script trust and add SRI where the resource is stable.", "medium", "security", "CWE-353"));
+      if (state.tokenKeys.length) findings.push(at(issue("web-client-security", "Credential-like keys in localStorage", target, `${state.tokenKeys.length} matching keys. Values and names omitted. Verify whether these contain credentials.`, "medium", "security", "CWE-922"), where(ctx, spec, ["Developer tools (F12) → Application → Local Storage: keys named like token, jwt or secret."])));
+      if (state.mixed) findings.push(at(issue("web-client-security", "Mixed-content resource declared", target, "HTTPS document references an HTTP resource.", "medium", "security", "CWE-319"), where(ctx, spec, ["Developer tools (F12) → Console: mixed-content warnings name the http:// resource."])));
+      if (state.scripts.some((s) => new URL(s.src).origin !== state.origin && !s.integrity)) findings.push(at(issue("web-client-security", "Third-party script lacks integrity metadata", target, "Review external script trust and add SRI where the resource is stable.", "medium", "security", "CWE-353"), where(ctx, spec, ["View the page source: script tags from other sites without an integrity attribute."])));
     }
     for (const spec of c.xssCases) {
       const app = ctx.config.web.apps.find(a => a.name === spec.app)!;
@@ -160,7 +169,8 @@ export const webForms = checkedPlugin("web-forms", "web", "Submit explicitly sel
         const errorShown = await page.locator(spec.errorSelector).first().isVisible();
         return { invalid, errorShown, crashed: !!(errors.length || serverErrors.length) };
       });
-      if (result.crashed || (!result.invalid && !result.errorShown)) findings.push(issue("web-forms", result.crashed ? "Invalid form input caused an error" : "Invalid form input has no visible rejection", `${spec.app} ${spec.path} case ${i + 1}`, "The configured invalid input must produce a native or application validation message without a crash.", "high", "quality", "CWE-20"));
+      if (result.crashed || (!result.invalid && !result.errorShown)) findings.push(at(issue("web-forms", result.crashed ? "Invalid form input caused an error" : "Invalid form input has no visible rejection", `${spec.app} ${spec.path} case ${i + 1}`, "The configured invalid input must produce a native or application validation message without a crash.", "high", "quality", "CWE-20"),
+        where(ctx, spec, [`Fill the form (${spec.form}) with the invalid values of case ${i + 1} in the web-forms settings: ${Object.keys(spec.fields).join(", ")}.`, `Press ${spec.submit}: no message appears${result.crashed ? ", and the page or the server reports an error" : ""}.`])));
     }
     return findings;
   }, ["webApps"]);
@@ -177,7 +187,8 @@ export const crossBrowser = checkedPlugin("cross-browser", "web", "Check configu
         blank: !document.body.innerText.trim() && !document.querySelector("canvas,svg,img,video"),
       })), { engine, ...viewport, before: (page) => page.on("pageerror", (e) => errors.push(e.name)) });
       checks++;
-      if (result.blank || errors.length || result.overflow) findings.push(issue("cross-browser", result.blank ? "Blank page" : errors.length ? "Uncaught browser error" : "Horizontal viewport overflow", `${spec.app} ${spec.path} ${engine} ${viewport.width}`, "Inspect this browser/viewport combination.", "medium", "quality"));
+      if (result.blank || errors.length || result.overflow) findings.push(at(issue("cross-browser", result.blank ? "Blank page" : errors.length ? "Uncaught browser error" : "Horizontal viewport overflow", `${spec.app} ${spec.path} ${engine} ${viewport.width}`, "Inspect this browser/viewport combination.", "medium", "quality"),
+        where(ctx, spec, [`Use ${({ chromium: "Chrome or Edge", firefox: "Firefox", webkit: "Safari" } as const)[engine]} with the window ${viewport.width} px wide (developer tools' device mode).`], { browser: `${engine}, ${viewport.width}×${viewport.height}`, ...(errors.length ? { console: [...new Set(errors)].slice(0, 5) } : {}) })));
     }
     return { findings, stats: { checks } };
   }, ["webApps"]);
@@ -193,14 +204,16 @@ export const linksSeo = checkedPlugin("links-seo", "web", "Public-page metadata,
           broken: Array.from(document.images).filter((img) => img.complete && img.naturalWidth === 0).length,
           links: Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]")).map((a) => a.href), origin: location.origin }));
         const target = `${spec.app} ${spec.path}`;
-        if (!data.title || !data.description) findings.push(issue("links-seo", "Missing page title or description", target, "Public pages should declare useful title and description metadata.", "low", "quality"));
-        if (data.broken) findings.push(issue("links-seo", "Broken images", target, `${data.broken} images failed to decode.`, "medium", "quality"));
+        if (!data.title || !data.description) findings.push(at(issue("links-seo", "Missing page title or description", target, "Public pages should declare useful title and description metadata.", "low", "quality"), where(ctx, spec, ["View the page source: the <title> or <meta name=\"description\"> is missing or empty."])));
+        if (data.broken) findings.push(at(issue("links-seo", "Broken images", target, `${data.broken} images failed to decode.`, "medium", "quality"), where(ctx, spec, ["Images show as broken; the Network tab lists them."])));
         const links = [...new Set(data.links)].filter((v) => { const u = new URL(v); return u.origin === data.origin && !u.search && !/logout|delete|remove|unsubscribe/i.test(u.pathname); }).slice(0, c.maxLinks);
         if (c.checkDiscoveryFiles) links.push(`${data.origin}/robots.txt`, `${data.origin}/sitemap.xml`);
         for (const url of links) {
           const res = await context.request.head(url, { maxRedirects: 0, timeout: 10000 });
           // 405 means HEAD is unsupported, not that the resource is broken.
-          if ([404, 410].includes(res.status()) || res.status() >= 500) findings.push(issue("links-seo", `Broken resource (${res.status()})`, new URL(url).pathname, `Linked from ${target}.`, "medium", "quality"));
+          if ([404, 410].includes(res.status()) || res.status() >= 500) findings.push(at({ ...issue("links-seo", `Broken resource (${res.status()})`, new URL(url).pathname, `Linked from ${target}.`, "medium", "quality"),
+            remediation: res.status() >= 500 ? "Fix the server error behind this address (the server's logs show it)." : "Fix or remove the link, or restore the page it points to (add a redirect if it moved)." },
+          where(ctx, spec, [`Follow the link to ${url}: it answers ${res.status()}.`], { log: url })));
           await res.dispose();
         }
       });
@@ -239,14 +252,15 @@ export const privacyConsent = checkedPlugin("privacy-consent", "web", "Observe c
       await visit(ctx, spec, async (page) => {
         await page.waitForTimeout(c.observeMs);
         const links = await page.locator("a[href]").evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).pathname));
-        if (!links.includes(c.privacyPath)) findings.push(issue("privacy-consent", "Privacy link not found on observed page", `${spec.app} ${spec.path}`, "No link to the configured privacy path was visible in the document.", "low", "quality"));
+        if (!links.includes(c.privacyPath)) findings.push(at(issue("privacy-consent", "Privacy link not found on observed page", `${spec.app} ${spec.path}`, "No link to the configured privacy path was visible in the document.", "low", "quality"), where(ctx, spec, [`No link to ${c.privacyPath} on the page.`])));
       }, { before: (page) => page.on("request", (r) => {
         const u = new URL(r.url());
         if (c.trackerHosts.some((h) => u.hostname === h.toLowerCase() || u.hostname.endsWith(`.${h.toLowerCase()}`))) trackers.add(u.hostname);
         if ([...u.searchParams.keys()].some((k) => /^(email|phone|password|token|access_token)$/i.test(k))) pii = true;
       }) });
-      if (trackers.size) findings.push(issue("privacy-consent", "Configured tracker contacted before consent", `${spec.app} ${spec.path}`, [...trackers].join(", "), "medium", "quality"));
-      if (pii) findings.push(issue("privacy-consent", "Sensitive parameter name in a request URL", `${spec.app} ${spec.path}`, "Query values omitted. Review whether personal data or credentials are sent in URLs.", "medium", "security", "CWE-598"));
+      const beforeConsent = ["Don't answer the cookie banner; watch the Network tab."];
+      if (trackers.size) findings.push(at(issue("privacy-consent", "Configured tracker contacted before consent", `${spec.app} ${spec.path}`, [...trackers].join(", "), "medium", "quality"), where(ctx, spec, [...beforeConsent, `Requests go to ${[...trackers].join(", ")}.`])));
+      if (pii) findings.push(at(issue("privacy-consent", "Sensitive parameter name in a request URL", `${spec.app} ${spec.path}`, "Query values omitted. Review whether personal data or credentials are sent in URLs.", "medium", "security", "CWE-598"), where(ctx, spec, [...beforeConsent, "A request URL carries a parameter named email, phone, password or token."])));
     }
     return findings;
   }, ["webApps"]);

@@ -287,7 +287,13 @@ async function run(name: string, value: unknown) {
 }
 test("Client security finds storage risk and leaves a fresh clean context alone", async () => {
   assert.equal((await run("web-client-security", { pages: [page("/")] })).findings.length, 0);
-  assert.ok((await run("web-client-security", { pages: [page("/unsafe")] })).findings.some((f) => /localStorage/.test(f.title)));
+  const stored = (await run("web-client-security", { pages: [page("/unsafe")] })).findings.find((f) => /localStorage/.test(f.title));
+  assert.ok(stored);
+  // Where to see it and a fix for this finding, not the generic text
+  assert.equal(stored.evidence?.app, "fixture");
+  assert.equal(stored.evidence?.url, `${url}/unsafe`);
+  assert.deepEqual(stored.evidence?.steps?.[0], `Open ${url}/unsafe in a private window (not logged in).`);
+  assert.match(stored.remediation ?? "", /^Keep tokens out of localStorage/);
 });
 
 test('Explicit XSS canary detects reflected and DOM execution while escaping and CSP prevent execution', async () => {
@@ -648,9 +654,18 @@ test("Cross-browser detects a blank/overflow/error regression and accepts health
   assert.equal((await run("cross-browser", { ...options, pages: [page("/")] })).findings.length, 0);
   assert.equal((await run("cross-browser", { ...options, pages: [page("/unsafe")] })).findings.length, 3);
 });
+test("Cross-browser findings name the browser, the window size and how to open the page", async () => {
+  const [f] = (await run("cross-browser", { browsers: ["chromium"], viewports: [{ width: 390, height: 844 }], pages: [page("/unsafe")] })).findings;
+  assert.equal(f?.evidence?.browser, "chromium, 390×844");
+  assert.equal(f?.evidence?.url, `${url}/unsafe`);
+  assert.match(f?.evidence?.steps?.[1] ?? "", /^Use Chrome or Edge with the window 390 px wide/);
+  assert.doesNotMatch(f?.remediation ?? "", /^Correct the reported behavior/);
+});
 test("Links/SEO detects broken resources and missing metadata", async () => {
   assert.equal((await run("links-seo", { pages: [page("/")] })).findings.length, 0);
-  assert.equal((await run("links-seo", { pages: [page("/unsafe")] })).findings.length, 3);
+  const seo = (await run("links-seo", { pages: [page("/unsafe")] })).findings;
+  assert.equal(seo.length, 3);
+  for (const f of seo) { assert.equal(f.evidence?.url, `${url}/unsafe`); assert.ok((f.evidence?.steps?.length ?? 0) >= 2); assert.doesNotMatch(f.remediation ?? "", /^Correct the reported behavior/, f.title); }
 });
 test("RTL check verifies actual document direction", async () => {
   fs.writeFileSync(path.join(dir, "en.json"), '{"title":"Hello"}'); fs.writeFileSync(path.join(dir, "ar.json"), '{"title":"مرحبا"}');
@@ -661,5 +676,7 @@ test("RTL check verifies actual document direction", async () => {
 test("Consent check observes trackers before consent and clean pages remain clean", async () => {
   const config = { trackerHosts: ["localhost"], privacyPath: "/privacy", observeMs: 100 };
   assert.equal((await run("privacy-consent", { ...config, pages: [page("/")] })).findings.length, 0);
-  assert.equal((await run("privacy-consent", { ...config, pages: [page("/privacy-probe")] })).findings.length, 1);
+  const consent = (await run("privacy-consent", { ...config, pages: [page("/privacy-probe")] })).findings;
+  assert.equal(consent.length, 1);
+  assert.ok(consent[0].evidence?.steps?.includes("Don't answer the cookie banner; watch the Network tab."));
 });

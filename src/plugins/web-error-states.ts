@@ -15,6 +15,7 @@ import type { RunContext } from "../core/context.js";
 import { SkipError, type CaseResult, type Finding, type QaPlugin } from "../core/types.js";
 import { leakIn } from "./error-pages.js";
 import { open, pagesOf, shape, withApp } from "../web/session.js";
+import { pageEvidence } from "../web/evidence.js";
 
 const SAYS_ERROR = /error|failed|fail to|went wrong|try again|couldn'?t|could not|unable|unavailable|problem|oops|retry|not load|server/i;
 const NOT_FOUND = /not found|404|doesn'?t exist|does not exist|no longer|can'?t find|cannot be found|couldn'?t find|page you|no such page|lost/i;
@@ -67,7 +68,7 @@ export const webErrorStatesPlugin: QaPlugin = {
         const s = await shape(page);
         const landed = new URL(page.url()).pathname;
         const target = `${app.name} missing page`;
-        const ev = { url: url(missing), status };
+        const ev = pageEvidence(ctx.config, app, url(missing), ["See what a user gets for an address that doesn't exist (a mistyped or old link)."], { status });
         const leak = leakIn(s.text);
         const links = await page.locator("a[href]").count().catch(() => 0);
         // Compared with the full path: the app may live under a folder (https://x.io/admin)
@@ -109,7 +110,9 @@ export const webErrorStatesPlugin: QaPlugin = {
             const t = `${app.name} ${p}`;
             if (f.unread) { cases.push({ name: `${t}: could not be read`, status: "skipped" }); continue; }
             const what = mode === "500" ? "every API call answers 500" : "the API can't be reached";
-            const evidence = { url: url(p), log: [...f.calls].slice(0, 5).map(([k, n]) => `${k} ×${n}`).join("\n") };
+            const evidence = pageEvidence(ctx.config, app, url(p), [mode === "500"
+              ? "Make the API answer 500 (stop it, or block its requests in the developer tools: Network → right-click → Block request URL), then reload."
+              : "Go offline in the developer tools (Network → Offline), then reload."], { log: [...f.calls].slice(0, 5).map(([k, n]) => `${k} ×${n}`).join("\n") });
             const before = findings.length;
             const bounced = new URL(f.url).pathname.startsWith(loginPath) && !p.startsWith(loginPath);
             if (bounced) findings.push({ plugin: "web-error-states", severity: "medium", category: "regression", target: t, title: `When ${what}, the page logs the user out`, evidence,

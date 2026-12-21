@@ -12,7 +12,7 @@ import { z } from "zod";
 import { SeveritySchema, VerdictSchema } from "@qa/shared";
 import { auth } from "../../middleware/auth.js";
 import { badRequest, handle, notFound, query, validate } from "../../lib/http.js";
-import { audit, loadProject, scoped } from "../../lib/context.js";
+import { audit, deps, loadProject, scoped } from "../../lib/context.js";
 
 export const IssuesRouter = Router({ mergeParams: true });
 
@@ -64,13 +64,21 @@ IssuesRouter.get(
       await loadProject(q, req, req.params.projectId);
       const [i] = await q(`select ${ISSUE_COLUMNS} from ${ISSUE_FROM} where i.id = $1 and i.project_id = $2`, [req.params.issueId, req.params.projectId]);
       if (!i) throw notFound("Issue");
-      const history = await q(
-        `select f.id, f.run_id as "runId", r.created_at as "runAt", r.suite, f.detail, f.evidence from findings f join runs r on r.id = f.run_id where f.issue_id = $1 order by r.created_at desc limit 20`,
+      const history = await q<{ id: string; runId: string; evidence: Record<string, unknown> | null }>(
+        `select f.id, f.run_id as "runId", r.created_at as "runAt", r.suite, e.name as environment, f.detail, f.evidence
+         from findings f join runs r on r.id = f.run_id left join environments e on e.id = r.environment_id where f.issue_id = $1 order by r.created_at desc limit 20`,
         [i.id],
       );
-      return { ...i, history };
+      // The latest screenshot, when the run uploaded it (an artifact bucket is configured)
+      const image = typeof history[0]?.evidence?.image === "string" ? String(history[0].evidence.image).replace(/\\/g, "/") : null;
+      const [shot] = image ? await q<{ name: string; object_key: string }>(
+        "select name, object_key from artifacts where run_id = $1 and name = $2 and state = 'ready' and expires_at > now()", [history[0].runId, image]) : [];
+      return { ...i, history, shot };
     });
-    res.json({ issue });
+    const store = deps(req).artifacts;
+    const { shot, ...rest } = issue as typeof issue & { shot?: { name: string; object_key: string } };
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ issue: { ...rest, screenshot: shot && store ? { name: shot.name, downloadUrl: await store.download(shot.object_key, shot.name) } : null } });
   }),
 );
 

@@ -178,7 +178,8 @@ export const flowsPlugin: QaPlugin = {
           serverErrors.length ? `Server errors:\n${[...new Set(serverErrors)].slice(0, 8).join("\n")}` : "",
           consoleErrors.length ? `Console errors:\n${[...new Set(consoleErrors)].slice(0, 5).join("\n")}` : "",
         ].filter(Boolean).join("\n\n");
-        const evidence = { url: lastUrl, image: fs.existsSync(shot) ? path.relative(ctx.outDir, shot) : undefined, file: rel, log };
+        const evidence = { url: lastUrl, image: fs.existsSync(shot) ? path.relative(ctx.outDir, shot) : undefined, file: rel, log,
+          steps: [`Follow the flow file ${rel} step by step: ${steps.length ? steps.join(" → ") : "it stopped before its first step"}${failure ? ` → "${current}"` : ""}.`] };
         if (failure) {
           stats.failed = Number(stats.failed) + 1;
           stats[flow.name] = `failed at "${current}"`;
@@ -187,6 +188,8 @@ export const flowsPlugin: QaPlugin = {
             title: `Flow "${flow.name}" failed at step "${current}"`,
             detail: `${failure}${serverErrors.length ? `\n\n${serverErrors.length} server error(s) during the flow, first: ${serverErrors[0]}` : ""}`,
             evidence,
+            remediation: serverErrors.length ? "Fix the server error the flow ran into (first one above), then rerun the flow."
+              : `Open the screenshot of where it stopped: if the page changed on purpose (a renamed button or field), update the step "${current}" in ${rel}; otherwise fix the page so the step works again.`,
           });
           continue;
         }
@@ -194,10 +197,12 @@ export const flowsPlugin: QaPlugin = {
         stats[flow.name] = `passed in ${(ms / 1000).toFixed(1)} s`;
         const maxMs = flow.maxMs ?? F.maxMs;
         if (ms > maxMs) {
-          findings.push({ plugin: this.name, severity: "medium", category: "performance", target: `${target} duration`, title: `Flow "${flow.name}" is slow: ${(ms / 1000).toFixed(1)} s (limit ${(maxMs / 1000).toFixed(0)} s)`, evidence });
+          findings.push({ plugin: this.name, severity: "medium", category: "performance", target: `${target} duration`, title: `Flow "${flow.name}" is slow: ${(ms / 1000).toFixed(1)} s (limit ${(maxMs / 1000).toFixed(0)} s)`, evidence,
+            remediation: "Find the slow step (the slowest requests in the browser's Network tab during it) and speed up the API or page behind it." });
         }
         if (serverErrors.length) {
-          findings.push({ plugin: this.name, severity: "medium", category: "regression", target: `${target} server errors`, title: `Flow "${flow.name}" passed but the server returned ${serverErrors.length} error(s)`, detail: serverErrors[0], evidence });
+          findings.push({ plugin: this.name, severity: "medium", category: "regression", target: `${target} server errors`, title: `Flow "${flow.name}" passed but the server returned ${serverErrors.length} error(s)`, detail: serverErrors[0], evidence,
+            remediation: "The page hid a failed request: fix the server error (the API's logs show it), and make the page tell the user when a request fails." });
         }
       }
     } finally {

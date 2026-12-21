@@ -141,7 +141,7 @@ function IssuePanel({ issueId }: { issueId: string }) {
           {q.data!.history[0] && (
             <div style={{ display: "grid", gap: 8 }}>
               {q.data!.history[0].detail && !q.data!.history[0].evidence?.pages && <p className="small" style={{ whiteSpace: "pre-line" }}>{q.data!.history[0].detail}</p>}
-              <Evidence e={q.data!.history[0].evidence} />
+              <Evidence e={q.data!.history[0].evidence} screenshot={q.data!.screenshot} />
             </div>
           )}
           <FoundBy plugin={q.data!.plugin} />
@@ -160,7 +160,7 @@ function IssuePanel({ issueId }: { issueId: string }) {
             <div style={{ display: "grid", gap: 8 }}>
               <h3 style={{ marginTop: 6 }}>Seen in runs</h3>
               <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {q.data!.history.map((h) => <li key={h.id}><Link to={`${base}/runs/${h.runId}`}><When at={h.runAt} /></Link> <span className="muted small">· {h.suite}</span></li>)}
+                {q.data!.history.map((h) => <li key={h.id}><Link to={`${base}/runs/${h.runId}`}><When at={h.runAt} /></Link> <span className="muted small">· {h.suite}{h.environment ? ` · ${h.environment}` : ""}</span></li>)}
               </ul>
             </div>
           )}

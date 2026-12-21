@@ -46,6 +46,16 @@ export interface Evidence {
   elements?: Array<{ selector: string; html?: string; page?: string }>;
   /** Reference page for the rule that was broken */
   docsUrl?: string;
+  /** Dashboard (web app) the problem is on, and the test account VeriQ was logged in as (its key and role, never a login) */
+  app?: string;
+  account?: string;
+  /** What a person does to see the problem themselves */
+  steps?: string[];
+  /** Browser errors and failed requests seen on the page (redacted, shortened) */
+  console?: string[];
+  requests?: string[];
+  /** Browser engine and window width, when the check used more than one */
+  browser?: string;
 }
 
 export interface Finding {

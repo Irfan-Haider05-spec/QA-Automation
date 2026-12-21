@@ -1,5 +1,84 @@
 # VeriQ validation and fixes
 
+## Frontend issues with full detail — 21 December 2026
+
+**Why (from the pilot):** the question was whether problems VeriQ finds in a frontend show on the
+Issues tab. They do: every finding from a browser check becomes an issue, except setup problems
+("Couldn't test") and flaky findings, which stay on the run. But a page issue said little more than
+its title and the page's path:
+- the fix was the generic "Correct the reported behavior and rerun the same check" for most
+  browser checks;
+- nothing said which app, which test account or how to see the problem again;
+- the console errors and failed requests VeriQ saw on the page were not kept;
+- the screenshot was a file name, and a rule's reference link was not shown.
+
+**Change:**
+- **Engine.** Browser findings carry `app`, `account` (the test account's name and role, never its
+  login or password), `steps`, `console`, `requests` and, for cross-browser, `browser`
+  (docs/PLUGINS.md, "What a browser finding carries"). A shared helper (`src/web/evidence.ts`)
+  writes the first steps: log in as the account, or a private window for public pages; then open
+  the page. Used by web-crawl, web-visual, lighthouse, flows, web-error-states, web-debounce and
+  the browser checks (client security, forms, cross-browser, links and SEO, privacy and consent).
+- **A fix for each kind of problem.**
+  - web-crawl: page not loading, sent back to login, 404 (the SPA fallback), uncaught error, blank
+    page, an API call that fails (CORS, 401/403, 5xx, 404), missing files, console errors, a slow
+    page.
+  - lighthouse, web-visual and flows: their own fixes.
+  - The browser checks: 24 titles, such as a token in localStorage, mixed content, a script
+    without SRI, a redirect or XSS from the query string, form validation, a tracker before
+    consent. The generic text is only a fallback.
+- **API.** The issue's history names each run's environment. When the run uploaded the latest
+  screenshot (an artifact bucket is configured), the issue carries a five-minute signed link
+  (`screenshot`), never the storage key.
+- **Dashboard (the issue and each finding on a run).** The detail shows:
+  - **Where**: the app, the page as a link (http and https only), the account and the browser;
+  - **Steps to reproduce**;
+  - **How to fix**;
+  - **Browser errors** and **Failed requests**;
+  - **Screenshot**: a link, or where to find it in the CI report artifact;
+  - **Reference** links, only for http and https;
+  - the environment in "Seen in runs".
+  The Guide says the same.
+
+**Tests:**
+- selftest (the fixture dashboard):
+  - an uncaught error lists the page, the account, the steps, the browser's errors, the
+    screenshot and its own fix, and no password;
+  - a failing API call on a page lists the failed request and the server-side fix.
+- `test/expanded-browser.test.ts`:
+  - client security, links and SEO, and consent: the page, steps and a specific fix;
+  - new: a cross-browser finding names the browser and window size.
+- `apps/api/test/artifacts.test.ts`, new: an issue names the environment; it has no screenshot
+  link before the upload and a signed one after; another org gets 404.
+- Dashboard e2e `issue-detail.spec.ts`, new: the issue shows every section, the page link opens in
+  a new tab, a `javascript:` reference is never a link, and axe finds no violations.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 343/353 passed, 8 skipped. The 2 failures are the known Firefox/WebKit ones (not installed here) |
+| API (PGlite) | 177/177 |
+| API (PostgreSQL 16) | 177/177 |
+| runner | 14/14 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 97 passed, 1 skipped |
+
+**Mutations caught (9 of 9):**
+- Engine: the account left out; web-crawl's specific fix replaced by the generic one; failed
+  requests dropped; the browser checks' fixes ignored; cross-browser evidence dropped.
+- API: the screenshot link never given; the environment not joined.
+- Dashboard: the steps not shown; a reference link rendered without the http(s) check.
+
+**Not established:**
+- The screenshot link needs an artifact bucket on the server (`ARTIFACT_BUCKET`) and
+  `--upload` in CI. Without them, the issue names the file in the CI report artifact.
+- The cross-browser evidence for Firefox and WebKit is tested only through Chromium here.
+- Issues found before this version keep their old, shorter detail until a new run finds them
+  again. The detail shown is always the latest run's.
+
 ## Readiness by stack, aligned form fields, and a fresh start — 17 December 2026
 
 **Why (from the pilot):**

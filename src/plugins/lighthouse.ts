@@ -55,7 +55,7 @@ export function judge(app: string, pagePath: string, s: PageScores, t: RunContex
   const out: Finding[] = [];
   const target = `${app} ${pagePath}`;
   const log = `performance ${s.performance} · accessibility ${s.accessibility} · best practices ${s.bestPractices} · LCP ${(s.lcpMs / 1000).toFixed(1)} s · TBT ${s.tbtMs} ms · CLS ${s.cls}\nReport: ${extra.report}`;
-  const ev = { url: extra.url, log };
+  const ev = { url: extra.url, log, steps: [`Open ${extra.url} in Chrome (logged in).`, "Open the developer tools (F12) → Lighthouse, and analyze the page load.", `Or open VeriQ's report: ${extra.report}`] };
   const slow: string[] = [];
   if (s.lcpMs > t.lcpMs) slow.push(`LCP ${(s.lcpMs / 1000).toFixed(1)} s`);
   if (s.tbtMs > t.tbtMs) slow.push(`TBT ${s.tbtMs} ms`);
@@ -64,13 +64,16 @@ export function judge(app: string, pagePath: string, s: PageScores, t: RunContex
       plugin: "lighthouse", severity: s.performance < t.performance / 2 ? "high" : "medium", category: "performance", target,
       title: `Slow page: performance ${s.performance}${slow.length ? ` (${slow.join(", ")})` : ""}`,
       detail: extra.tips.length ? `Biggest savings: ${extra.tips.join("; ")}.` : undefined, evidence: ev,
+      remediation: "Start with the biggest savings listed: usually large images (compress, serve at display size), JavaScript that blocks the first render (split the bundle, load later), and slow API calls the page waits for.",
     });
   }
   if (s.cls > t.cls) {
-    out.push({ plugin: "lighthouse", severity: "low", category: "quality", target: `${target} layout shift`, title: `Content jumps while loading (CLS ${s.cls}, limit ${t.cls})`, detail: "Reserve space for images, charts and late-loading content.", evidence: ev });
+    out.push({ plugin: "lighthouse", severity: "low", category: "quality", target: `${target} layout shift`, title: `Content jumps while loading (CLS ${s.cls}, limit ${t.cls})`, detail: "Reserve space for images, charts and late-loading content.", evidence: ev,
+      remediation: "Give images and charts a fixed width and height (or an aspect ratio), and reserve the space of banners and lists that arrive later." });
   }
   if (s.bestPractices < t.bestPractices) {
-    out.push({ plugin: "lighthouse", severity: "low", category: "quality", target: `${target} best practices`, title: `Best-practices score ${s.bestPractices} (limit ${t.bestPractices})`, detail: "See the Lighthouse report: console errors, deprecated APIs, insecure requests, missing image sizes.", evidence: ev });
+    out.push({ plugin: "lighthouse", severity: "low", category: "quality", target: `${target} best practices`, title: `Best-practices score ${s.bestPractices} (limit ${t.bestPractices})`, detail: "See the Lighthouse report: console errors, deprecated APIs, insecure requests, missing image sizes.", evidence: ev,
+      remediation: "Open the report's Best Practices section and fix each failed audit it lists; console errors and http:// requests are the usual ones." });
   }
   return out;
 }

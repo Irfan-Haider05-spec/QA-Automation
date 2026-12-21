@@ -10,6 +10,7 @@ import type { Page } from "playwright";
 import type { RunContext } from "../core/context.js";
 import { SkipError, type CaseResult, type Finding, type QaPlugin } from "../core/types.js";
 import { open, pagesOf, withApp } from "../web/session.js";
+import { pageEvidence } from "../web/evidence.js";
 
 export const TERM = "veriqtest";
 const KEY_DELAY_MS = 70;
@@ -101,7 +102,7 @@ export const webDebouncePlugin: QaPlugin = {
               "Each one costs a database query, and answers can arrive out of order and show results for an older word.",
             ].filter(Boolean).join("\n"),
             remediation: "Wait until typing stops before searching (a 250–400 ms debounce), cancel the previous request when a new one starts (AbortController), and skip searches shorter than 2–3 characters.",
-            evidence: { url: url(p), log: searchRequests.slice(0, 6).map((s) => s.url.slice(0, 200)).join("\n") },
+            evidence: pageEvidence(ctx.config, app, url(p), ["Type a word quickly into the search box and watch the Network tab: a request per key press."], { log: searchRequests.slice(0, 6).map((s) => s.url.slice(0, 200)).join("\n") }),
           });
         }
       });

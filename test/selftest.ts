@@ -354,6 +354,17 @@ async function main() {
       && /^Fix any of the following: Element does not have an alt attribute; aria-label attribute does not exist or is empty; .+\. Rule image-alt: /.test(alt.remediation ?? "") && /Rule image-alt: https:\/\/dequeuniversity\.com\//.test(alt.remediation) && /^Where: the business dashboard, on \d+ of \d+ page\(s\) checked/.test(alt.detail ?? "");
     console.log(`${altOk ? "PASS" : "FAIL"}  accessibility issue lists its pages, element markup and fix`);
     if (!altOk) { failed++; console.log(JSON.stringify(alt, null, 2)); }
+    // A page issue says where it happens, how to see it again, what the browser reported and how to fix it
+    const js = findings.find((f) => f.plugin === "web-crawl" && f.target === "business /insights.html" && f.title.includes("Uncaught JavaScript error"));
+    const jsOk = !!js && js.evidence?.app === "business" && js.evidence.account === "merchantA (role MERCHANT)" && /\/web\/insights\.html$/.test(js.evidence.url ?? "")
+      && js.evidence.steps?.[0] === "Log in to the business dashboard as the test account merchantA (role MERCHANT)." && js.evidence.steps?.[1] === `Open ${js.evidence.url}`
+      && js.evidence.console?.length > 0 && /^Fix the code that throws/.test(js.remediation ?? "") && typeof js.evidence.image === "string" && !JSON.stringify(js).includes("QaPass#1");
+    console.log(`${jsOk ? "PASS" : "FAIL"}  a page issue lists the page, account, steps, browser errors and a specific fix`);
+    if (!jsOk) { failed++; console.log(JSON.stringify(js, null, 2)); }
+    const api = findings.find((f) => f.plugin === "web-crawl" && f.target === "business /reports.html" && f.title.includes("returned 500"));
+    const apiOk = !!api && api.evidence?.requests?.some((r: string) => / → 500$/.test(r)) && /^Fix the server error behind this endpoint/.test(api.remediation ?? "") && api.evidence.steps?.length === 3;
+    console.log(`${apiOk ? "PASS" : "FAIL"}  a failing API call on a page lists the failed request and the server-side fix`);
+    if (!apiOk) { failed++; console.log(JSON.stringify(api, null, 2)); }
     const errored = report.results.filter((r: any) => r.status === "errored");
     for (const e of errored) { console.log(`FAIL  plugin errored: ${e.plugin}: ${e.reason}`); failed++; }
     if (run.status !== 1) { console.log(`FAIL  gate should fail on the fixture (exit ${run.status})`); failed++; }
