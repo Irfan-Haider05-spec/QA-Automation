@@ -181,6 +181,25 @@ test("config builder: logins only in env vars, capped rate, write tests only on 
   assert.deepEqual(pluginsFor({ ...p, job: { ...p.job, suite: "staging" } }), ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format", "web-crawl", "web-caching"]);
 });
 
+test("each dashboard logs in with the account picked for it on the Environments tab; Check setup runs only the login check", () => {
+  const p: ClaimPayload = {
+    job: { id: "00000000-0000-4000-8000-000000000004", suite: "staging", trigger: "manual", attempts: 1 },
+    project: { id: "p", name: "Shop" },
+    environment: { id: "e", name: "staging", apiBaseUrl: null, disposable: false, domain: "shop.test", webApps: [
+      { name: "admin", baseUrl: "https://shop.test/admin", loginPath: "/login", account: "super" },
+      { name: "biz", baseUrl: "https://shop.test/biz", loginPath: "/login", account: "gone" },
+      { name: "plain", baseUrl: "https://shop.test/plain", loginPath: "/login" },
+    ] },
+    profile: null, checks: { api: false, web: true },
+    accounts: [{ name: "merchant", role: "MERCHANT", identifier: "m@shop.test", device: null, secret: "pw-m-123" }, { name: "super", role: "ADMIN", identifier: "s@shop.test", device: null, secret: "pw-s-456" }],
+  };
+  const apps = buildConfig(p, "/tmp/x").config.web.apps;
+  assert.deepEqual(apps.map((a) => [a.name, a.account]), [["admin", "super"], ["biz", "merchant"], ["plain", "merchant"]], "picked, else the first account that exists");
+  const setup = { ...p, job: { ...p.job, suite: "setup-check" as const } };
+  assert.deepEqual(pluginsFor(setup), ["setup-login"]);
+  assert.deepEqual(pluginsFor({ ...setup, environment: { ...setup.environment, webApps: [] } }), [], "no dashboard: nothing to log in to");
+});
+
 test("the team's dashboard decisions reach the hosted run: known issues file and gate lists", () => {
   const p: ClaimPayload = {
     job: { id: "00000000-0000-4000-8000-000000000003", suite: "staging", trigger: "manual", attempts: 1 },
@@ -203,4 +222,53 @@ test("the team's dashboard decisions reach the hosted run: known issues file and
   assert.deepEqual(buildConfig(decided, "/tmp/x").config.gate, { failOn: "high", blocking: ["row-locking"], advisory: ["web-a11y", "web-caching"] });
   // Decisions in the wrong shape stop the job before anything runs
   assert.throws(() => pluginsFor({ ...p, decisions: { issues: [{ fingerprint: "x" }], checks: {} } as any }), /decisions from the platform are not in the expected shape/);
+});
+
+test("Check setup end to end: the server's checks, then the runner logs in to the dashboard and no run is stored", async () => {
+  const base = `/orgs/${o.orgId}/projects/${projectId}`;
+  const env = (await api.call("POST", `${base}/environments`, { token: o.token, body: { name: "setup", apiBaseUrl: `http://127.0.0.1:${FIXTURE_PORT}`,
+    webApps: [{ name: "business", baseUrl: `http://127.0.0.1:${FIXTURE_PORT}/web`, loginPath: "/login.html", account: "merchantA" }] } })).body.environment;
+  const [name, role, identifier, device, secret] = ACCOUNTS[0];
+  assert.equal((await api.call("POST", `${base}/environments/${env.id}/credentials`, { token: o.token, body: { name, role, identifier, device, secret } })).status, 201);
+  await api.db.raw("update environments set verified_at = now() where id = $1", [env.id]);
+  const runsBefore = (await api.call("GET", `${base}/runs`, { token: o.token })).body.runs.length;
+  const first = await api.call("POST", `${base}/environments/${env.id}/setup-check`, { token: o.token });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const row = (rows: any[], id: string) => rows.find((r: any) => r.id === id);
+  assert.equal(row(first.body.rows, "api").status, "ok", JSON.stringify(row(first.body.rows, "api")));
+  assert.equal(row(first.body.rows, "page:business").status, "ok", JSON.stringify(row(first.body.rows, "page:business")));
+  assert.equal(row(first.body.rows, "login:business").status, "wait");
+  const logs: string[] = [];
+  assert.equal(await processOne(client(), opts, (m) => logs.push(m)), true);
+  const after = (await api.call("GET", `${base}/environments/${env.id}/setup-check`, { token: o.token })).body;
+  assert.equal(after.loginJob.status, "done", logs.join("\n"));
+  assert.equal(row(after.rows, "login:business").status, "ok", JSON.stringify(row(after.rows, "login:business")));
+  assert.match(row(after.rows, "login:business").detail, /^Logged in, in /);
+  assert.equal((await api.call("GET", `${base}/runs`, { token: o.token })).body.runs.length, runsBefore, "no run stored");
+  assert.equal(JSON.stringify(after).includes("QaPass#"), false);
+});
+
+test("an approved test case runs with the next hosted run, logged in, and its result reaches the platform; a draft doesn't run", async () => {
+  const base = `/orgs/${o.orgId}/projects/${projectId}`;
+  const page = { kind: "browser", app: "business", writes: false, expected: "The page lists promotions" };
+  const add = await api.call("POST", `${base}/test-cases`, { token: o.token, body: { version: 1, cases: [
+    { kind: "api", title: "Promotions need a login", expected: "401 without a token", steps: [{ request: { path: "/api/v1/promotion" }, expect: { status: 401 } }] },
+    { ...page, title: "Promotions page opens", steps: [{ do: "open", path: "/promotions.html" }, { do: "see", text: "Promotions" }] },
+    { ...page, title: "A wrong expectation", steps: [{ do: "open", path: "/promotions.html" }, { do: "see", text: "No such text" }] },
+    { ...page, title: "Still a draft", steps: [{ do: "see", text: "x" }] },
+  ] } });
+  assert.equal(add.status, 201, JSON.stringify(add.body));
+  for (const c of add.body.cases.slice(0, 3)) assert.equal((await api.call("POST", `${base}/test-cases/${c.id}/state`, { token: o.token, body: { revision: 1, state: "advisory" } })).status, 200);
+  const env = (await api.call("GET", `${base}/environments`, { token: o.token })).body.environments.find((e: any) => e.name === "setup");
+  assert.equal((await api.call("POST", `${base}/jobs`, { token: o.token, body: { environmentId: env.id, suite: "staging" } })).status, 201);
+  const logs: string[] = [];
+  assert.equal(await processOne(client(), opts, (m) => logs.push(m)), true);
+  const cases = (await api.call("GET", `${base}/test-cases`, { token: o.token })).body.cases;
+  const by = (t: string) => cases.find((c: any) => c.title === t);
+  assert.deepEqual([by("Promotions need a login").lastStatus, by("Promotions page opens").lastStatus, by("A wrong expectation").lastStatus, by("Still a draft").lastStatus], ["passed", "passed", "failed", null], `${JSON.stringify(cases.map((c: any) => [c.title, c.lastReason]))}\n${logs.join("\n")}`);
+  const run = (await api.call("GET", `${base}/runs/${by("A wrong expectation").lastRunId}`, { token: o.token })).body.run;
+  const f = run.findings.find((x: any) => x.plugin === "test-cases");
+  assert.equal(f.target, `TC-${by("A wrong expectation").number}`);
+  assert.equal(f.evidence.veriq.advisory, true, "advisory: reported, not counted by the gate");
+  assert.ok(f.issueId, "a failed case is an issue");
 });

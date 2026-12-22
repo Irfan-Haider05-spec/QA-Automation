@@ -69,7 +69,7 @@ const stepSpec = z.object({
   delayMs: z.number().int().min(0).max(10_000).optional(),
 }).strict().refine((s) => !!s.request !== !!s.db, "A step has either request or db")
   .refine((s) => !s.db || (!s.expect && !s.account), "A db step puts its expectations in db.expect and uses no account");
-const scenarioSpec = z.object({
+export const scenarioSpec = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   tags: z.array(tag).max(20).default([]),
@@ -353,7 +353,7 @@ export function junitXml(results: ScenarioResult[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites><testsuite name="api-scenarios" tests="${results.length}" failures="${failures}" skipped="${skipped}">${cases.join("")}</testsuite></testsuites>\n`;
 }
 
-function stepLine(r: StepResult) { return r.method === "DB" ? `database read on ${r.path}` : `${r.method} ${r.path}${r.account ? ` as ${r.account}` : " (anonymous)"}`; }
+export function stepLine(r: StepResult) { return r.method === "DB" ? `database read on ${r.path}` : `${r.method} ${r.path}${r.account ? ` as ${r.account}` : " (anonymous)"}`; }
 
 export async function apiScenarios(ctx: RunContext, c: Config) {
   if (!ctx.http) throw new Error("API scenarios need the target URL (set QA_BASE_URL)");

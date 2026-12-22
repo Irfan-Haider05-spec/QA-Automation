@@ -7,6 +7,7 @@ import { useCurrentOrg } from "../lib/org";
 import { plural } from "../lib/format";
 import { Button, Confirm, ErrorAlert, Field, Input, Loading, useToast } from "../components/ui";
 import { BillingSettings } from "./BillingSettings";
+import { AiSettings } from "./AiSettings";
 
 function RenameOrg({ name }: { name: string }) {
   const { orgId, can } = useCurrentOrg();
@@ -71,6 +72,7 @@ export function OrgSettingsPage() {
         <div className="settings">
           <BillingSettings />
           <RenameOrg name={q.data!.name} />
+          <AiSettings />
           <NewOrg />
           {can("org.delete") && (
             <section className="panel" aria-labelledby="od-h">

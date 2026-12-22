@@ -24,6 +24,8 @@ import { CiTab } from "./pages/project/CiTab";
 import { SchedulesTab } from "./pages/project/SchedulesTab";
 import { UatTab, UatReleasePage } from "./pages/project/UatTab";
 import { ReadinessTab } from "./pages/project/ReadinessTab";
+import { AppMapTab } from "./pages/project/AppMapTab";
+import { TestCasesTab } from "./pages/project/TestCasesTab";
 import { ChecksTab } from "./pages/project/ChecksTab";
 import { UptimeTab } from "./pages/project/UptimeTab";
 import { ClientsPage } from "./pages/Clients";
@@ -86,6 +88,9 @@ export function App() {
           <Route path="schedules" element={<SchedulesTab />} />
           <Route path="uat" element={<UatTab />} />
           <Route path="readiness" element={<ReadinessTab />} />
+          <Route path="app-map" element={<AppMapTab />} />
+          <Route path="test-cases" element={<TestCasesTab />} />
+          <Route path="test-cases/:caseId" element={<TestCasesTab />} />
           <Route path="checks" element={<ChecksTab />} />
           <Route path="uptime" element={<UptimeTab />} />
           <Route path="uat/:releaseId" element={<UatReleasePage />} />

@@ -1,3 +1,4 @@
+import type { ApprovedCase } from "@qa/shared";
 import type { QaConfig } from "./config.js";
 import type { Logger, RouteInfo, Suite } from "./types.js";
 import { HttpClient } from "./http.js";
@@ -23,6 +24,8 @@ export interface RunContext {
   updateBaseline?: boolean;
   http?: HttpClient;
   auth?: AuthProvider;
+  /** The approved test cases of the project on the platform (test-cases) */
+  testCases?: ApprovedCase[];
   log: Logger;
 }
 

@@ -1,13 +1,15 @@
 /**
  * The scheduler: every SCHEDULER_INTERVAL_MS it
  *  1. tidies the job queue (retries jobs whose runner went silent, closes cancelled ones)
- *  2. turns due schedules into queued jobs and moves their next run forward
+ *  2. deletes the texts of AI calls older than AI_RULES.keepTextDays
+ *  3. turns due schedules into queued jobs and moves their next run forward
  *
  * Safe with several API instances: a schedule is only advanced by the instance
  * whose conditional update wins (next_run_at must still be the value it read).
  * Compared at millisecond precision: Postgres keeps microseconds, JS Dates don't,
  * and an exact comparison silently never matched on real Postgres.
  */
+import { AI_RULES } from "@qa/shared";
 import type { Db } from "../db/index.js";
 import { withContext } from "../db/index.js";
 import type { Config } from "../config.js";
@@ -19,6 +21,7 @@ export interface TickResult { enqueued: number; skipped: number; requeued: numbe
 
 export async function schedulerTick(db: Db, config: Pick<Config, "JOB_STALE_SECONDS"> & Partial<BillingConfig>, now = new Date()): Promise<TickResult> {
   const [m] = await withContext(db, {}, (q) => q<{ requeued: number; failed: number; cancelled: number }>("select * from qa_maintain_jobs($1)", [config.JOB_STALE_SECONDS]));
+  await withContext(db, {}, (q) => q("select qa_purge_ai_texts($1, 500)", [AI_RULES.keepTextDays]));
   const terminal = await withContext(db, {}, (q) => q<{ id: string; org_id: string }>("select * from qa_unaccounted_hosted_jobs(100)"));
   for (const job of terminal) {
     await withContext(db, { orgId: job.org_id }, async (q) => {

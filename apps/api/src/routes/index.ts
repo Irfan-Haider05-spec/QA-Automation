@@ -12,6 +12,9 @@ import { ClientsRouter } from "../modules/clients/clients.routes.js";
 import { ProjectsRouter } from "../modules/projects/projects.routes.js";
 import { EnvironmentsRouter } from "../modules/environments/environments.routes.js";
 import { CredentialsRouter } from "../modules/credentials/credentials.routes.js";
+import { SetupRouter } from "../modules/setup/setup.routes.js";
+import { TestCasesRouter } from "../modules/testcases/testcases.routes.js";
+import { AppMapRouter } from "../modules/appmap/appmap.routes.js";
 import { ApiKeysRouter } from "../modules/apiKeys/apiKeys.routes.js";
 import { RunsRouter } from "../modules/runs/runs.routes.js";
 import { IssuesRouter } from "../modules/issues/issues.routes.js";
@@ -36,6 +39,7 @@ import { MfaRouter } from "../modules/auth/mfa.routes.js";
 import { SsoRouter } from "../modules/auth/sso.routes.js";
 import { BillingRouter, BillingEventsRouter } from "../modules/billing/billing.routes.js";
 import { GitHubOrgRouter, GitHubProjectRouter, GitHubRouter } from "../modules/github/github.routes.js";
+import { AiRouter } from "../modules/ai/ai.routes.js";
 import { CloudflareRouter } from "../modules/cloudflare/cloudflare.routes.js";
 
 const router = express.Router();
@@ -54,9 +58,13 @@ const apiRoutes = [
   { path: "/orgs/:orgId/invites", route: InvitesRouter },
   { path: "/orgs/:orgId/clients", route: ClientsRouter },
   { path: "/orgs/:orgId/audit", route: AuditRouter },
+  { path: "/orgs/:orgId/ai", route: AiRouter },
   { path: "/orgs/:orgId/projects", route: ProjectsRouter },
   { path: "/orgs/:orgId/projects/:projectId/environments", route: EnvironmentsRouter },
   { path: "/orgs/:orgId/projects/:projectId/environments/:environmentId/credentials", route: CredentialsRouter },
+  { path: "/orgs/:orgId/projects/:projectId/environments/:environmentId/setup-check", route: SetupRouter },
+  { path: "/orgs/:orgId/projects/:projectId/app-map", route: AppMapRouter },
+  { path: "/orgs/:orgId/projects/:projectId/test-cases", route: TestCasesRouter },
   { path: "/orgs/:orgId/projects/:projectId/api-keys", route: ApiKeysRouter },
   { path: "/orgs/:orgId/projects/:projectId/github", route: GitHubProjectRouter },
   { path: "/orgs/:orgId/projects/:projectId/cloudflare", route: CloudflareRouter },

@@ -11,6 +11,11 @@ export * from "./cloudflare.js";
 export * from "./readiness.js";
 export * from "./detect.js";
 export * from "./review.js";
+export * from "./app-map.js";
+export * from "./json-assertion.js";
+export * from "./test-case.js";
+export * from "./ai.js";
+export * from "./ai-redact.js";
 
 // ─── Roles & permissions ──────────────────────────────────────────────────────
 
@@ -37,6 +42,8 @@ export const PERMISSIONS = {
   "schedules.manage": ["owner", "admin", "developer"],
   "notifications.manage": ["owner", "admin"],
   "reports.share": ["owner", "admin"],
+  /** Turn AI on or off, set its budget and key, and read the log of what was sent */
+  "ai.manage": ["owner", "admin"],
   "audit.read": ["owner", "admin"],
   /** Create UAT releases and criteria, and record test results */
   "uat.record": ["owner", "admin", "developer"],
@@ -47,6 +54,8 @@ export const PERMISSIONS = {
   "uptime.manage": ["owner", "admin", "developer"],
   /** Make a check blocking or advisory for a project */
   "checks.manage": ["owner", "admin"],
+  /** Write test cases, approve them as advisory, retire them. Making one blocking needs checks.manage */
+  "testCases.manage": ["owner", "admin", "developer"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (role: Role, p: Permission) => (PERMISSIONS[p] as readonly Role[]).includes(role);
@@ -90,10 +99,18 @@ export const PluginResultUploadSchema = z.object({
     status: z.enum(["passed", "failed", "skipped"]),
     tags: z.array(z.string().min(1).max(50)).max(20).optional(),
     ms: z.number().int().nonnegative().optional(),
+    /** Why it was skipped, or what failed */
+    reason: z.string().max(500).optional(),
+    /** The platform's test case this is, and the revision that ran */
+    testCase: z.object({ id: z.string().uuid(), revision: z.number().int().positive() }).optional(),
   })).max(2000).optional(),
   /** Production-readiness items the run exercised, with how many tests did so */
   readiness: z.record(z.string().regex(/^[a-z0-9-]{1,50}$/), z.number().int().nonnegative().max(1_000_000))
     .refine((r) => Object.keys(r).length <= 150, "At most 150 readiness items").optional(),
+  /** Pages a browser check visited, for the App Map: paths only */
+  pages: z.array(z.object({
+    app: z.string().min(1).max(60), path: z.string().min(1).max(500), template: z.string().min(1).max(500), status: z.number().int().min(100).max(599).optional(),
+  })).max(1000).optional(),
 });
 
 export const RUN_TRIGGERS = ["pr", "push", "deploy", "schedule", "manual"] as const;
@@ -195,6 +212,8 @@ export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 /** Which checks a hosted run can do, by suite */
 export const HOSTED_SUITES = ["staging", "nightly"] as const;
 export type HostedSuite = (typeof HOSTED_SUITES)[number];
+/** Check setup's login check: a job of this suite logs in to each dashboard once and stores no run */
+export const SETUP_CHECK_SUITE = "setup-check" as const;
 /** api: needs the project profile (routes); web: needs dashboards; any: runs whenever there's something to test */
 export const HOSTED_PLUGINS: Record<HostedSuite, { api: string[]; web: string[]; any: string[] }> = {
   staging: { api: ["health-cors", "api-auth", "api-smoke", "tenant-isolation", "error-pages", "pagination", "time-format"], web: ["web-crawl", "web-caching"], any: [] },

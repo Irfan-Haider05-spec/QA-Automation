@@ -1,11 +1,12 @@
-import { Fragment, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Fragment, useEffect, useState } from "react";
+import { useLocation, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { keys, useAction, useCredentials, useEnvironments } from "../../api/queries";
 import type { Credential, Environment, WebApp } from "../../api/types";
 import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, Empty, ErrorAlert, Field, Input, Loading, Modal, useToast, When } from "../../components/ui";
 import { VerifyPanel } from "./VerifyDomain";
+import { SetupCheckPanel } from "./SetupCheck";
 
 const blankApp = (): WebApp => ({ name: "", baseUrl: "", loginPath: "/login" });
 
@@ -178,6 +179,10 @@ export function EnvironmentsTab() {
   const [editing, setEditing] = useState<Environment | "new" | null>(null);
   const [deleting, setDeleting] = useState<Environment | null>(null);
   const del = useAction((e: Environment) => api("DELETE", `/orgs/${orgId}/projects/${projectId}/environments/${e.id}`), [keys.envs(orgId, projectId), keys.project(orgId, projectId)]);
+  // A link such as a run's "Check setup" points at one environment's part of the page
+  const { hash } = useLocation();
+  const loaded = !!q.data;
+  useEffect(() => { if (loaded && hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: "start" }); }, [loaded, hash]);
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="btn-row" style={{ justifyContent: "space-between" }}>
@@ -208,8 +213,9 @@ export function EnvironmentsTab() {
                   {env.webApps.map((a) => <Fragment key={a.name}><dt>{a.name}</dt><dd className="mono small">{a.baseUrl} <span className="muted">(login {a.loginPath}, as {a.account ?? "the first test account"})</span></dd></Fragment>)}
                 </dl>
               )}
-              <VerifyPanel env={env} />
-              <Credentials env={env} />
+              <SetupCheckPanel env={env} onEdit={() => setEditing(env)} />
+              <div id={`verify-${env.id}`}><VerifyPanel env={env} /></div>
+              <div id={`accounts-${env.id}`}><Credentials env={env} /></div>
             </div>
           </section>
         ))

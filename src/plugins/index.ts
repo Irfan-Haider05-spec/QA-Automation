@@ -44,6 +44,8 @@ import { releaseHygienePlugin } from "./release-hygiene.js";
 import { infraCodePlugin } from "./infra-code.js";
 import { dnsHealthPlugin } from "./dns-health.js";
 import { privacyRightsPlugin } from "./privacy-rights.js";
+import { setupLoginPlugin } from "./setup-login.js";
+import { testCasesPlugin } from "./test-cases.js";
 
 /** Registry. To add a tool: write a plugin file, add it here, list it in a suite in qa.config.ts. */
 export const PLUGINS: QaPlugin[] = [
@@ -92,6 +94,8 @@ export const PLUGINS: QaPlugin[] = [
   infraCodePlugin,
   dnsHealthPlugin,
   privacyRightsPlugin,
+  setupLoginPlugin,
+  testCasesPlugin,
 ];
 
 export const pluginByName = new Map(PLUGINS.map((p) => [p.name, p]));

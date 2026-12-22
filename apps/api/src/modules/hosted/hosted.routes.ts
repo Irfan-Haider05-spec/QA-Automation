@@ -11,7 +11,7 @@
  */
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { RunUploadSchema } from "@qa/shared";
+import { RunUploadSchema, SETUP_CHECK_SUITE } from "@qa/shared";
 import { authRunner } from "../../middleware/auth.js";
 import { conflict, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps } from "../../lib/context.js";
@@ -19,9 +19,11 @@ import { withContext, type Query } from "../../db/index.js";
 import { ingestRun } from "../runner/ingest.js";
 import { readiness } from "../jobs/readiness.js";
 import { loadDecisions } from "../../lib/review.js";
+import { loadApprovedCases } from "../../lib/test-cases.js";
 import { queueJobError, queueRunNotifications } from "../../lib/notify/events.js";
 import { ArtifactUploadSchema, storeArtifact } from "../artifacts/artifacts.routes.js";
 import { recordRunUsage } from "../../lib/billing.js";
+import { loginCheckFrom } from "../../lib/setup-check.js";
 
 export const HostedRouter = Router();
 
@@ -106,6 +108,7 @@ HostedRouter.post(
         accounts: creds.map((c) => ({ name: c.name, role: c.role, identifier: c.identifier, device: c.device, secret: vault.decrypt(c.secret_blob, `${job.org_id}:${c.id}`) })),
         // The team's dashboard decisions, applied before the run's gate
         decisions: await loadDecisions(q, job.project_id),
+        testCases: await loadApprovedCases(q, job.project_id),
       };
     });
     res.set("cache-control", "no-store").json(payload);
@@ -144,6 +147,15 @@ HostedRouter.post(
         const changed = await q("update run_jobs set status = 'cancelled', runtime_ms = $1, finished_at = now(), usage_accounted_at = now() where id = $2 and status = 'running' returning id", [elapsedMs, job.id]);
         if (changed.length) await recordRunUsage(q, elapsedMs, true, deps(req).config);
         return { status: "cancelled" as const, runId: null };
+      }
+      // Check setup's login check: the result stays on the job; no run, no usage, no notification
+      if (job.suite === SETUP_CHECK_SUITE) {
+        const result = req.body.run ? loginCheckFrom(req.body.run) : null;
+        const error = req.body.run ? null : String(req.body.error).slice(0, 1000);
+        await q("update run_jobs set status = $1, check_result = $2, error = $3, runtime_ms = $4, finished_at = now(), usage_accounted_at = now() where id = $5 and status = 'running'",
+          [req.body.run ? "done" : "error", result ? JSON.stringify(result) : null, error, elapsedMs, job.id]);
+        await audit(q, req, "environment.login_checked", "run_job", job.id, { ok: result?.apps.filter((a) => a.ok).map((a) => a.name) ?? [], failed: result?.apps.filter((a) => !a.ok).map((a) => a.name) ?? [], error: error?.slice(0, 300) ?? null });
+        return { status: req.body.run ? "done" as const : "error" as const, runId: null };
       }
       if (!req.body.run) {
         const changed = await q("update run_jobs set status = 'error', error = $1, runtime_ms = $2, finished_at = now(), usage_accounted_at = now() where id = $3 and status = 'running' returning id", [req.body.error, elapsedMs, job.id]);

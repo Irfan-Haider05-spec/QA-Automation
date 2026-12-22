@@ -5,35 +5,9 @@
  * than ignored, so a schema can never pass because a keyword was silently skipped.
  */
 import { isDeepStrictEqual } from "node:util";
-import { z } from "zod";
+import { MAX_JSON_DEPTH as MAX_DEPTH, assertionSchema, parsePath, regexSchema, type Assertion } from "@qa/shared";
 
-const MAX_DEPTH = 64;
-
-// ---------- JSON path ----------
-
-type Segment = { key: string } | { index: number };
-
-/** `$`, `$.a.b`, `$.items[0]`, `$.items[-1]`, `$["odd key"]`, `$.items.length`. */
-export function parsePath(path: string): Segment[] {
-  if (!path.startsWith("$")) throw new Error(`JSON path ${path} must start with $`);
-  const out: Segment[] = [];
-  let i = 1;
-  while (i < path.length) {
-    if (path[i] === ".") {
-      const m = /^[A-Za-z0-9_$-]+/.exec(path.slice(i + 1));
-      if (!m) throw new Error(`Invalid JSON path ${path} at position ${i}`);
-      out.push({ key: m[0] }); i += 1 + m[0].length;
-    } else if (path[i] === "[") {
-      const num = /^\[(-?\d{1,6})\]/.exec(path.slice(i));
-      const str = /^\["((?:[^"\\]|\\.){1,200})"\]/.exec(path.slice(i));
-      if (num) { out.push({ index: Number(num[1]) }); i += num[0].length; }
-      else if (str) { out.push({ key: JSON.parse(`"${str[1]}"`) }); i += str[0].length; }
-      else throw new Error(`Invalid JSON path ${path} at position ${i}`);
-    } else throw new Error(`Invalid JSON path ${path} at position ${i}`);
-    if (out.length > MAX_DEPTH) throw new Error(`JSON path ${path} is too deep`);
-  }
-  return out;
-}
+export { assertionSchema, parsePath, type Assertion };
 
 /** Own properties only: `__proto__`, `constructor` and other inherited names are never reached. */
 export function getPath(value: unknown, path: string): { found: boolean; value?: unknown } {
@@ -77,24 +51,6 @@ function expandWildcards(value: unknown, path: string): string[] {
 }
 
 // ---------- assertions ----------
-
-const TYPES = ["string", "number", "integer", "boolean", "object", "array", "null"] as const;
-const regex = z.string().min(1).max(200).refine((r) => { try { new RegExp(r); return true; } catch { return false; } }, "Invalid regular expression");
-
-export interface Assertion {
-  path: string; exists?: boolean; equals?: unknown; notEquals?: unknown; contains?: unknown; notContains?: unknown; matches?: string;
-  type?: (typeof TYPES)[number]; gt?: number; gte?: number; lt?: number; lte?: number; length?: number; minLength?: number; maxLength?: number;
-  oneOf?: unknown[]; every?: Assertion[]; some?: Assertion[];
-}
-export const assertionSchema: z.ZodType<Assertion> = z.lazy(() => z.object({
-  path: z.string().min(1).max(500).refine((p) => { try { parsePath(p); return true; } catch { return false; } }, "Invalid JSON path (use $.a.b[0])"),
-  exists: z.boolean().optional(), equals: z.unknown().optional(), notEquals: z.unknown().optional(),
-  contains: z.unknown().optional(), notContains: z.unknown().optional(), matches: regex.optional(),
-  type: z.enum(TYPES).optional(), gt: z.number().optional(), gte: z.number().optional(), lt: z.number().optional(), lte: z.number().optional(),
-  length: z.number().int().min(0).optional(), minLength: z.number().int().min(0).optional(), maxLength: z.number().int().min(0).optional(),
-  oneOf: z.array(z.unknown()).min(1).max(100).optional(),
-  every: z.array(assertionSchema).min(1).max(50).optional(), some: z.array(assertionSchema).min(1).max(50).optional(),
-}).strict().refine((a) => Object.keys(a).some((k) => k !== "path"), "Give the assertion an operator (equals, exists, type, …)")) as z.ZodType<Assertion>;
 
 export const typeOf = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 const SENSITIVE_KEY = /pass(word)?|secret|token|authorization|cookie|api[_-]?key|otp|cvv|pin$/i;
@@ -175,7 +131,7 @@ export function checkSchemaKeywords(schema: unknown, at = "schema", depth = 0): 
   if (!isObj(schema)) throw new Error(`${at}: a schema must be an object`);
   for (const k of Object.keys(schema)) if (!SCHEMA_KEYS.has(k)) throw new Error(`${at}: unsupported JSON Schema keyword "${k}"`);
   if (schema.format !== undefined && !(typeof schema.format === "string" && FORMATS[schema.format])) throw new Error(`${at}: unsupported format ${show(schema.format)} (use ${Object.keys(FORMATS).join(", ")})`);
-  if (schema.pattern !== undefined) regex.parse(schema.pattern);
+  if (schema.pattern !== undefined) regexSchema.parse(schema.pattern);
   if (isObj(schema.properties)) for (const [k, s] of Object.entries(schema.properties)) checkSchemaKeywords(s, `${at}.properties.${k}`, depth + 1);
   if (schema.items !== undefined) checkSchemaKeywords(schema.items, `${at}.items`, depth + 1);
   if (isObj(schema.additionalProperties)) checkSchemaKeywords(schema.additionalProperties, `${at}.additionalProperties`, depth + 1);

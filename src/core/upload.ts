@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { readBoundedText } from "@qa/shared/http";
-import { DecisionsSchema, type Decisions } from "@qa/shared";
+import { ApprovedCasesSchema, DecisionsSchema, type ApprovedCase, type Decisions } from "@qa/shared";
 
 export interface PlatformOptions {
   url: string;
@@ -138,6 +138,13 @@ export interface PlatformWebApp { name: string; baseUrl: string; loginPath: stri
 export async function fetchDecisions(o: PlatformOptions): Promise<Decisions> {
   const parsed = DecisionsSchema.safeParse(await call<unknown>(o, "GET", "/runner/decisions"));
   if (!parsed.success) throw new Error("the platform's decisions were not in the expected shape");
+  return parsed.data;
+}
+
+/** The project's approved test cases (advisory and blocking), to run with the suite */
+export async function fetchTestCases(o: PlatformOptions): Promise<ApprovedCase[]> {
+  const parsed = ApprovedCasesSchema.safeParse((await call<{ cases: unknown }>(o, "GET", "/runner/test-cases")).cases);
+  if (!parsed.success) throw new Error("the platform's test cases were not in the expected shape");
   return parsed.data;
 }
 

@@ -1,4 +1,4 @@
-import type { ApiKeyScope, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger } from "@qa/shared";
+import type { ApiKeyScope, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger, TestCaseKind, TestCaseSpec, TestCaseState } from "@qa/shared";
 export type { ApiKeyScope, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger };
 
 export interface User { id: string; email: string; name: string; emailVerified?: boolean }
@@ -65,6 +65,24 @@ export type CheckGate = "blocking" | "advisory";
 export interface CheckAccuracy {
   plugin: string; name: string; tier: "stable" | "beta"; betaReason: string | null; setting: CheckGate | null; gate: CheckGate;
   issues: number; unreviewed: number; confirmed: number; falsePositive: number; notApplicable: number; noise: number | null; suggestion: "block" | "advise" | null;
+}
+/** A test case (Test cases tab); results are of its current version, in counted runs */
+export interface TestCase {
+  id: string; number: number; revision: number; state: TestCaseState; kind: TestCaseKind; title: string; spec: TestCaseSpec;
+  createdBy: string | null; createdAt: string; updatedAt: string; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null;
+  lastStatus: "passed" | "failed" | "skipped" | null; lastRunId: string | null; lastRunAt: string | null; lastReason: string | null; passedInRow: number;
+}
+export interface TestCaseDetail {
+  testCase: TestCase; issueId: string | null;
+  results: Array<{ status: "passed" | "failed" | "skipped"; reason: string | null; revision: number; durationMs: number | null; runId: string; at: string; environment: string | null }>;
+}
+
+/** Check setup (Environments tab): one row per thing an environment needs, with its fix */
+export type SetupStatus = "ok" | "warn" | "fail" | "info" | "wait";
+export interface SetupRow { id: string; title: string; status: SetupStatus; detail: string; fix?: string; where?: "edit" | "verify" | "accounts" | "ci" | "uptime" | "server" }
+export interface SetupCheck {
+  checkedAt: string | null; rows: SetupRow[]; summary: { fail: number; warn: number; wait: number };
+  loginJob: { id: string; status: "queued" | "running" | "done" | "error" | "cancelled"; createdAt: string; startedAt: string | null; finishedAt: string | null } | null;
 }
 export interface IssueOccurrence { id: string; runId: string; runAt: string; suite: string; environment: string | null; detail: string | null; evidence: Record<string, any> | null }
 /** screenshot: a signed link to the latest screenshot, when the run uploaded it */

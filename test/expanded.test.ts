@@ -91,7 +91,7 @@ async function run(name: string, value: unknown, active = false) {
 function write(file: string, value: unknown) { fs.writeFileSync(path.join(dir, file), typeof value === "string" ? value : JSON.stringify(value)); return file; }
 
 test("80 distinct plugins; every configured adapter skips with an honest prerequisite", async () => {
-  assert.equal(PLUGINS.length, 80); assert.equal(new Set(PLUGINS.map((p) => p.name)).size, 80);
+  assert.equal(PLUGINS.length, 82); assert.equal(new Set(PLUGINS.map((p) => p.name)).size, 82);
   for (const plugin of EXPANDED_PLUGINS.filter((p) => p.skipReason)) assert.match(plugin.skipReason!(context())!, /Configure/);
 });
 test("HTTP: mutations are not retried after an ambiguous connection failure", async () => {

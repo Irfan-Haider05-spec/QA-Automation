@@ -69,7 +69,7 @@ p { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 /* Links inside running text are underlined so they don't rely on color alone */
-p a, li a, .sub a, .muted a, .small a, .alert a { text-decoration: underline; text-underline-offset: 2px; }
+p a, li a, .hint a, .sub a, .muted a, .small a, .alert a { text-decoration: underline; text-underline-offset: 2px; }
 code, .mono { font-family: var(--mono); font-size: 0.9em; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 .muted { color: var(--muted); }
@@ -143,6 +143,7 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 /* Settings pages: panels side by side on wide screens, one column on narrow ones */
 .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.settings > .settings-wide { grid-column: 1 / -1; }
 @media (max-width: 1000px) { .settings { grid-template-columns: minmax(0, 1fr); } }
 /* One dashboard of an environment: where it is on the first line, how VeriQ logs in on the second */
 .dash-app { border: 1px solid var(--rule); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
@@ -158,7 +159,7 @@ textarea.input { height: auto; min-height: 80px; padding: 8px 10px; resize: vert
 .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; min-width: 0; }
 .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--rule); }
 .panel-body { padding: 16px; display: grid; gap: 14px; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { position: relative; overflow-x: auto; }
 table.table { width: 100%; border-collapse: collapse; }
 .table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 9px 14px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
 .table td { padding: 11px 14px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
@@ -198,6 +199,26 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .status.rd-accepted::before, .status.rd-expired::before, .status.rd-needs_evidence::before { background: var(--env); }
 .status.rd-not_tested::before, .status.rd-coming::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .status.rd-not_applicable::before { background: var(--none); }
+/* Check setup: red = fix, amber = look at it, green = in place, grey = a note, hollow = waiting */
+.status.setup-ok::before { background: var(--pass); }
+.status.setup-fail::before { background: var(--fail); }
+.status.setup-warn::before { background: var(--env); }
+.status.setup-info::before { background: var(--none); }
+.status.setup-wait::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* Test case states: hollow = draft, amber = advisory, green = blocking, grey = retired */
+.status.case-draft::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.status.case-advisory::before { background: var(--env); }
+.status.case-blocking::before { background: var(--accent); }
+.status.case-retired::before { background: var(--none); }
+.case-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.case-results > li { overflow-wrap: anywhere; }
+.setup-check { display: grid; gap: 8px; }
+.setup-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 6px; }
+.setup-row { display: grid; grid-template-columns: 118px minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--rule); }
+.setup-row:first-child { border-top: 0; }
+.setup-row p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.setup-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+@media (max-width: 640px) { .setup-row { grid-template-columns: 1fr; gap: 4px; } }
 .readiness-sum { display: grid; gap: 6px; }
 .readiness-sum .lead-num { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; }
 @keyframes pulse { 50% { opacity: .35; } }

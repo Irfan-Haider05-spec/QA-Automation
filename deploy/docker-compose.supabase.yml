@@ -34,6 +34,9 @@ x-api-env: &api-env
   SMTP_URL: ${SMTP_URL:-}
   MAIL_FROM: ${MAIL_FROM:-QA Platform <qa@localhost>}
   METRICS_TOKEN: ${METRICS_TOKEN:-}
+  # A Claude API key shared by all organizations (optional) and its monthly limit. See docs/AI.md
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_PLATFORM_BUDGET_USD: ${AI_PLATFORM_BUDGET_USD:-20}
   # "Connect GitHub repo" (optional): set all five GITHUB_APP_* or none. See GITHUB-APP.md
   PUBLIC_API_URL: https://${API_DOMAIN}
   GITHUB_APP_ID: ${GITHUB_APP_ID:-}

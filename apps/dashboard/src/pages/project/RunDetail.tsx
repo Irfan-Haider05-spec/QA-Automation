@@ -152,7 +152,12 @@ export function RunDetailPage() {
             </p>
           </div>
         </div>
-        {r.envError && <div className="alert warn"><b>Couldn't test the environment:</b> {r.envError}. This is a setup problem, not a code finding: it opens no issue and doesn't count in the pass rate.</div>}
+        {r.envError && (
+          <div className="alert warn">
+            <b>Couldn't test the environment:</b> {r.envError}. This is a setup problem, not a code finding: it opens no issue and doesn't count in the pass rate.
+            {r.environmentId && <> <Link to={`${base}/environments#setup-${r.environmentId}`}>Check setup</Link> to see what to fix.</>}
+          </div>
+        )}
         {r.evidenceStatus === "pending" && <div className="alert warn"><b>Evidence is pending:</b> The runner has not confirmed that evidence files were attached.</div>}
         {r.evidenceStatus === "failed" && <div className="alert warn"><b>Evidence upload failed:</b> {r.evidenceError ?? "Evidence files could not be attached to this run."}</div>}
         {r.evidenceStatus === "not_stored" && <p className="small muted" data-testid="evidence-not-stored">Screenshots from this run aren't kept: this VeriQ server has no evidence storage (ARTIFACT_BUCKET). The findings and issues are complete.</p>}

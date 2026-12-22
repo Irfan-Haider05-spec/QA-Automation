@@ -83,6 +83,8 @@ export interface Finding {
   flaky?: boolean;
   /** Filled by the gate: the check is in beta or the project made it advisory, so this is reported but not counted */
   advisory?: boolean;
+  /** Set by test-cases: the state a person gave this case decides, not only the check as a whole */
+  gate?: "advisory" | "blocking";
   /** Production-readiness items this finding is about (src/core/readiness.ts fills it) */
   readiness?: string[];
 }
@@ -93,6 +95,10 @@ export interface CaseResult {
   status: "passed" | "failed" | "skipped";
   tags?: string[];
   ms?: number;
+  /** Why it was skipped, or what failed */
+  reason?: string;
+  /** The platform's test case this is, and the revision that ran */
+  testCase?: { id: string; revision: number };
 }
 
 export interface PluginResult {
@@ -106,7 +112,11 @@ export interface PluginResult {
   cases?: CaseResult[];
   /** Production-readiness items this run exercised, with how many tests did so */
   readiness?: Record<string, number>;
+  /** Pages a browser check visited (at most 1000): the App Map lists them. Paths only, never content */
+  pages?: VisitedPage[];
 }
+
+export interface VisitedPage { app: string; path: string; template: string; status?: number }
 
 export interface Logger {
   info(msg: string): void;
@@ -133,7 +143,7 @@ export interface QaPlugin {
   usesTarget?(ctx: import("./context.js").RunContext): boolean;
   /** Only explicitly read-only checks may implement confirmation. Never rerun a write/flow implicitly. */
   confirm?(ctx: import("./context.js").RunContext, finding: Finding): Promise<"confirmed" | "cleared" | "inconclusive">;
-  run(ctx: import("./context.js").RunContext): Promise<Finding[] | { findings: Finding[]; stats?: PluginResult["stats"]; cases?: CaseResult[] }>;
+  run(ctx: import("./context.js").RunContext): Promise<Finding[] | { findings: Finding[]; stats?: PluginResult["stats"]; cases?: CaseResult[]; pages?: VisitedPage[] }>;
 }
 
 /** Throw from run() when a plugin finds out only while running that it can't run here (e.g. no device) */

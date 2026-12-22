@@ -121,6 +121,12 @@ const schema = z.object({
   GITHUB_URL: z.string().url().default("https://github.com").transform((u) => u.replace(/\/+$/, "")),
   /** Cloudflare's API, to check a project's token before saving it (overridden in tests) */
   CLOUDFLARE_API_URL: z.string().url().default("https://api.cloudflare.com/client/v4").transform((u) => u.replace(/\/+$/, "")),
+  /** A Claude API key for organizations that turn AI on without their own. Unset = each needs its own key. */
+  AI_API_KEY: optional(z.string().min(20).max(400)),
+  /** The most all organizations together may spend on AI_API_KEY in a calendar month, in dollars */
+  AI_PLATFORM_BUDGET_USD: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(100_000).default(20)),
+  /** The Claude API (overridden in tests) */
+  AI_API_URL: z.string().url().default("https://api.anthropic.com").transform((u) => u.replace(/\/+$/, "")),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -144,6 +150,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   if (c.NODE_ENV === "production" && c.ALLOW_PRIVATE_WEBHOOKS) {
     throw new Error("Invalid configuration:\n  ALLOW_PRIVATE_WEBHOOKS: must be false in production");
+  }
+  if (c.NODE_ENV === "production" && !c.AI_API_URL.startsWith("https://")) {
+    throw new Error("Invalid configuration:\n  AI_API_URL: must be https:// in production");
   }
   const github = [c.GITHUB_APP_ID, c.GITHUB_APP_SLUG, c.GITHUB_APP_CLIENT_ID, c.GITHUB_APP_CLIENT_SECRET, c.GITHUB_APP_PRIVATE_KEY_BASE64];
   if (github.some(Boolean) && !github.every(Boolean)) {

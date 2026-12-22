@@ -11,17 +11,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { DecisionsSchema, HOSTED_PLUGINS, knownFromDecisions, ProjectProfileSchema, type Decisions, type HostedSuite, type ProjectProfile } from "@qa/shared";
+import { ApprovedCasesSchema, DecisionsSchema, HOSTED_PLUGINS, knownFromDecisions, ProjectProfileSchema, SETUP_CHECK_SUITE, type ApprovedCase, type Decisions, type HostedSuite, type ProjectProfile } from "@qa/shared";
 
 export interface ClaimPayload {
-  job: { id: string; suite: HostedSuite; trigger: "manual" | "schedule" | "deploy"; attempts: number };
+  job: { id: string; suite: HostedSuite | typeof SETUP_CHECK_SUITE; trigger: "manual" | "schedule" | "deploy"; attempts: number };
   project: { id: string; name: string };
-  environment: { id: string; name: string; apiBaseUrl: string | null; webApps: Array<{ name: string; baseUrl: string; loginPath: string }>; disposable: boolean; domain: string | null };
+  /** webApps[].account: the test account the team picked for that dashboard on the Environments tab */
+  environment: { id: string; name: string; apiBaseUrl: string | null; webApps: Array<{ name: string; baseUrl: string; loginPath: string; account?: string }>; disposable: boolean; domain: string | null };
   profile: ProjectProfile | null;
   checks: { api: boolean; web: boolean };
   accounts: Array<{ name: string; role: string; identifier: string; device: string | null; secret: string }>;
   /** The team's dashboard decisions (accepted/ignored issues, blocking/advisory checks); older platforms send none */
   decisions?: Decisions;
+  /** The project's approved test cases; older platforms send none */
+  testCases?: ApprovedCase[];
 }
 
 /** Hosted runs stay gentle on customer environments whatever the profile says */
@@ -31,11 +34,14 @@ export function pluginsFor(p: ClaimPayload): string[] {
   if (p.profile && !ProjectProfileSchema.safeParse(p.profile).success) throw new Error("The hosted project profile contains invalid or unsafe settings");
   if (p.profile?.hostedUnsupportedReason) throw new Error(p.profile.hostedUnsupportedReason);
   if (p.decisions && !DecisionsSchema.safeParse(p.decisions).success) throw new Error("The team's decisions from the platform are not in the expected shape");
+  if (p.testCases && !ApprovedCasesSchema.safeParse(p.testCases).success) throw new Error("The approved test cases from the platform are not in the expected shape");
+  // Check setup: one login per dashboard, nothing else
+  if (p.job.suite === SETUP_CHECK_SUITE) return p.environment.webApps.length ? ["setup-login"] : [];
   const set = HOSTED_PLUGINS[p.job.suite];
   const api = p.checks.api && p.profile ? set.api : [];
   const web = p.checks.web ? set.web : [];
   const extra = Object.keys(p.profile?.hostedSettings ?? {}).filter((name) => ["data-exposure", "authz-matrix"].includes(name) ? api.length : web.length);
-  return [...api, ...web, ...(api.length || web.length ? set.any : []), ...extra];
+  return [...api, ...web, ...(api.length || web.length ? set.any : []), ...extra, ...(p.testCases?.length ? ["test-cases"] : [])];
 }
 
 /** The dashboard's blocking/advisory choices as the engine config's gate lists */
@@ -103,7 +109,8 @@ export function buildConfig(p: ClaimPayload, dir: string) {
           name: w.name,
           baseUrl: w.baseUrl,
           loginPath: w.loginPath || pa?.loginPath || "/login",
-          account: pa && accounts[pa.account] ? pa.account : names[0] ?? "",
+          // The account picked on the Environments tab, then the profile's, then the first one
+          account: w.account && accounts[w.account] ? w.account : pa && accounts[pa.account] ? pa.account : names[0] ?? "",
           seedRoutes: pa?.seedRoutes ?? ["/"],
           excludePaths: pa?.excludePaths ?? ["*logout*", "*delete*", "*remove*"],
           maxPages: Math.min(pa?.maxPages ?? 40, 60),
@@ -203,10 +210,14 @@ export async function runJob(p: ClaimPayload, o: RunJobOptions): Promise<RunOutc
     fs.writeFileSync(path.join(dir, "qa.config.mjs"), CONFIG_MODULE);
     fs.writeFileSync(path.join(dir, "routes.json"), JSON.stringify(p.profile?.routes ?? []));
     fs.writeFileSync(path.join(dir, "known-issues.json"), knownIssuesFile(p));
+    const cases = p.testCases?.length && plugins.includes("test-cases") ? path.join(dir, "test-cases.json") : null;
+    if (cases) fs.writeFileSync(cases, JSON.stringify(p.testCases));
     const out = path.join(dir, "out");
     const child = spawn(
       process.execPath,
-      ["--import", "tsx", path.join(o.engineDir, "src/cli.ts"), "run", "-c", path.join(dir, "qa.config.mjs"), "--suite", p.job.suite, "--out", out, "--routes-file", path.join(dir, "routes.json")],
+      ["--import", "tsx", path.join(o.engineDir, "src/cli.ts"), "run", "-c", path.join(dir, "qa.config.mjs"),
+        ...(p.job.suite === SETUP_CHECK_SUITE ? ["--suite", "staging", "--only", plugins.join(",")] : ["--suite", p.job.suite]),
+        "--out", out, "--routes-file", path.join(dir, "routes.json"), ...(cases ? ["--cases-file", cases] : [])],
       {
         cwd: o.engineDir,
         // A clean environment: nothing from the runner host leaks into the engine except what it needs

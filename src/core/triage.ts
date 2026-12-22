@@ -86,7 +86,7 @@ export function gate(results: PluginResult[], failOn: Severity, gateOf: (plugin:
   // Findings of advisory checks (beta, or made advisory by the project) are reported, not counted.
   // Known findings are accepted already; setup problems say the code wasn't tested, whatever the check.
   for (const f of all) {
-    if (!f.known && f.category !== "env" && gateOf(f.plugin) === "advisory") f.advisory = true;
+    if (!f.known && f.category !== "env" && (gateOf(f.plugin) === "advisory" || f.gate === "advisory")) f.advisory = true;
     else delete f.advisory;
   }
   const atGate = all.filter((f) => !f.known && !f.flaky && severityRank(f.severity) <= severityRank(failOn));

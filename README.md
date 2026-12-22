@@ -2,9 +2,9 @@
 
 VeriQ combines a deterministic QA engine, a multi-tenant API, a React dashboard,
 and a hosted job runner. It tests APIs and web apps, imports scanner/test reports,
-tracks findings across runs, and gives CI a quality gate. AI is disabled.
+tracks findings across runs, and gives CI a quality gate. AI is off by default.
 
-**Current implementation:** 80 plugins (18 original + 62 additions), OpenAPI/Postman
+**Current implementation:** 82 plugins (18 original + 64 additions), OpenAPI/Postman
 imports, multiple CLI authentication strategies, a versioned local plugin SDK,
 private S3-compatible evidence storage, platform MFA/OIDC, configurable plan quotas,
 hosted evidence, issue discussions/snapshot delivery, trends/exports, UAT sign-off, and the
@@ -29,7 +29,7 @@ in Express source or imports OpenAPI/Postman definitions, selects checks, runs t
 against the configured API and web apps, triages
 the results and posts one report with a pass/fail gate.
 
-**It makes zero LLM calls.** Every check uses a deterministic tool or rule.
+**The engine makes zero LLM calls.** Every check uses a deterministic tool or rule.
 Infrastructure and external scanner costs depend on your setup; no AI provider
 or AI usage charge is required by this engine.
 
@@ -331,6 +331,16 @@ how each item is known: VeriQ's tests, the team's own tagged tests, or the team'
 
 The full list, with each item's id, how it is known and today's limits, is in
 [docs/READINESS.md](docs/READINESS.md) (generated from `packages/shared/src/readiness.ts`).
+
+The **App map** tab shows what VeriQ knows about a project (routes and who may call them, each
+dashboard's pages, roles and test accounts, checks that ran) and what it doesn't know yet; the same
+map downloads as JSON for tools. Format and sources: [docs/APP-MAP.md](docs/APP-MAP.md).
+
+The **Test cases** tab holds a team's own tests in one format (API steps, dashboard journeys,
+database rules, manual steps), each approved by a person before it runs: [docs/TEST-CASES.md](docs/TEST-CASES.md).
+
+AI is off until an organization turns it on in Settings, with its own key, a monthly budget, secrets
+taken out before sending, and a log of what was sent: [docs/AI.md](docs/AI.md).
 
 ## Running the platform on a server
 

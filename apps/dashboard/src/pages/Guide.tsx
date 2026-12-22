@@ -135,7 +135,7 @@ export function GuidePage() {
           <p>The <Ui>Readiness</Ui> tab of a project lists the things a team should have before real users arrive (103 in all), and how each one is known. Only the items that apply to the project's stack are listed and counted: a web frontend gets no database or API items, an API without dashboards no accessibility or page-speed items. Change the stack in <Ui>Settings</Ui> if it's wrong.</p>
           <ul className="bullets">
             <li><b>VeriQ checks it</b> (CORS, cross-site scripting, upload limits, certificates…): <Ui>Verified by VeriQ</Ui> only when a run in the last 30 days actually tested it and found nothing. A check that was skipped, or not set up for that item, proves nothing; <Ui>Not tested yet</Ui> names the check to turn on. Such an item can be marked not applicable, never "in place".</li>
-            <li><b>Your test</b> (refunds, plan limits, transactions…): tag an API scenario or a DB rule with <code>readiness:</code> and the item's id (for example <code>readiness:refunds</code>). A passing one verifies the item; a failing one is a problem. Or confirm it yourself.</li>
+            <li><b>Your test</b> (refunds, plan limits, transactions…): tag a test case, an API scenario or a DB rule with <code>readiness:</code> and the item's id (for example <code>readiness:refunds</code>). A passing one verifies the item; a failing one is a problem. Or confirm it yourself.</li>
             <li><b>Team confirms</b> (backups, postmortems, feature flags): press <Ui>Confirm</Ui> and say what is in place, with a link if you have one. It is asked again after 90 days.</li>
           </ul>
           <p className="muted small">The client report shows only each item's status, never the team's notes or links.</p>
@@ -152,6 +152,53 @@ export function GuidePage() {
             <li>Availability counts only checked time, and each number says how many checks it rests on. After 7 days of checks the readiness item "Uptime monitored" is verified, or shows a problem below your <Ui>Target (%)</Ui>.</li>
             <li>An app that runs inside GitHub (127.0.0.1) can't be monitored from VeriQ: monitor your hosted staging or production.</li>
           </ul>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="setup-guide-h">
+        <div className="panel-head"><h2 id="setup-guide-h">Check setup before the first run</h2></div>
+        <div className="panel-body">
+          <p>Each environment's card on <Ui>Environments</Ui> has <Ui>Check setup</Ui>. In about a minute it checks, one row each, with the fix and a link to where it's made:</p>
+          <ul className="bullets">
+            <li>the domain is verified, and the API answers (a server that sleeps when idle, such as a free Render service, shows as slow, with how to keep it awake);</li>
+            <li>for each dashboard: its login page opens (not a 404 or Cloudflare's bot check), it has a test account, and VeriQ can log in with it. The login is tried by VeriQ's runner in a browser and fills in on the card;</li>
+            <li>VeriQ's side: the runner, and whether screenshots are kept.</li>
+          </ul>
+          <p><Ui>Fix this</Ui> rows stop runs from testing; <Ui>Look at this</Ui> rows make them slower or less complete. Fix, then <Ui>Check again</Ui>. A setup check stores no run. A run that says "Couldn't test" links to it.</p>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="appmap-guide-h">
+        <div className="panel-head"><h2 id="appmap-guide-h">What VeriQ knows about a project</h2></div>
+        <div className="panel-body">
+          <p>The project's <Ui>App map</Ui> tab puts it in one place: the environments, the API's routes and who may call each (anyone, any logged-in user, or some roles), each dashboard's pages, the roles with their test accounts, and the checks that ran.</p>
+          <p><Ui>What VeriQ doesn't know yet</Ui> lists what is missing and how to add it, for example a role that routes need and no test account has, or a dashboard whose pages haven't been seen. <Ui>Download JSON</Ui> gives the same map to tools. It holds account names and roles, never logins or passwords.</p>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="cases-guide-h">
+        <div className="panel-head"><h2 id="cases-guide-h">Write your own test cases</h2></div>
+        <div className="panel-body">
+          <p><Ui>Test cases</Ui> holds the tests only your team can write: what a refund must do, who may read an order. One format covers API steps, a journey through a dashboard, a database rule, and steps for a person.</p>
+          <ol className="bullets">
+            <li><Ui>Add test cases</Ui>: start from an example or open a file. The dialog says in plain words what each case does, and what is wrong with it.</li>
+            <li>It is a <Ui>Draft</Ui>: nothing runs until someone reads it and presses <Ui>Approve</Ui>.</li>
+            <li>Approved, it is <Ui>Advisory</Ui>: it runs with every staging and nightly run, from VeriQ and from CI. A failure opens an issue, but doesn't fail the gate.</li>
+            <li>After three passes in a row an owner or admin can press <Ui>Make blocking</Ui>. Changing a case makes it a draft again.</li>
+          </ol>
+          <p>A case that changes data runs only on an environment marked disposable. A case that couldn't run shows why: a missing test account, or two buttons with the same name. That is never counted as a failure of your app.</p>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="ai-guide-h">
+        <div className="panel-head"><h2 id="ai-guide-h">AI, if you want it</h2></div>
+        <div className="panel-body">
+          <p>AI is off, and no check needs it. The agents that will write test cases for you to approve are not here yet; this is where you decide the rules they follow. In <Ui>Settings</Ui>, an owner or admin can:</p>
+          <ol className="bullets">
+            <li>Add your own <Ui>Claude API key</Ui>, set a <Ui>Monthly budget</Ui>, and press <Ui>Turn AI on</Ui>.</li>
+            <li>Press <Ui>Test the connection</Ui>, then open <Ui>What was sent</Ui> in the <Ui>AI log</Ui>: the made-up email and password in the test were taken out.</li>
+          </ol>
+          <p>Secrets and personal data are taken out before anything is sent. Names in ordinary sentences can't all be recognized, so test with made-up data.</p>
         </div>
       </section>
 

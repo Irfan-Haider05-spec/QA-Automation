@@ -31,6 +31,8 @@ export function ProjectLayout() {
         <NavLink to={`${base}/trends`}>Trends</NavLink>
         <NavLink to={`${base}/issues`}>Issues<span className="count">{p.openIssues}</span></NavLink>
         <NavLink to={`${base}/readiness`}>Readiness</NavLink>
+        <NavLink to={`${base}/app-map`}>App map</NavLink>
+        <NavLink to={`${base}/test-cases`}>Test cases</NavLink>
         <NavLink to={`${base}/checks`}>Checks</NavLink>
         <NavLink to={`${base}/uptime`}>Uptime</NavLink>
         <NavLink to={`${base}/environments`}>Environments<span className="count">{p.environments?.length ?? 0}</span></NavLink>

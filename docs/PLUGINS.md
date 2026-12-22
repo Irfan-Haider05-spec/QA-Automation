@@ -366,6 +366,8 @@ Add trusted paths/packages to `plugins: ['./custom-plugin.mjs']`. A v1 plugin ex
 `apiVersion: 1`, name, layer, description, a `settingsSchema.parse` validator and
 `run(ctx)`. See `examples/custom-plugin.mjs`. Names cannot override built-ins;
 returned findings are validated and redacted. The SDK is an interface, not a sandbox.
+`run()` may also return `cases` (named tests and their outcome) and, for a browser check, `pages`
+(the pages it visited, paths only), which the App Map lists ([APP-MAP.md](APP-MAP.md)).
 
 ## Evidence storage
 
@@ -388,6 +390,28 @@ not a failure): screenshots stay in the runner's report only.
 removing metadata. Run deletion retains cleanup tombstones. Configure a bucket
 lifecycle rule as disaster-recovery protection for a platform/database outage.
 This is evidence retention, not yet per-plan billing or PostgreSQL run retention.
+
+## Check setup (`setup-login`) and servers that sleep
+
+*Check setup* on an environment's card (Environments tab) checks what a run needs, one row each with
+its fix: the domain is verified; the API's health path and each dashboard's login page answer
+(within 90 seconds, so a sleeping server shows as slow rather than down; a 404 login page and
+Cloudflare's bot check are named); each dashboard has a test account; VeriQ can log in; the hosted
+runner; screenshot storage. Live requests go only to a verified domain, like the uptime monitor's.
+
+The login is checked by the hosted runner as a job of the `setup-check` suite, which runs only the
+`setup-login` check: one login per dashboard with the account picked for it. Its result is kept on
+the job, and it stores no run, counts no usage and sends no notification. Rows are `Fix this`
+(runs can't test), `Look at this` (slower or less complete), `OK`, `Note` or `Waiting`.
+
+Each dashboard of a hosted run logs in with the test account picked for it on the Environments tab,
+then the profile's, then the first account (as runs from CI already did).
+
+A server that sleeps when idle (a free Render service is stopped after 15 minutes without requests
+and takes about a minute to start) no longer makes a run "Couldn't test" by itself:
+- before the checks, the run's health check keeps asking for up to 2 minutes while the API times
+  out or answers 502, 503 or 504 (a refused connection or a wrong address fails at once);
+- a dashboard login keeps waiting, up to 2 minutes, while its login request has no answer.
 
 ## What a browser finding carries
 
@@ -1128,6 +1152,11 @@ nothing. The canary value itself is not reported.
 
 Not covered: logs held only in a hosted service (export them to a file), log retention
 and access control, and data logged by third-party agents.
+
+## Test cases (`test-cases`)
+
+Runs the project's approved test cases from the platform (API, browser and database). They need no
+files in the repository. Format, states and how results are judged: [TEST-CASES.md](TEST-CASES.md).
 
 ## API scenarios (functional, regression, smoke and UAT API tests)
 

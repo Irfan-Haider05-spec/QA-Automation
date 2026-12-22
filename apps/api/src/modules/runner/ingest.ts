@@ -9,6 +9,8 @@
  * - An open issue is marked fixed only by a run with full route coverage in which
  *   its plugin actually ran and did not report it. Partial (diff-selected) PR runs
  *   and skipped/errored plugins never close issues.
+ * - A test case's issue closes only when that case itself ran and passed: a skipped case
+ *   (no test account, data it may not change) says nothing.
  * - Setup problems (category "env": a test account that couldn't log in, a request that got
  *   no answer) are kept on the run but open no issue: they say nothing about the code.
  */
@@ -88,16 +90,17 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
       ? { ...pr, readiness: Object.fromEntries(Object.entries(pr.readiness ?? {}).filter(([id]) => id !== "cold-starts")), stats: { ...pr.stats, "not counted": warm } }
       : pr;
     await q(
-      "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count, readiness) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8)",
-      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, judged.stats ? JSON.stringify(judged.stats) : null, pr.findings.length, readinessCoverage(judged)],
+      "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count, readiness, pages) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, judged.stats ? JSON.stringify(judged.stats) : null, pr.findings.length, readinessCoverage(judged), pr.pages?.length ? JSON.stringify(pr.pages) : null],
     );
     if (pr.cases?.length) {
       // One statement per check: names, outcomes and tags of every scenario it ran.
       await q(
-        `insert into run_cases (org_id, project_id, run_id, plugin, name, status, tags, duration_ms)
-         select app_org(), $1, $2, $3, x.name, x.status, coalesce(array(select jsonb_array_elements_text(x.tags)), '{}'), x.ms
-         from jsonb_to_recordset($4::jsonb) as x(name text, status text, tags jsonb, ms integer)`,
-        [projectId, runId, pr.plugin, JSON.stringify(pr.cases.map((c) => ({ name: c.name, status: c.status, tags: c.tags ?? [], ms: c.ms ?? null })))],
+        `insert into run_cases (org_id, project_id, run_id, plugin, name, status, tags, duration_ms, reason, case_id, case_revision)
+         select app_org(), $1, $2, $3, x.name, x.status, coalesce(array(select jsonb_array_elements_text(x.tags)), '{}'), x.ms, x.reason, t.id, case when t.id is null then null else x.revision end
+         from jsonb_to_recordset($4::jsonb) as x(name text, status text, tags jsonb, ms integer, reason text, "caseId" uuid, revision integer)
+         left join test_cases t on t.id = x."caseId" and t.project_id = $1`,
+        [projectId, runId, pr.plugin, JSON.stringify(pr.cases.map((c) => ({ name: c.name, status: c.status, tags: c.tags ?? [], ms: c.ms ?? null, reason: c.reason ?? null, caseId: c.testCase?.id ?? null, revision: c.testCase?.revision ?? null })))],
       );
     }
     for (const f of pr.findings) {
@@ -128,7 +131,7 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
              else issues.status end,
            status_reason = case
              when issues.status = 'fixed' then 'Regression: found again after being fixed'
-             when issues.status = 'archived' then coalesce(excluded.status_reason, 'Found again after the fresh start')
+             when issues.status = 'archived' then coalesce(excluded.status_reason, case when issues.plugin = 'test-cases' then 'Found again' else 'Found again after the fresh start' end)
              when issues.status = 'known' and issues.status_until is not null and issues.status_until < current_date then 'Accepted-until date passed'
              else issues.status_reason end
          returning id, (xmax = 0) as inserted,
@@ -151,8 +154,10 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
   if (fullCoverage && !run.gate.envError && ranPlugins.length) {
     const fixed = await q(
       `update issues set status = 'fixed', status_reason = 'Not found in a full run', updated_at = now(), fixed_at = now()
-       where project_id = $1 and status = 'open' and plugin = any($2::text[]) and not (fingerprint = any($3::text[])) returning id`,
-      [projectId, ranPlugins, [...seen]],
+       where project_id = $1 and status = 'open' and plugin = any($2::text[]) and not (fingerprint = any($3::text[]))
+         and (plugin <> 'test-cases' or target in (select 'TC-' || t.number from run_cases rc join test_cases t on t.id = rc.case_id where rc.run_id = $4 and rc.status = 'passed'))
+       returning id`,
+      [projectId, ranPlugins, [...seen], runId],
     );
     fixedIssues = fixed.length;
   }

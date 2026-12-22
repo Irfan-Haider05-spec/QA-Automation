@@ -365,6 +365,11 @@ async function main() {
     const apiOk = !!api && api.evidence?.requests?.some((r: string) => / → 500$/.test(r)) && /^Fix the server error behind this endpoint/.test(api.remediation ?? "") && api.evidence.steps?.length === 3;
     console.log(`${apiOk ? "PASS" : "FAIL"}  a failing API call on a page lists the failed request and the server-side fix`);
     if (!apiOk) { failed++; console.log(JSON.stringify(api, null, 2)); }
+    // The pages the crawl visited, for the App Map: paths only
+    const visited = report.results.find((r: any) => r.plugin === "web-crawl")?.pages ?? [];
+    const pagesOk = visited.some((p: any) => p.app === "business" && p.path === "/insights.html" && p.template === "/insights.html") && visited.every((p: any) => !/[?#]/.test(p.path));
+    console.log(`${pagesOk ? "PASS" : "FAIL"}  the dashboard crawl lists the pages it visited (paths only)`);
+    if (!pagesOk) { failed++; console.log(JSON.stringify(visited.slice(0, 10))); }
     const errored = report.results.filter((r: any) => r.status === "errored");
     for (const e of errored) { console.log(`FAIL  plugin errored: ${e.plugin}: ${e.reason}`); failed++; }
     if (run.status !== 1) { console.log(`FAIL  gate should fail on the fixture (exit ${run.status})`); failed++; }

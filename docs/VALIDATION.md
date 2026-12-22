@@ -1,5 +1,276 @@
 # VeriQ validation and fixes
 
+## AI controls before the agents (simplification S8) — 22 December 2026
+
+**Why:** the agents planned next will send parts of customers' projects to an AI provider and spend
+money. A software house can allow that only if it can switch it off, cap it, use its own account and
+see what left.
+
+**Change:**
+- **One door (`runAi`, `apps/api/src/lib/ai.ts`).** Refuses when AI is off, has no key or no budget;
+  cleans the text; reserves the most the call can cost; logs; sends; writes the real cost.
+- **Settings (`028_ai.sql`, `/orgs/:orgId/ai`).** Off by default. Budget, model and the
+  organization's own key, checked with Anthropic before it is saved. Owners and admins only.
+- **Cleaning (`packages/shared/src/ai-redact.ts`).** Stored secrets, secrets by name or format, and
+  personal data with a recognizable form become numbered placeholders.
+- **Log.** The exact texts for 30 days; the call and its cost stay. The database refuses changes to
+  what was sent, and deletions, by the app.
+- **Server key (optional).** One monthly budget for all organizations together.
+- **Dashboard.** AI, AI key and AI log in Settings, with a connection test. Rules: docs/AI.md.
+
+**Found and fixed while testing:** the log's rows could be changed, because new tables get default
+grants; three buttons also submitted the settings form; a table's hidden heading made phones scroll
+sideways; links in field hints were told apart by color only.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | clean |
+| Engine (`test:expanded`, with PostgreSQL and MariaDB) | 366 passed, 2 failed, 8 skipped |
+| API on PGlite, and on PostgreSQL 16 | 209/209 on each |
+| Runner; self-test; Action test | 17/17; pass; pass |
+| Dashboard e2e | 101 passed, 1 skipped |
+| Mutation checks | 23 of 23 caught |
+
+The 2 failures are the known ones: they need Firefox and WebKit, which aren't installed here. The
+mutation that removes the lock between calls is caught only on PostgreSQL; PGlite has one connection.
+
+**Not covered:**
+- No call was made to the real Claude API: there is no key here. The tests use a local stand-in
+  written from Anthropic's documentation. The first real proof is **Test the connection**.
+- Cleaning can't recognize names, addresses or secrets in ordinary sentences.
+- The budget uses list prices, not Anthropic's invoice.
+
+## Test cases in one format (simplification S5) — 22 December 2026
+
+**Why:** a team's own tests lived in several places and formats: YAML scenarios, flow files, DB
+rules in the config, and acceptance text. Nobody approved them in one place, and an agent that
+writes tests would have had no single output that a person can review before it runs.
+
+**Change:**
+- **Format (`packages/shared/src/test-case.ts`).** API steps, dashboard journeys, database rules and
+  manual steps, as data and never as code. Paths only, no environment variables, and a journey must
+  check something. Documented in the new docs/TEST-CASES.md.
+- **Review (`027_test_cases.sql`, `/projects/:id/test-cases`).** Draft → advisory → blocking, or
+  retired.
+  - A change makes a new version and a draft. Approving a version that changed meanwhile is refused.
+  - Blocking needs 3 passes in a row of the current version, and an owner or admin.
+  - Every step is in the audit log. Tables have row-level security.
+- **Check `test-cases`.** Runs the approved cases and tells four results apart: passed, failed, not
+  run (with the reason) and a setup problem.
+  - Cases that change data run only on disposable environments.
+  - A journey marked read-only has its writes stopped in the browser.
+  - A failed read-only case is tried once more; if it passes, it is flaky and doesn't count for the gate.
+- **Runs.** Hosted jobs carry the approved cases. CI fetches them for the staging and nightly suites
+  (`QA_PLATFORM_CASES=false` leaves them out).
+- **Issues.** A case's issue closes only when that same case passes. Changing or retiring the case
+  archives it.
+- **Dashboard: new Test cases tab.** List, filters, add or edit with the problems named, approval,
+  results, Download JSON.
+
+**Also changed:**
+- A check whose cases were all skipped now reports "skipped", not "passed". This holds for every
+  check with cases: tests that didn't run prove nothing.
+- Undoing a fresh start reopens only the issues that the fresh start archived.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | clean |
+| Engine (`test:expanded`, with PostgreSQL and MariaDB) | 360 passed, 2 failed, 8 skipped |
+| API on PGlite, and on PostgreSQL 16 | 198/198 on each |
+| Runner (approved cases through the real hosted runner included) | 17/17 |
+| Self-test and Action test | pass |
+| Dashboard e2e | 100 passed, 1 skipped |
+| Mutation checks | 20 of 20 caught |
+
+The 2 failures are the same as before this change: the two tests that need Firefox and WebKit, which
+aren't installed here.
+
+**Not covered:**
+- No approved case has run against Rewaldo yet. The tests use the repository's own test apps.
+- Database cases run in CI only: hosted runs have no database address.
+- YAML scenarios, flow files and config rules aren't imported into this format.
+
+## App Map (simplification S4) — 22 December 2026
+
+**Why:** what VeriQ knows about a project was spread over Settings, the environments, the route
+list CI sends and the runs. No one place said what the app has (routes, pages, roles) and what
+VeriQ doesn't know yet. Planning tests, by people or by the agents planned next, needs that one
+picture as its input.
+
+**Change:**
+- **Format (`packages/shared/src/app-map.ts`, `AppMapSchema`, version 1).** It has the project,
+  environments, roles, API, dashboards, checks and gaps. Test accounts appear by name and role
+  only. The format is documented in the new docs/APP-MAP.md.
+- **Pages.** The dashboard crawl now returns the pages it visited: paths and templates, no query
+  strings, at most 1000.
+  - The engine's runner passes them on (`PluginResult.pages`), the upload schema accepts them, and
+    the platform stores them with the run (migration `026_app_map.sql`, `plugin_results.pages`).
+  - The plugin SDK can return them too.
+- **API (`GET …/projects/:id/app-map`, `?download=1`).** Built from:
+  - the project and its environments and accounts;
+  - the last route list from CI, with each route's access: public, any logged-in user, or some
+    roles;
+  - the latest status of each page seen;
+  - the checks that ran.
+
+  Only counted runs (after a fresh start) of the last 30 days count. The route list stays across a
+  fresh start, because it describes the code, not a run.
+- **Gaps, each with its fix:** no environment; no route list or an empty one; no test accounts; a
+  role that routes need and no account has; no tenant pair (or one whose accounts don't exist);
+  a dashboard with no pages seen; no counted run.
+- **Dashboard: new App map tab.**
+  - A summary line and the gaps.
+  - The routes, searchable and filterable by who may call them.
+  - Each dashboard's pages.
+  - Roles and accounts, and the checks that ran.
+  - Download JSON.
+- The Guide, README and PLUGINS (SDK) say the same.
+
+**Tests:**
+- `apps/api/test/app-map.test.ts` (5), each map checked against `AppMapSchema`:
+  - a new project;
+  - environments and accounts with no logins or passwords anywhere;
+  - after a run from CI: routes and access, tenancy, roles, pages with their latest status,
+    checks, and the role and tenancy gaps;
+  - a fresh start removes the pages and checks but keeps the routes;
+  - the download, a strict query, a missing project and another org.
+- selftest, new: the crawl of the fixture dashboard lists the pages it visited, without query
+  strings.
+- Dashboard e2e `app-map.spec.ts`, new:
+  - the summary and the gaps;
+  - finding and filtering routes;
+  - a dashboard's pages, and roles;
+  - axe on the whole tab;
+  - the JSON download, with no login or password.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 347/358 passed, 8 skipped. The 2 known Firefox/WebKit failures. 1 timing test (uptime history) failed only while all suites ran at once; alone it passes (9/9) |
+| API (PGlite) | 191/191 |
+| API (PostgreSQL 16) | 191/191 |
+| runner | 16/16 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 99 passed, 1 skipped |
+
+**Mutations caught (12 of 12):**
+- Engine: the crawl lists no pages; query strings kept; the runner drops pages.
+- API: pages not stored; runs before the fresh start counted; the role gap missing; the tenant pair
+  not checked against the accounts; route access wrong; logins in the map; a missing project not
+  refused.
+  - The last of these was missed at first, because org membership already refuses another org. A
+    test for a project that doesn't exist now catches it.
+- Dashboard: the route filter broken; the gaps not shown.
+
+**Not established:**
+- Pages are known only from the dashboard crawl. Which API calls each page makes, and the
+  frontend's own routes from its code, are not in the map yet.
+- The route list comes only from a run from CI (no route list for a frontend-only project).
+- The map is not yet run on the deployed server with Rewaldo's data.
+
+## Check setup (simplification S1) — 21 December 2026
+
+**Why:** the pilot's failed runs were setup problems, not code:
+- a login that waited for a sleeping Render API;
+- Cloudflare's bot check;
+- missing screenshot storage.
+
+Each one showed only after a full run, as one long message. Teams need one place that says what is
+missing and where to fix it, before the first run.
+
+**Change:**
+- **Check setup** on each environment's card (Environments tab).
+  - Rows are grouped as a person fixes them:
+    - the domain and the API;
+    - then, for each dashboard, its login page, its test account and a real login;
+    - then VeriQ's side: the runner and screenshot storage.
+  - Each row is *Fix this*, *Look at this*, *OK*, *Note* or *Waiting*, with what VeriQ found.
+  - Each fix links to where it is made: Edit environment, domain verification, test accounts,
+    CI setup or Uptime.
+  - A run that says "Couldn't test" links to it.
+- **Server checks (API).**
+  - Live requests go only to a verified domain: a GET of the API's health path and of each login
+    page, without redirects, to public addresses.
+  - The wait is up to 90 seconds, so a free Render service shows as slow (with how to keep it
+    awake), not down.
+  - A 404 login page and Cloudflare's bot check (`cf-mitigated: challenge`) are named.
+  - No database transaction stays open while the requests wait.
+  - One check per environment every 10 seconds.
+  - Developers and above can check; everyone can read the result.
+- **Login check.** The hosted runner runs a job of the new `setup-check` suite, which runs only
+  the new `setup-login` check: one login per dashboard.
+  - The result is kept on the job: no run, no usage, no notification, and not in the run queue.
+  - The panel fills in while it waits and runs. A slow login (over 25 s) is flagged as a
+    sleeping API.
+  - Migration `025_setup_check.sql`.
+- **Fixes found on the way:**
+  - Hosted runs ignored the test account picked for a dashboard on the Environments tab: they used
+    the profile's or the first account, while runs from CI used the picked one. Now the picked
+    account comes first, then the profile's, then the first.
+  - A run's health check gave up on an API that was starting up (3 tries of 15 s). It now keeps
+    asking for up to 2 minutes while the API times out or answers 502/503/504. A refused
+    connection or a wrong address still fails at once.
+
+**Tests:**
+- `apps/api/test/setup-check.test.ts` (7):
+  - no addresses;
+  - before verification: no request reaches the site and no login check is queued;
+  - the 10-second pause and the roles;
+  - after verification: slow API, 404 page, Cloudflare page, accounts, and the queued job, which
+    is not in the run queue;
+  - the runner's result per dashboard, the grouping, no run stored and no password anywhere;
+  - a site inside GitHub and an API that is down;
+  - the fixes worked out from the login reasons.
+- `apps/runner/test/runner.test.ts`, new:
+  - the account picked per dashboard, and setup-check runs only `setup-login`;
+  - **end to end**: Check setup against the fixture shop, the real runner logs in through the
+    fixture dashboard in Chromium, and the row turns OK with no run stored.
+- `test/web-login.test.ts`, new: `setup-login` (one case per dashboard, a setup problem with the
+  reason); `pingUntilAwake` (waits, gives up at the limit, fails a refused connection at once).
+- `test/target-health.test.ts`, new: the CLI against an API that answers 503 twice waits, then runs.
+- Dashboard e2e `setup-check.spec.ts`, new:
+  - the rows, the summary and axe;
+  - Edit environment from a fix;
+  - the login rows filling in from a runner played by the test;
+  - "Go to test accounts", and nothing on the Runs tab;
+  - a "Couldn't test" run's link to the panel.
+
+**Results:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | 0 errors |
+| test:expanded (with PostgreSQL 16 and MariaDB) | 345/357 passed, 8 skipped. The 2 known Firefox/WebKit failures. 2 timing tests failed only while all suites ran at once; alone they pass (17/17). The new target-health test came after this run: 3/3 |
+| API (PGlite) | 186/186 |
+| API (PostgreSQL 16) | 186/186 |
+| runner | 16/16 |
+| selftest | pass |
+| test:action | pass |
+| Dashboard e2e | 98 passed, 1 skipped |
+
+**Mutations caught (14 of 14):**
+- Engine and runner: a sleeping API never recognised; the run's health check without waiting; the
+  login reason dropped; the picked account ignored; setup-check running the full suite.
+- API: requests to an unverified site; a login check queued before verification; no pause between
+  checks; viewers allowed to check; the login check listed as a run; Cloudflare not recognised; the
+  login result stored as a run.
+- Dashboard: the fix links missing; the run page without the link.
+
+**Not established:**
+- Not yet run on the deployed server against Rewaldo's staging.
+- Setup checks still use the hosted runner's queue: a long run on the same environment delays the
+  login check until it ends.
+- The login check needs the hosted runner. A server without one shows the reason.
+- A setup check that the runner leaves unfinished (the runner stopped) is ended by the usual job
+  maintenance and is then counted like other errored hosted jobs.
+
 ## Start fresh again, whenever needed — 21 December 2026
 
 **Why (from the pilot):** after one fresh start, Settings offered only *Count every run again*,

@@ -24,7 +24,8 @@ import { isPrivateAddress } from "./outbound.js";
 import { queueUptime } from "./notify/events.js";
 
 export type Outcome = "up" | "slow" | "down" | "error";
-export interface ProbeResult { outcome: Outcome; status: number | null; ms: number | null; reason: string | null }
+/** challenge: Cloudflare answered with its bot check (cf-mitigated: challenge) instead of the app */
+export interface ProbeResult { outcome: Outcome; status: number | null; ms: number | null; reason: string | null; challenge?: boolean }
 export type Probe = (url: string, o: { slowMs: number; timeoutMs: number; allowPrivate: boolean }) => Promise<ProbeResult>;
 
 export const FAILURES_FOR_INCIDENT = 2;
@@ -58,7 +59,9 @@ export const probe: Probe = async (raw, o) => {
       lookup: (_h: string, _opts: unknown, cb: (e: Error | null, a: string, f: number) => void) => cb(null, address, family),
     } as http.RequestOptions, (res) => {
       const ms = Math.round(performance.now() - t0), status = res.statusCode ?? 0;
+      const challenge = String(res.headers["cf-mitigated"] ?? "").toLowerCase() === "challenge";
       res.destroy();
+      if (challenge) return done({ outcome: "error", status, ms, reason: `Answers ${status} with Cloudflare's bot check instead of the app`, challenge: true });
       if (status >= 500) done({ outcome: "down", status, ms, reason: `HTTP ${status}` });
       else if (status >= 400) done({ outcome: "error", status, ms, reason: status === 404 ? "Answers 404: use a path that returns 200, such as the health route" : status === 401 || status === 403 ? `Answers ${status}: use a path that needs no login` : status === 429 ? "Answers 429: the app rate-limits the monitor" : `Answers ${status}` });
       else done({ outcome: ms > o.slowMs ? "slow" : "up", status, ms, reason: ms > o.slowMs ? `${ms} ms, over ${o.slowMs} ms` : null });

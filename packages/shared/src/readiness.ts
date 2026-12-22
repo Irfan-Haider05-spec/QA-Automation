@@ -46,7 +46,7 @@ export interface ReadinessItem {
 const auto = (n: number, id: string, area: ReadinessArea, title: string, what: string, checks: string[], limit?: string): ReadinessItem =>
   ({ id, n, area, title, what, mode: "auto", checks, ...(limit ? { limit } : {}) });
 const scenario = (n: number, id: string, area: ReadinessArea, title: string, what: string): ReadinessItem =>
-  ({ id, n, area, title, what, mode: "scenario", checks: ["api-scenarios", "db-checks"] });
+  ({ id, n, area, title, what, mode: "scenario", checks: ["api-scenarios", "db-checks", "test-cases"] });
 const team = (n: number, id: string, area: ReadinessArea, title: string, what: string): ReadinessItem =>
   ({ id, n, area, title, what, mode: "team", checks: [] });
 const extra = (id: string, title: string, what: string, checks: string[]): ReadinessItem =>
@@ -249,7 +249,7 @@ const FRONTEND_CHECKS = new Set(["web-crawl", "web-a11y", "web-caching", "web-de
 const MOBILE_CHECKS = new Set(["mobile", "mobile-static"]);
 const ANY_CHECKS = new Set(["deps", "secrets", "sast", "code-quality", "test-results", "diff-coverage", "flaky-tests", "release-hygiene", "repo-protection",
   "infra-code", "least-privilege", "dns-health", "tls-dns-mail", "error-tracking", "cold-start", "zap-baseline", "container-iac", "license-sbom",
-  "post-deploy-errors", "env-drift"]);
+  "post-deploy-errors", "env-drift", "test-cases"]);
 export const checkSide = (check: string): ReadinessSide =>
   check.startsWith("platform:") || ANY_CHECKS.has(check) ? "both" : FRONTEND_CHECKS.has(check) ? "frontend" : MOBILE_CHECKS.has(check) ? "mobile" : "backend";
 

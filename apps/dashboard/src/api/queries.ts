@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "./client";
-import type { CheckAccuracy, UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, User, Verification } from "./types";
+import type { CheckAccuracy, UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, SetupCheck, User, Verification } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -15,6 +15,8 @@ export const keys = {
   envs: (o: string, p: string) => ["org", o, "project", p, "envs"] as const,
   verification: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "verification"] as const,
   creds: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "creds"] as const,
+  testCases: (o: string, p: string) => ["org", o, "project", p, "test-cases"] as const,
+  setup: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "setup"] as const,
   apiKeys: (o: string, p: string) => ["org", o, "project", p, "apiKeys"] as const,
   runs: (o: string, p: string) => ["org", o, "project", p, "runs"] as const,
   run: (o: string, p: string, r: string) => ["org", o, "project", p, "run", r] as const,
@@ -31,6 +33,7 @@ export const keys = {
   shares: (o: string) => ["org", o, "shares"] as const,
   members: (o: string) => ["org", o, "members"] as const,
   invites: (o: string) => ["org", o, "invites"] as const,
+  ai: (o: string) => ["org", o, "ai"] as const,
   audit: (o: string) => ["org", o, "audit"] as const,
   uat: (o: string, p: string) => ["org", o, "project", p, "uat"] as const,
   uatRelease: (o: string, p: string, r: string) => ["org", o, "project", p, "uat", r] as const,
@@ -54,6 +57,13 @@ export const useEnvironments = (o: string, p: string) =>
   useQuery({ queryKey: keys.envs(o, p), queryFn: () => api<{ environments: Environment[] }>("GET", `/orgs/${o}/projects/${p}/environments`).then((r) => r.environments) });
 export const useVerification = (o: string, p: string, e: string, enabled: boolean) =>
   useQuery({ queryKey: keys.verification(o, p, e), queryFn: () => api<Verification>("GET", `/orgs/${o}/projects/${p}/environments/${e}/verification`), enabled });
+/** Check setup's last result; polled while its login check waits for the runner or runs */
+export const useSetupCheck = (o: string, p: string, e: string) =>
+  useQuery({
+    queryKey: keys.setup(o, p, e),
+    queryFn: () => api<SetupCheck>("GET", `/orgs/${o}/projects/${p}/environments/${e}/setup-check`),
+    refetchInterval: (q) => (q.state.data?.loginJob && ["queued", "running"].includes(q.state.data.loginJob.status) ? 3000 : false),
+  });
 export const useCredentials = (o: string, p: string, e: string, enabled = true) =>
   useQuery({ queryKey: keys.creds(o, p, e), queryFn: () => api<{ credentials: Credential[] }>("GET", `/orgs/${o}/projects/${p}/environments/${e}/credentials`).then((r) => r.credentials), enabled });
 export const useApiKeys = (o: string, p: string, enabled = true) =>

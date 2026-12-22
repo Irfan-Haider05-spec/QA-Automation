@@ -29,7 +29,8 @@ JobsRouter.get(
   handle(async (req, res) => {
     const jobs = await scoped(req, async (q) => {
       await loadProject(q, req, req.params.projectId);
-      return q(`select ${JOB_COLUMNS} ${FROM} where j.project_id = $1
+      // Check setup's login checks are not runs: they show on the Environments tab
+      return q(`select ${JOB_COLUMNS} ${FROM} where j.project_id = $1 and j.suite <> 'setup-check'
                 order by (j.status in ('queued', 'running')) desc, j.created_at desc limit 30`, [req.params.projectId]);
     });
     res.json({ jobs });

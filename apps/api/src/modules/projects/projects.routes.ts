@@ -140,7 +140,7 @@ ProjectsRouter.delete(
       const p = await loadProject(q, req, req.params.projectId);
       const [row] = await q("update projects set counted_from = null, counted_from_note = null, counted_from_by = null, updated_at = now() where id = $1 and counted_from is not null returning id", [p.id]);
       if (!row) throw notFound("Fresh start");
-      const reopened = await q("update issues set status = 'open', status_reason = null, updated_at = now() where project_id = $1 and status = 'archived' returning id", [p.id]);
+      const reopened = await q("update issues set status = 'open', status_reason = null, updated_at = now() where project_id = $1 and status = 'archived' and status_reason = 'Found before the fresh start and not since' returning id", [p.id]);
       await audit(q, req, "project.fresh_start_removed", "project", p.id, { reopenedIssues: reopened.length });
       return { reopenedIssues: reopened.length };
     });

@@ -3,7 +3,7 @@
  * failed API calls (4xx/5xx, CORS/network blocks), broken assets, blank
  * pages, pages that bounce back to login, and slow pages.
  */
-import type { Finding, QaPlugin } from "../core/types.js";
+import type { Finding, QaPlugin, VisitedPage } from "../core/types.js";
 import { getCrawl } from "../web/crawler.js";
 import { pageEvidence } from "../web/evidence.js";
 
@@ -19,9 +19,12 @@ export const webCrawlPlugin: QaPlugin = {
   async run(ctx) {
     const findings: Finding[] = [];
     const stats: Record<string, number | string> = {};
+    const visited: VisitedPage[] = [];
     for (const app of ctx.config.web.apps.filter((a) => a.baseUrl)) {
       const c = await getCrawl(ctx, app);
       stats[`${app.name}Pages`] = c.pages.length;
+      // Paths without their query string: the App Map lists where pages are, not what was asked of them
+      for (const p of c.pages) visited.push({ app: app.name, path: p.path.split(/[?#]/)[0], template: p.template.split(/[?#]/)[0], ...(p.status ? { status: p.status } : {}) });
       if (!c.loggedIn) {
         findings.push({
           plugin: this.name, severity: "high", category: "env", target: `${app.name} login`,
@@ -97,6 +100,6 @@ export const webCrawlPlugin: QaPlugin = {
         }
       }
     }
-    return { findings, stats };
+    return { findings, stats, pages: visited.slice(0, 1000) };
   },
 };

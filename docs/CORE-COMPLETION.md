@@ -517,6 +517,23 @@ steps and mongo-indexes live mode against the real server.
   two minutes; if there is still no answer, the reason says the API may be asleep.
 - A hosted run on a server without evidence storage is marked "not stored", not "Evidence upload
   failed".
+- Check setup (simplification S1): one panel per environment lists what a run needs, with the fix
+  and a link to where it's made: domain, the API and each login page answering (a sleeping server
+  shows as slow), a test account per dashboard, a real login by the hosted runner, the runner and
+  screenshot storage. The run's health check also waits up to 2 minutes for an API that is
+  starting up. Hosted runs log in with the account picked per dashboard.
+- App Map (simplification S4): the project's App map tab and `GET …/app-map` (JSON, versioned,
+  schema in `packages/shared/src/app-map.ts`) put what VeriQ knows in one place: environments,
+  routes with who may call each, each dashboard's pages (now recorded by the dashboard crawl), roles
+  and their test accounts, checks that ran, and the gaps, each with how to fill it. Format:
+  docs/APP-MAP.md.
+- Test cases (simplification S5): one format for API, browser, database and manual tests, written on
+  the platform (Test cases tab) and reviewed: draft → advisory → blocking (after 3 passes in a row).
+  Approved cases run with hosted runs and CI's staging and nightly suites. A case that couldn't run
+  is told apart from a failure. Format: docs/TEST-CASES.md.
+- AI controls (simplification S8): off by default per organization; own API key, monthly budget that
+  calls at the same time can't overrun, secrets and personal data taken out before sending, and a log
+  of exactly what was sent. No check uses AI yet. Rules: docs/AI.md.
 - Setup problems are not code issues. A run that couldn't log in is env_error (exit 3) and
   opens no issue. Runs show such runs apart under *Couldn't test*. The pass rate counts only
   runs that tested the code, and migration 018 brings earlier runs in line.

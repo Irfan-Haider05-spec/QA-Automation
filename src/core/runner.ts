@@ -91,11 +91,15 @@ async function runOne(p: QaPlugin, ctx: RunContext): Promise<PluginResult> {
       return redactValue({ ...f, confidence: f.confidence ?? "medium", remediation: f.remediation ?? DEFAULT_REMEDIATION[p.name] ?? GENERIC_REMEDIATION }, secrets);
     });
     const stats = Array.isArray(out) ? undefined : out.stats;
-    const cases = Array.isArray(out) ? undefined : out.cases;
+    const cases = Array.isArray(out) ? undefined : redactValue(out.cases, secrets);
     if (cases && (!Array.isArray(cases) || cases.length > 2000)) throw new Error("Plugin output must contain at most 2000 cases");
+    const pages = Array.isArray(out) ? undefined : out.pages;
+    if (pages && (!Array.isArray(pages) || pages.length > 1000)) throw new Error("Plugin output must contain at most 1000 pages");
     const durationMs = Date.now() - started;
     ctx.log.info(`  ${p.name}: ${findings.length} finding(s) in ${(durationMs / 1000).toFixed(1)}s`);
-    return applyReadiness({ plugin: p.name, status: findings.length ? "failed" : "passed", durationMs, findings, stats, ...(cases?.length ? { cases } : {}) },
+    // Named tests that were all skipped tested nothing: that is not a pass
+    const idle = !findings.length && !!cases?.length && cases.every((c) => c.status === "skipped");
+    return applyReadiness({ plugin: p.name, status: findings.length ? "failed" : idle ? "skipped" : "passed", ...(idle ? { reason: `None of the ${cases.length} test(s) could run: ${cases[0].reason ?? "all were skipped"}`.slice(0, 2000) } : {}), durationMs, findings, stats, ...(cases?.length ? { cases } : {}), ...(pages?.length ? { pages } : {}) },
       ctx.config.pluginSettings?.[p.name] as Record<string, unknown> | undefined);
   } catch (e: any) {
     if (e?.name === "SkipError") {

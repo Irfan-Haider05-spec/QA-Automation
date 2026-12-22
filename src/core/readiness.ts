@@ -57,6 +57,7 @@ const COVERS: Record<string, (s: Settings) => string[]> = {
   "api-scenarios": () => ["business-flows"],
   // Only tagged rules and scenarios count for these: see the case tags below
   "db-checks": () => [],
+  "test-cases": () => [],
   sast: () => [],
 };
 

@@ -12,11 +12,12 @@ import { makeLogger, type RunContext } from "./core/context.js";
 import { HttpClient } from "./core/http.js";
 import { AuthProvider } from "./core/auth.js";
 import { runPlugins, targetNeeded } from "./core/runner.js";
+import { pingUntilAwake } from "./core/wake.js";
 import { exportUptimeHistory, resolveStorePath } from "./core/observation-history.js";
 import { gate, loadKnownIssues, mergeKnown, triage, writeBaseline } from "./core/triage.js";
 import { writeReports, type RunSummary } from "./core/report.js";
-import { allowIps, checkGate, knownFromDecisions, removeRules, CloudflareError, type AllowedRule, type Decisions } from "@qa/shared";
-import { fetchAccounts, fetchCloudflareToken, fetchDecisions, fetchDeployWords, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
+import { allowIps, ApprovedCasesSchema, checkGate, knownFromDecisions, removeRules, CloudflareError, type AllowedRule, type ApprovedCase, type Decisions } from "@qa/shared";
+import { fetchAccounts, fetchCloudflareToken, fetchDecisions, fetchDeployWords, fetchTestCases, fetchWebApps, reportDeployment, uploadRun, uploadArtifacts, type UploadResult } from "./core/upload.js";
 import { buildProfile, routesFromProfile } from "./core/profile.js";
 import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setCommitStatus, statusFor, triggerFrom, upsertPrComment, writeOutputs } from "./core/github.js";
 import { changedFiles, selectRoutes } from "./core/changes.js";
@@ -61,6 +62,7 @@ const { values: opt, positionals } = parseArgs({
     timeout: { type: "string", default: "900" },
     fresh: { type: "boolean", default: false },
     checks: { type: "string" },
+    "cases-file": { type: "string" },
     "message-file": { type: "string" },
     before: { type: "string" },
     "config-file": { type: "string" },
@@ -119,6 +121,24 @@ async function platformDecisions(): Promise<Decisions | undefined> {
   } catch (e) {
     log.warn(`Couldn't read the team's decisions from VeriQ (${(e as Error).message}): the gate uses the local known-issues file only`);
     return undefined;
+  }
+}
+
+/**
+ * The approved test cases to run: from a file (hosted runs), or from the platform on staging and
+ * nightly runs. QA_PLATFORM_CASES=false leaves them out. Without them the run still works.
+ */
+async function approvedCases(suite: Suite, wanted: boolean): Promise<ApprovedCase[]> {
+  if (opt["cases-file"]) return ApprovedCasesSchema.parse(JSON.parse(fs.readFileSync(opt["cases-file"], "utf8")));
+  const p = platform();
+  if (!p || process.env.QA_PLATFORM_CASES === "false" || !(wanted || (!opt.only && ["staging", "nightly"].includes(suite)))) return [];
+  try {
+    const cases = await fetchTestCases(p);
+    if (cases.length) log.info(`Test cases from VeriQ: ${cases.length} approved`);
+    return cases;
+  } catch (e) {
+    log.warn(`Couldn't read the approved test cases from VeriQ (${(e as Error).message}): the run goes on without them`);
+    return [];
   }
 }
 
@@ -194,7 +214,10 @@ async function cmdRun() {
   config.pluginSettings ??= {};
   const registry = await loadPlugins(PLUGINS, config.plugins ?? [], configDir, config.pluginSettings);
 
-  const names = opt.only ? opt.only.split(",").map((s) => s.trim()) : config.suites[suite];
+  const names = opt.only ? opt.only.split(",").map((s) => s.trim()) : [...(config.suites[suite] ?? [])];
+  const testCases = await approvedCases(suite, names.includes("test-cases"));
+  // Approved cases run without a change to the repository's suites
+  if (testCases.length && !opt.only && !names.includes("test-cases")) names.push("test-cases");
   if (!names?.length) throw new Error(`Suite "${suite}" has no plugins in ${opt.config}`);
   const unknown = names.filter((n) => !registry.has(n));
   if (unknown.length) throw new Error(`Unknown plugin(s): ${unknown.join(", ")}. Run "qa plugins".`);
@@ -230,12 +253,13 @@ async function cmdRun() {
     }
   }
 
-  const ctx: RunContext = { suite, config, configDir, outDir, routes, targetRoutes, changedFiles: files, openapiPath, log, selectedPlugins: names, updateVisual: !!opt["update-visual"], updateBaseline: !!opt.baseline };
+  const ctx: RunContext = { suite, config, configDir, outDir, routes, targetRoutes, changedFiles: files, openapiPath, log, selectedPlugins: names, updateVisual: !!opt["update-visual"], updateBaseline: !!opt.baseline, testCases };
   let envError: string | undefined;
   if (config.target.baseUrl) {
     ctx.http = new HttpClient(config.target.baseUrl, config.target.requestsPerMinute, config.target.timeoutMs);
     ctx.auth = new AuthProvider(config, ctx.http);
-    const ping = targetNeeded(plugins, ctx) ? await ctx.http.send({ method: "GET", path: config.backend.healthPath }) : undefined;
+    const http = ctx.http;
+    const ping = targetNeeded(plugins, ctx) ? await pingUntilAwake(() => http.send({ method: "GET", path: config.backend.healthPath }), log) : undefined;
     if (!ping) log.info("No selected check uses the target API; its health check is skipped");
     else if (ping.networkError || ping.status >= 500) {
       envError = `${config.target.baseUrl}${config.backend.healthPath} → ${ping.networkError ?? `HTTP ${ping.status}`}`;

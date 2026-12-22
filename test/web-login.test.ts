@@ -119,3 +119,39 @@ test('an API that stays asleep: the reason names the unanswered login request an
     assert.ok(!why!.includes(PASSWORD));
   } finally { Object.assign(LOGIN_WAIT, saved); }
 });
+
+test("Check setup's login check: one case per dashboard, a setup problem with the reason for a failed one", async () => {
+  const { setupLoginPlugin } = await import('../src/plugins/setup-login.js');
+  const app = (name: string, prefix: string) => ({ name, baseUrl: `${base}/${prefix}`, loginPath: '/login', account: 'qa', seedRoutes: ['/'], excludePaths: [], maxPages: 5 });
+  const c = { ...ctx, config: { ...ctx.config, web: { viewport: { width: 1280, height: 800 }, apps: [app('admin', 'ok'), app('biz', 'wrong')] } } };
+  const out = await setupLoginPlugin.run(c) as { findings: any[]; cases: any[] };
+  assert.deepEqual(out.cases.map((x) => [x.name, x.status]), [['admin login', 'passed'], ['biz login', 'failed']]);
+  assert.equal(out.findings.length, 1);
+  assert.equal(out.findings[0].category, 'env');
+  assert.equal(out.findings[0].target, 'biz login');
+  assert.match(out.findings[0].title, /^Could not log in to the biz dashboard: still on the login page after submitting; the login request POST \S+ answered 401/);
+  assert.ok(!JSON.stringify(out).includes(PASSWORD));
+});
+
+test('a sleeping API before a run: the health check keeps asking until it answers, within the limit', async () => {
+  const { pingUntilAwake, looksAsleep, WAKE } = await import('../src/core/wake.js');
+  const saved = { ...WAKE };
+  Object.assign(WAKE, { limitMs: 2000, pauseMs: 10 });
+  try {
+    const logged: string[] = [];
+    const log = { info: (m: string) => logged.push(m) };
+    let n = 0;
+    const waking = () => Promise.resolve(++n < 3 ? { status: 0, networkError: 'timeout after 15000ms' } : { status: 200 });
+    assert.equal((await pingUntilAwake(waking, log)).status, 200);
+    assert.equal(n, 3);
+    assert.match(logged.join('\n'), /may be starting up[\s\S]*answered after/);
+    n = 0;
+    assert.equal((await pingUntilAwake(() => Promise.resolve({ status: 0, networkError: 'ECONNREFUSED' }), log)).networkError, 'ECONNREFUSED');
+    assert.equal(looksAsleep({ status: 503 }), true);
+    assert.equal(looksAsleep({ status: 404 }), false);
+    const t0 = Date.now();
+    const r = await pingUntilAwake(() => Promise.resolve({ status: 502 }), log);
+    assert.equal(r.status, 502);
+    assert.ok(Date.now() - t0 >= 2000 && Date.now() - t0 < 4000, 'gives up at the limit');
+  } finally { Object.assign(WAKE, saved); }
+});

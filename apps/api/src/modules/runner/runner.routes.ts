@@ -5,6 +5,7 @@
  *   POST /runner/runs                                upload a finished run
  *   POST /runner/deployments                         "this version is now live" (before a post-deploy run)
  *   GET  /runner/environments/:id/credentials        test-account passwords, for keys with credentials:read
+ *   GET  /runner/test-cases                          the project's approved test cases, to run with the suite
  *   GET  /runner/decisions                           issues the team accepted or ignored, checks made blocking or advisory
  */
 import { Router, type Request } from "express";
@@ -15,6 +16,7 @@ import { audit, deps, scoped } from "../../lib/context.js";
 import type { Query } from "../../db/index.js";
 import { ingestRun } from "./ingest.js";
 import { loadDecisions } from "../../lib/review.js";
+import { loadApprovedCases } from "../../lib/test-cases.js";
 import { actionBundle } from "../../lib/action-bundle.js";
 import { queueRunNotifications } from "../../lib/notify/events.js";
 
@@ -98,6 +100,20 @@ RunnerRouter.get(
       return d;
     });
     res.set("cache-control", "no-store").json(decisions);
+  }),
+);
+
+RunnerRouter.get(
+  "/test-cases",
+  authApiKey("runs:write"),
+  validate({}),
+  handle(async (req, res) => {
+    const cases = await scoped(req, async (q) => {
+      const list = await loadApprovedCases(q, req.runner!.projectId);
+      await touchKey(q, req);
+      return list;
+    });
+    res.set("cache-control", "no-store").json({ cases });
   }),
 );
 

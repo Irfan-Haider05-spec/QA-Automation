@@ -59,3 +59,28 @@ test('CLI exit codes with the target down: static-only runs are judged on their 
   assert.equal(liveRun.code, 3, liveRun.text);
   assert.match(liveRun.text, /Target unhealthy, live plugins skipped/);
 });
+
+test('a sleeping API before a run: the health check waits for it instead of reporting the environment down', async () => {
+  const http = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  let healthCalls = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/health') { healthCalls++; res.writeHead(healthCalls <= 2 ? 503 : 200, { 'content-type': 'application/json' }); return res.end('{}'); }
+    res.writeHead(404); res.end();
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
+  try {
+    const text = await new Promise<string>((resolve) => {
+      const c = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'run', '-c', 'test/fixture.config.ts', '--only', 'health-cors', '--out', path.join(out, 'waking')],
+        { env: { ...process.env, QA_BASE_URL: url } });
+      let t = '';
+      c.stdout.on('data', (d) => (t += d)); c.stderr.on('data', (d) => (t += d));
+      c.on('close', () => resolve(t));
+    });
+    assert.ok(healthCalls >= 3, text);
+    assert.match(text, /The API isn't answering yet; it may be starting up/);
+    assert.match(text, /The API answered after \d+ s/);
+    assert.doesNotMatch(text, /Target unhealthy/);
+  } finally { server.close(); }
+});
