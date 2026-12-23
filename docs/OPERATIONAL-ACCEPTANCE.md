@@ -19,8 +19,8 @@ Recovery codes are displayed once and are single-use.
 accounts without an active subscription; configure it intentionally. All prices
 and commercial terms remain unset until the operator decides them. Each plan has
 `id`, `name`, `projects`, `monthlyRuns`, `monthlyHostedMinutes`, `storageBytes`,
-`retentionDays`, optional `priceLabel`, and `checkoutEnabled`. Null limits mean
-unlimited. `priceLabel` is display text, never an amount to charge.
+`retentionDays`, optional `monthlyAiTokens` and `priceLabel`, and `checkoutEnabled`. Null
+limits mean unlimited; without `monthlyAiTokens` the server's `AI_ORG_MONTHLY_TOKENS` holds. `priceLabel` is display text, never an amount to charge.
 
 The payment bridge is optional. `BILLING_GATEWAY_URL`, `BILLING_GATEWAY_TOKEN`,
 `BILLING_WEBHOOK_SECRET` and `APP_URL` must be configured before checkout. The bridge

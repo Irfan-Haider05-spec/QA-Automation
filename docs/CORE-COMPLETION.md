@@ -531,9 +531,11 @@ steps and mongo-indexes live mode against the real server.
   the platform (Test cases tab) and reviewed: draft → advisory → blocking (after 3 passes in a row).
   Approved cases run with hosted runs and CI's staging and nightly suites. A case that couldn't run
   is told apart from a failure. Format: docs/TEST-CASES.md.
-- AI controls (simplification S8): off by default per organization; own API key, monthly budget that
-  calls at the same time can't overrun, secrets and personal data taken out before sending, and a log
-  of exactly what was sent. No check uses AI yet. Rules: docs/AI.md.
+- AI controls (simplification S8) and VeriQ's own AI: the server names the model (Ollama or a hosted
+  one) and users need no key. Off by default per organization, with a new yes when the provider
+  changes; monthly tokens per organization and a server budget that calls at the same time can't
+  overrun; a queue; answers held to a JSON schema; secrets and personal data taken out before
+  sending; a log of exactly what was sent. No check uses AI yet. Rules: docs/AI.md.
 - Setup problems are not code issues. A run that couldn't log in is env_error (exit 3) and
   opens no issue. Runs show such runs apart under *Couldn't test*. The pass rate counts only
   runs that tested the code, and migration 018 brings earlier runs in line.

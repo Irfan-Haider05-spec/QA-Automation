@@ -1,5 +1,44 @@
 # VeriQ validation and fixes
 
+## VeriQ's own AI, without user keys — 22 December 2026
+
+**Why:** users should not need an API key or a subscription of their own. The operator starts with
+Qwen 2.5 7B in Ollama and changes the model later, without changing how anything works.
+
+**Change:**
+- **The server names the model** (`AI_API_URL`, `AI_MODEL`): any service with the OpenAI chat API.
+  The organization's key, model and dollar budget are gone (`029_own_ai.sql` deletes stored keys).
+- **Limits.** Tokens per organization and month, or per plan (`monthlyAiTokens`), and a dollar budget
+  for the whole server when the model costs money.
+- **Queue.** `AI_MAX_PARALLEL` calls at a time, organizations taking turns.
+- **Answers in a fixed form (`askAi`).** Held to a JSON schema, checked again, asked again once.
+- **Agreement.** Turning AI on says where the model runs. A new provider needs a new yes; the
+  migration turns AI off everywhere, because earlier agreements named another provider.
+- Texts too long for the model are refused, because Ollama cuts them silently.
+
+**Found and fixed while testing:** the API process stopped when PostgreSQL closed a connection (a
+restart, or a host closing idle ones), because nothing listened to that error. This was so before
+this change. `apps/api/test/db-connection.test.ts` cuts idle and busy connections.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | clean |
+| Engine (`test:expanded`, with PostgreSQL and MariaDB) | 365 passed, 2 failed, 8 skipped |
+| API on PostgreSQL 16 | 211/211 |
+| API on PGlite | 210 passed, 1 skipped (it needs PostgreSQL) |
+| Runner; self-test; Action test | 17/17; pass; pass |
+| Dashboard e2e | 101 passed, 1 skipped |
+| Mutation checks (API ones on PostgreSQL) | 30 of 30 caught |
+
+The 2 failures are the known ones: they need Firefox and WebKit, which aren't installed here.
+
+**Not covered:**
+- No real model was called: this environment can't download one. The tests use a local stand-in with
+  the OpenAI chat API. **Test the connection** against the operator's Ollama is the first real proof.
+- How well Qwen 2.5 7B writes test cases isn't known. That is measured with the first agent.
+
 ## AI controls before the agents (simplification S8) — 22 December 2026
 
 **Why:** the agents planned next will send parts of customers' projects to an AI provider and spend

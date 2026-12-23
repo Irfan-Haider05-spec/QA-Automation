@@ -47,12 +47,17 @@ export async function openDb(url: string): Promise<Db> {
     };
   }
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // PostgreSQL restarted or closed an idle connection: the pool opens a new one. Unheard, this error would stop the process.
+  pool.on("error", (e) => console.error(`[db] lost an idle connection: ${e.message}`));
   const run = (c: pg.Pool | pg.PoolClient): Query => async (sql, params) => (await c.query(sql, params as any[])).rows;
   const db: Db = {
     kind: "pg",
     raw: run(pool),
     async tx(fn) {
       const client = await pool.connect();
+      let lost: Error | undefined;
+      const onLost = (e: Error) => { lost = e; };
+      client.on("error", onLost);
       try {
         await client.query("begin");
         const out = await fn(run(client));
@@ -62,7 +67,8 @@ export async function openDb(url: string): Promise<Db> {
         await client.query("rollback").catch(() => {});
         throw e;
       } finally {
-        client.release();
+        client.off("error", onLost);
+        client.release(lost); // a lost connection doesn't go back into the pool
       }
     },
     async exec(sql) {

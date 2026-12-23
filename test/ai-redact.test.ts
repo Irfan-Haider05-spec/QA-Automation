@@ -1,7 +1,7 @@
 /** What leaves for an AI provider: no secret, no personal data, and still a text that makes sense. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AI_MODELS, aiCostMicros, aiRedactor, AiSettingsSchema, DEFAULT_AI_MODEL } from "@qa/shared";
+import { aiRedactor } from "@qa/shared";
 
 const clean = (text: string, known: string[] = []) => aiRedactor(known).redact(text);
 // Put together here, so no scanner takes this file for a leak
@@ -72,15 +72,4 @@ test("large and awkward texts are cleaned in reasonable time", () => {
     clean(text);
     assert.ok(Date.now() - t < 4000, `${text.slice(0, 12)}… took ${Date.now() - t} ms`);
   }
-});
-
-test("the cost of a call, and settings that make sense", () => {
-  assert.equal(aiCostMicros("claude-opus-5-6", 50_000, 15_000), 500_000); // the provider's own example: $0.20 + $0.30
-  assert.equal(aiCostMicros("claude-haiku-5-5", 100_000, 1000), 10_500);
-  assert.equal(aiCostMicros("claude-haiku-5-5", 100_001, 1000), 52_501); // the long-input price holds for the whole call, rounded up
-  assert.throws(() => aiCostMicros("someone-elses-model", 1, 1), /No price/);
-  assert.ok(AI_MODELS.some((m) => m.id === DEFAULT_AI_MODEL));
-  const ok = { enabled: true, monthlyBudgetUsd: 10, model: DEFAULT_AI_MODEL };
-  assert.ok(AiSettingsSchema.safeParse(ok).success);
-  for (const bad of [{ ...ok, monthlyBudgetUsd: -1 }, { ...ok, monthlyBudgetUsd: 1e6 }, { ...ok, model: "gpt" }, { ...ok, key: "x" }]) assert.ok(!AiSettingsSchema.safeParse(bad).success);
 });

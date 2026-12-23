@@ -44,9 +44,6 @@ const ACTION_TEXT: Record<string, string> = {
   "uptime.deleted": "stopped uptime monitoring",
   "ai.enabled": "turned AI on",
   "ai.disabled": "turned AI off",
-  "ai.updated": "changed the AI budget or model",
-  "ai.key_set": "set the AI key",
-  "ai.key_removed": "removed the AI key",
   "readiness.unmarked": "removed a readiness mark",
 };
 

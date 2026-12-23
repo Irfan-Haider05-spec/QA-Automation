@@ -3,6 +3,8 @@ const limit = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(
 export const BillingPlanSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_-]{0,49}$/), name: z.string().min(1).max(100),
   projects: limit, monthlyRuns: limit, monthlyHostedMinutes: limit, storageBytes: limit,
+  /** Unset: the server's AI_ORG_MONTHLY_TOKENS */
+  monthlyAiTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   retentionDays: z.number().int().min(1).max(3650),
   priceLabel: z.string().max(100).optional(), checkoutEnabled: z.boolean().default(false),
 }).strict();

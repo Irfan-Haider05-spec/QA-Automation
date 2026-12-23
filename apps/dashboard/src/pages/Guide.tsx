@@ -193,9 +193,9 @@ export function GuidePage() {
       <section className="panel" aria-labelledby="ai-guide-h">
         <div className="panel-head"><h2 id="ai-guide-h">AI, if you want it</h2></div>
         <div className="panel-body">
-          <p>AI is off, and no check needs it. The agents that will write test cases for you to approve are not here yet; this is where you decide the rules they follow. In <Ui>Settings</Ui>, an owner or admin can:</p>
+          <p>AI is off, and no check needs it. The agents that will write test cases for you to approve are not here yet; this is where you decide the rules they follow. VeriQ brings its own AI, so you need no account or key. In <Ui>Settings</Ui>, an owner or admin can:</p>
           <ol className="bullets">
-            <li>Add your own <Ui>Claude API key</Ui>, set a <Ui>Monthly budget</Ui>, and press <Ui>Turn AI on</Ui>.</li>
+            <li>Press <Ui>Turn AI on</Ui>. It says where the AI runs and what it gets.</li>
             <li>Press <Ui>Test the connection</Ui>, then open <Ui>What was sent</Ui> in the <Ui>AI log</Ui>: the made-up email and password in the test were taken out.</li>
           </ol>
           <p>Secrets and personal data are taken out before anything is sent. Names in ordinary sentences can't all be recognized, so test with made-up data.</p>

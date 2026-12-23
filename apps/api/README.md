@@ -82,8 +82,7 @@ and run `npm run api:migrate` before `npm run api:dev`.
 | `ALLOW_LOCAL_TARGETS` | – | `false` | treat 127.0.0.1/localhost environments as ordinary servers that runs from VeriQ may test (dev/tests only; refused in production). Off: such an environment "runs in GitHub" and only CI tests it |
 | `LOG_FORMAT` | – | `json` in production, `off` in tests, `text` otherwise | request logs: `json`, `text` or `off` |
 | `METRICS_TOKEN` | – | – | turns on `GET /metrics` (Prometheus), Bearer token ≥ 16 chars |
-| `AI_API_KEY` | – | – | a Claude API key for organizations that turn AI on without their own; unset: each needs its own ([docs/AI.md](../../docs/AI.md)) |
-| `AI_PLATFORM_BUDGET_USD` | – | `20` | the most all organizations together spend on `AI_API_KEY` per month |
+| `AI_API_URL`, `AI_MODEL` | – | – | VeriQ's own AI: a service with the OpenAI chat API (such as Ollama) and its model; unset: no AI. These and the other `AI_*` settings: [docs/AI.md](../../docs/AI.md) |
 | `APP_URL` | – | – | public dashboard URL, e.g. `https://qa.example.com`; runs then return a `runUrl` used in PR comments and commit statuses |
 | `ARTIFACT_BUCKET` | – | – | private S3-compatible bucket; unset disables cloud evidence uploads |
 | `ARTIFACT_REGION` / `ARTIFACT_ENDPOINT` | – | `us-east-1` / SDK default | custom endpoint must use HTTPS without URL credentials |

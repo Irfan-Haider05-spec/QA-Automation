@@ -339,8 +339,9 @@ map downloads as JSON for tools. Format and sources: [docs/APP-MAP.md](docs/APP-
 The **Test cases** tab holds a team's own tests in one format (API steps, dashboard journeys,
 database rules, manual steps), each approved by a person before it runs: [docs/TEST-CASES.md](docs/TEST-CASES.md).
 
-AI is off until an organization turns it on in Settings, with its own key, a monthly budget, secrets
-taken out before sending, and a log of what was sent: [docs/AI.md](docs/AI.md).
+VeriQ brings its own AI: the server names a model (Ollama or a hosted one), users need no key. It is
+off until an organization turns it on in Settings; secrets are taken out before sending, and a log
+shows what was sent: [docs/AI.md](docs/AI.md).
 
 ## Running the platform on a server
 

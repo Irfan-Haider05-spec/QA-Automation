@@ -14,6 +14,8 @@ const base64Key = z
 /** Optional settings: an empty value (common in .env files and hosting panels) means "not set" */
 const optional = <T extends z.ZodTypeAny>(t: T) => z.preprocess((v) => (v === "" ? undefined : v), t.optional());
 
+const orDefault = <T extends z.ZodTypeAny>(t: T, fallback: z.output<T>) => z.preprocess((v) => (v === "" ? undefined : v), t.default(fallback as any));
+
 const envBool = (fallback: boolean) =>
   z
     .string()
@@ -121,15 +123,36 @@ const schema = z.object({
   GITHUB_URL: z.string().url().default("https://github.com").transform((u) => u.replace(/\/+$/, "")),
   /** Cloudflare's API, to check a project's token before saving it (overridden in tests) */
   CLOUDFLARE_API_URL: z.string().url().default("https://api.cloudflare.com/client/v4").transform((u) => u.replace(/\/+$/, "")),
-  /** A Claude API key for organizations that turn AI on without their own. Unset = each needs its own key. */
-  AI_API_KEY: optional(z.string().min(20).max(400)),
-  /** The most all organizations together may spend on AI_API_KEY in a calendar month, in dollars */
-  AI_PLATFORM_BUDGET_USD: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(100_000).default(20)),
-  /** The Claude API (overridden in tests) */
-  AI_API_URL: z.string().url().default("https://api.anthropic.com").transform((u) => u.replace(/\/+$/, "")),
+  /**
+   * VeriQ's own AI: a service with the OpenAI chat API, up to and including its version, e.g.
+   * http://127.0.0.1:11434/v1 for Ollama. Unset = no AI on this server. See docs/AI.md.
+   */
+  AI_API_URL: optional(z.string().url().regex(/^https?:/, "must be http:// or https://").transform((u) => u.replace(/\/+$/, ""))),
+  AI_MODEL: optional(z.string().min(1).max(100)),
+  /** Ollama needs none */
+  AI_API_KEY: optional(z.string().min(8).max(400)),
+  /** Tokens the model takes for text and answer together. A model server set lower cuts texts silently. */
+  AI_CONTEXT_TOKENS: orDefault(z.coerce.number().int().min(2048).max(2_000_000), 8192),
+  /** Calls the model answers at the same time; the others wait */
+  AI_MAX_PARALLEL: orDefault(z.coerce.number().int().min(1).max(100), 1),
+  /** Longest wait for a turn, and for an answer */
+  AI_TIMEOUT_SECONDS: orDefault(z.coerce.number().int().min(10).max(3600), 600),
+  /** Tokens per organization and calendar month, unless its plan says otherwise (monthlyAiTokens) */
+  AI_ORG_MONTHLY_TOKENS: orDefault(z.coerce.number().int().min(0).max(1e12), 1_000_000),
+  /** Dollars per million tokens of a paid model; leave unset on your own hardware */
+  AI_PRICE_INPUT_USD: optional(z.coerce.number().min(0).max(1000)),
+  AI_PRICE_OUTPUT_USD: optional(z.coerce.number().min(0).max(1000)),
+  /** The most all organizations together may spend at those prices in a calendar month, in dollars */
+  AI_PLATFORM_BUDGET_USD: orDefault(z.coerce.number().int().min(0).max(100_000), 20),
 });
 
 export type Config = z.infer<typeof schema>;
+
+/** A host on this machine or its private network, judged by its name or address alone */
+export const ownNetwork = (host: string) => !host.includes(".") && !host.includes(":")
+  || /\.(?:localhost|local|internal|lan)$/i.test(host)
+  || /^(?:127|10)\.\d+\.\d+\.\d+$|^192\.168\.\d+\.\d+$|^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host)
+  || /^\[(?:::1|f[cd][0-9a-f]{2}:.*)\]$/i.test(host);
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const parsed = schema.safeParse(env);
@@ -151,8 +174,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (c.NODE_ENV === "production" && c.ALLOW_PRIVATE_WEBHOOKS) {
     throw new Error("Invalid configuration:\n  ALLOW_PRIVATE_WEBHOOKS: must be false in production");
   }
-  if (c.NODE_ENV === "production" && !c.AI_API_URL.startsWith("https://")) {
-    throw new Error("Invalid configuration:\n  AI_API_URL: must be https:// in production");
+  if (!c.AI_API_URL !== !c.AI_MODEL) throw new Error("Invalid configuration:\n  AI_API_URL / AI_MODEL: set both, or none");
+  if (c.AI_API_URL && c.AI_API_KEY && (c.AI_PRICE_INPUT_USD === undefined || c.AI_PRICE_OUTPUT_USD === undefined)) {
+    throw new Error("Invalid configuration:\n  AI_PRICE_INPUT_USD / AI_PRICE_OUTPUT_USD: set the model's prices per million tokens (0 if it is free), or its spending can't be limited");
+  }
+  if (c.NODE_ENV === "production" && c.AI_API_URL?.startsWith("http://") && !ownNetwork(new URL(c.AI_API_URL).hostname)) {
+    throw new Error("Invalid configuration:\n  AI_API_URL: must be https:// outside the server's own network");
   }
   const github = [c.GITHUB_APP_ID, c.GITHUB_APP_SLUG, c.GITHUB_APP_CLIENT_ID, c.GITHUB_APP_CLIENT_SECRET, c.GITHUB_APP_PRIVATE_KEY_BASE64];
   if (github.some(Boolean) && !github.every(Boolean)) {

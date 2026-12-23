@@ -61,8 +61,9 @@ export default defineConfig({
         APP_URL: `http://127.0.0.1:${WEB_PORT}`,
         // A stand-in Cloudflare API, started by ci.spec.ts while it runs
         CLOUDFLARE_API_URL: "http://127.0.0.1:4127/client/v4",
-        // A stand-in Claude API, started by ai.spec.ts while it runs
-        AI_API_URL: "http://127.0.0.1:4128",
+        // A stand-in model, started by ai.spec.ts while it runs
+        AI_API_URL: "http://127.0.0.1:4128/v1",
+        AI_MODEL: "test-model",
       },
     },
     {
