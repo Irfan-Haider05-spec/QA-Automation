@@ -15,6 +15,9 @@ Qwen 2.5 7B in Ollama and changes the model later, without changing how anything
 - **Agreement.** Turning AI on says where the model runs. A new provider needs a new yes; the
   migration turns AI off everywhere, because earlier agreements named another provider.
 - Texts too long for the model are refused, because Ollama cuts them silently.
+- 23 December: a private VPN address (Tailscale, 100.64–100.127) counts as the own network, so a
+  server can use a model on another computer for testing. A computer that is asleep is reported
+  after 10 seconds instead of 10 minutes, and nothing is counted.
 
 **Found and fixed while testing:** the API process stopped when PostgreSQL closed a connection (a
 restart, or a host closing idle ones), because nothing listened to that error. This was so before
@@ -30,13 +33,14 @@ this change. `apps/api/test/db-connection.test.ts` cuts idle and busy connection
 | API on PGlite | 210 passed, 1 skipped (it needs PostgreSQL) |
 | Runner; self-test; Action test | 17/17; pass; pass |
 | Dashboard e2e | 101 passed, 1 skipped |
-| Mutation checks (API ones on PostgreSQL) | 30 of 30 caught |
+| Mutation checks (API ones on PostgreSQL) | 32 of 32 caught |
 
 The 2 failures are the known ones: they need Firefox and WebKit, which aren't installed here.
 
 **Not covered:**
 - No real model was called: this environment can't download one. The tests use a local stand-in with
   the OpenAI chat API. **Test the connection** against the operator's Ollama is the first real proof.
+- The way over a VPN to Ollama on another computer is documented, not tried here.
 - How well Qwen 2.5 7B writes test cases isn't known. That is measured with the first agent.
 
 ## AI controls before the agents (simplification S8) — 22 December 2026

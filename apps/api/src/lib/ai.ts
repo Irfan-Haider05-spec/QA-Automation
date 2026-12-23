@@ -23,6 +23,8 @@ const MONTH_START = "date_trunc('month', now() at time zone 'UTC') at time zone 
 /** Dollars are counted in millionths: $1 per million tokens is 1 per token */
 const MICROS = 1_000_000;
 const MAX_WAITING = 100;
+/** A server that is on accepts the connection at once; one that is asleep never does */
+const CONNECT_MS = 10_000;
 
 /** Who gets the texts: "own" when the model runs on this server's own network, else its host name; null without AI */
 export function aiReceiver(config: Config): string | null {
@@ -223,6 +225,11 @@ function post(url: string, key: string | undefined, body: string, signal: AbortS
         for await (const c of res) { if ((size += c.length) > 5_000_000) throw new Error("answer too large"); chunks.push(c); }
         resolve({ status: res.statusCode!, raw: Buffer.concat(chunks).toString("utf8"), requestId: res.headers["x-request-id"]?.toString(), retryAfter: Number(res.headers["retry-after"]) || 0 });
       } catch (e) { req.destroy(); reject(e); }
+    });
+    req.on("socket", (s) => {
+      if (!s.connecting) return;
+      const timer = setTimeout(() => req.destroy(Object.assign(new Error("no connection"), { code: "EHOSTUNREACH" })), CONNECT_MS);
+      for (const event of ["connect", "close"]) s.once(event, () => clearTimeout(timer));
     });
     req.on("error", reject);
     req.end(body);

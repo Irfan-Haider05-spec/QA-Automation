@@ -4,9 +4,10 @@
  * form; calls wait their turn; the monthly tokens and the server's budget hold, also for calls at
  * the same time; every call is in the log. The model here is a local server with the OpenAI chat API.
  */
-import { test, before, after, beforeEach } from "node:test";
+import { test, before, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { z } from "zod";
 import { TestCaseSpecSchema } from "@qa/shared";
@@ -212,7 +213,9 @@ test("calls wait their turn, and one organization doesn't hold up the others", a
   // Turned off while waiting: not sent
   seen = [];
   reply = () => ({ ...answer(), wait: 500 });
-  const first = ask(), second = code(ask());
+  const first = ask();
+  while (!seen.length) await new Promise((d) => setTimeout(d, 5));
+  const second = code(ask());
   await new Promise((d) => setTimeout(d, 200));
   await ai("PUT", "", { enabled: false });
   await first;
@@ -239,6 +242,13 @@ test("a call that wasn't answered counts as the most it can use; a refused one a
   }
   // Ollama isn't running: nothing was sent, so nothing counts
   await assert.rejects(ask({}, { AI_API_URL: "http://127.0.0.1:9/v1" }), /can't be reached/);
+  assert.deepEqual([(await last()).status, (await last()).outputTokens], ["failed", 0]);
+  // The computer with the model is asleep: nothing answers the connection, and no one waits ten minutes
+  const never = mock.method(http.globalAgent as any, "createConnection", () => Object.assign(new net.Socket(), { connecting: true })), started = Date.now();
+  await assert.rejects(ask({}, { AI_API_URL: "http://127.0.0.1:9/v1" }), /can't be reached/);
+  assert.ok(Date.now() - started > 5000, "it did wait for the connection");
+  never.mock.restore();
+  assert.ok(Date.now() - started < 15_000);
   assert.deepEqual([(await last()).status, (await last()).outputTokens], ["failed", 0]);
   // Busy: tried again, and logged and counted once
   seen = [];
@@ -296,6 +306,6 @@ test("server settings that can't work, or could cost without a limit, stop the s
   const empty = Object.fromEntries(["URL", "MODEL", "KEY"].map((k) => [k === "MODEL" ? "AI_MODEL" : `AI_API_${k}`, ""]).concat(["CONTEXT_TOKENS", "MAX_PARALLEL", "TIMEOUT_SECONDS", "ORG_MONTHLY_TOKENS", "PRICE_INPUT_USD", "PRICE_OUTPUT_USD", "PLATFORM_BUDGET_USD"].map((k) => [`AI_${k}`, ""])));
   const c = loadConfig({ ...env, ...empty });
   assert.deepEqual([c.AI_API_URL, c.AI_MAX_PARALLEL, c.AI_TIMEOUT_SECONDS, c.AI_ORG_MONTHLY_TOKENS, c.AI_PLATFORM_BUDGET_USD], [undefined, 1, 600, 1_000_000, 20]);
-  for (const own of ["localhost", "127.0.0.1", "ollama", "host.docker.internal", "10.1.2.3", "192.168.1.5", "172.20.0.3", "[::1]", "[fd00::1]"]) assert.ok(ownNetwork(own), own);
-  for (const other of ["ai.example.com", "8.8.8.8", "172.32.0.1", "10.evil.com", "127.0.0.1.evil.com", "[2001:db8::1]", "local.example"]) assert.ok(!ownNetwork(other), other);
+  for (const own of ["localhost", "127.0.0.1", "ollama", "host.docker.internal", "10.1.2.3", "192.168.1.5", "172.20.0.3", "100.64.0.1", "100.101.102.103", "100.127.255.254", "[::1]", "[fd00::1]"]) assert.ok(ownNetwork(own), own);
+  for (const other of ["ai.example.com", "8.8.8.8", "172.32.0.1", "100.63.0.1", "100.128.0.1", "100.64.evil.com", "10.evil.com", "127.0.0.1.evil.com", "[2001:db8::1]", "local.example"]) assert.ok(!ownNetwork(other), other);
 });

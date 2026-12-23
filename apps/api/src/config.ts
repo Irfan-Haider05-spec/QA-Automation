@@ -148,10 +148,10 @@ const schema = z.object({
 
 export type Config = z.infer<typeof schema>;
 
-/** A host on this machine or its private network, judged by its name or address alone */
+/** A host on this machine, its private network or a private VPN such as Tailscale (100.64–100.127), judged by its name or address alone */
 export const ownNetwork = (host: string) => !host.includes(".") && !host.includes(":")
   || /\.(?:localhost|local|internal|lan)$/i.test(host)
-  || /^(?:127|10)\.\d+\.\d+\.\d+$|^192\.168\.\d+\.\d+$|^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host)
+  || /^(?:127|10)\.\d+\.\d+\.\d+$|^192\.168\.\d+\.\d+$|^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$|^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(host)
   || /^\[(?:::1|f[cd][0-9a-f]{2}:.*)\]$/i.test(host);
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {

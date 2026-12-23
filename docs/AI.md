@@ -32,6 +32,48 @@ tray and start it again. From inside a container, the computer's Ollama is
 | `AI_ORG_MONTHLY_TOKENS` | `1000000` | Per organization and calendar month (UTC). A plan's `monthlyAiTokens` comes first |
 | `AI_PLATFORM_BUDGET_USD` | `20` | The most all organizations together may cost per month, at the prices above |
 
+### For testing: a server with the model on your own computer
+
+VeriQ on a server can use the Ollama on your computer over a private VPN, here Tailscale (its free
+plan is enough). Nothing is opened to the internet, and Ollama itself stays on `127.0.0.1`.
+
+1. **Computer:** install Tailscale and sign in. Then, in PowerShell opened as administrator:
+
+   ```powershell
+   setx OLLAMA_CONTEXT_LENGTH 8192      # then quit Ollama from the tray and start it again
+   tailscale serve --bg --tcp 11434 tcp://127.0.0.1:11434
+   tailscale ip -4                      # the address for the next steps, 100.x.y.z
+   ```
+
+2. **Server:** install Tailscale, sign in to the same account, and check the way there, first from
+   the server, then from the API's container (in `deploy/`, with the compose file you use):
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
+   curl http://100.x.y.z:11434/v1/models
+   docker compose -f docker-compose.api.yml exec api node -e "fetch('http://100.x.y.z:11434/v1/models').then(r=>r.text()).then(console.log)"
+   ```
+
+   Both list the model. If the answer is 403, Ollama refuses the address: on the computer, turn the
+   `serve` command off, run `setx OLLAMA_HOST 100.x.y.z:11434` and restart Ollama. It then listens on
+   the VPN alone, and no longer on `127.0.0.1`.
+
+3. **`deploy/.env` on the server**, then `docker compose -f docker-compose.api.yml up -d api`:
+
+   ```
+   AI_API_URL=http://100.x.y.z:11434/v1
+   AI_MODEL=qwen2.5:7b-instruct-q4_K_M
+   ```
+
+VeriQ counts a VPN address as the server's own network, so the dashboard says no other company gets
+the texts. Your computer does: turn AI on only in your own test organizations. While the computer is
+off or asleep, calls fail within seconds with "The AI server can't be reached"; everything else in
+VeriQ goes on. To stop: `tailscale serve --tcp=11434 off`, and empty the two settings.
+
+Cloudflare's proxy ends a request after about 2 minutes, and a slow computer may need
+longer for its first answer. Load the model first (`ollama run qwen2.5:7b-instruct-q4_K_M "hi"`). If
+the connection test still ends with an error, the AI log shows the answer once it is there.
+
 ## Order of a call
 
 1. No AI on the server, or AI off in the organization: refused, nothing is sent.
