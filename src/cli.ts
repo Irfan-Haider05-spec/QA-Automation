@@ -23,6 +23,7 @@ import { annotations, appendFileEnv, githubContext, gitInfo, prCommentBody, setC
 import { changedFiles, selectRoutes } from "./core/changes.js";
 import { waitForChecks, type EnvironmentWords } from "./core/deploy-checks.js";
 import { pushChanges, veriqFiles } from "./core/push-changes.js";
+import { routeRules } from "./discovery/code-rules.js";
 import { discoverRoutes } from "./discovery/express-routes.js";
 import { importRoutes } from "./discovery/import.js";
 import { loadPlugins } from "./core/plugin-sdk.js";
@@ -317,7 +318,10 @@ async function cmdRun() {
           let doc: Record<string, any> | undefined;
           try { doc = JSON.parse(fs.readFileSync(openapiPath ?? await writeOpenApi(), "utf8")); }
           catch (e: any) { log.debug(`request fields not read: ${e?.message}`); }
-          profile = buildProfile(config, routes, doc);
+          let rules: ReturnType<typeof routeRules> | undefined;
+          try { if (config.codeRules) rules = routeRules(routes, config.backend.dir); }
+          catch (e: any) { log.debug(`rules in the code not read: ${e?.message}`); }
+          profile = buildProfile(config, routes, doc, rules);
         }
         uploaded = await uploadRun(summary, { ...p, trigger, deploymentId, profile });
         log.info(`Uploaded to platform: run ${uploaded.runId} · ${uploaded.newIssues} new, ${uploaded.fixedIssues} fixed, ${uploaded.reopenedIssues} reopened issue(s)${uploaded.runUrl ? ` · ${uploaded.runUrl}` : ""}`);

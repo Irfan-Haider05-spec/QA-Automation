@@ -82,7 +82,7 @@ function Controls({ ai }: { ai: Ai }) {
           title="Turn AI on?" onClose={() => setAsking(false)}
           footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button variant="primary" busy={save.isPending} onClick={() => save.mutate(true, { onSuccess: () => { setAsking(false); toast("AI is on"); } })}>Turn AI on</Button></>}
         >
-          <p>When someone lets it write test cases, parts of that project go to VeriQ's AI: routes with their field names, headings and buttons of pages, names and roles of test accounts, and what they type about the app. {own
+          <p>When someone lets it write test cases, parts of that project go to VeriQ's AI: routes with their field names, the conditions in the code under which something is refused, headings and buttons of pages, names and roles of test accounts, and what they type about the app. {own
             ? <>It runs on <b>this VeriQ server's own network</b>; no other company gets them.</>
             : <>It runs at <b>{ai.receiver}</b>, another company's service.</>}</p>
           <ul>

@@ -9,7 +9,7 @@
  * reader checks `version` and refuses one it doesn't know.
  */
 import { z } from "zod";
-import { AnswerFieldSchema, PageLabelsSchema, RouteFieldSchema } from "./app-shape.js";
+import { AnswerFieldSchema, CodeRuleSchema, PageLabelsSchema, RouteFieldSchema } from "./app-shape.js";
 
 export const APP_MAP_VERSION = 1 as const;
 
@@ -61,6 +61,8 @@ export const AppMapSchema = z.object({
       fields: z.array(RouteFieldSchema).optional(),
       /** What a GET route answered with in the latest run that called it: names and types */
       answer: z.array(AnswerFieldSchema).optional(),
+      /** What its code refuses, and when */
+      rules: z.array(CodeRuleSchema).optional(),
     })),
     counts: z.object({ total: z.number().int(), public: z.number().int(), login: z.number().int(), roles: z.number().int() }),
     /** Tenant isolation: which accounts play owner and attacker, and the resources shared on purpose */
@@ -71,7 +73,7 @@ export const AppMapSchema = z.object({
     loginPath: z.string(),
     account: z.string().nullable(),
     /** Pages VeriQ's browser checks visited (counted runs, latest first), with the last status seen */
-    pages: z.array(z.object({ path: z.string(), template: z.string(), status: z.number().int().nullable(), lastSeen: z.string().datetime(), labels: PageLabelsSchema.optional() })),
+    pages: z.array(z.object({ path: z.string(), template: z.string(), status: z.number().int().nullable(), lastSeen: z.string().datetime(), labels: PageLabelsSchema.optional(), rules: z.array(CodeRuleSchema).optional() })),
   })),
   /** The checks that ran in counted runs of the last 30 days, with their last outcome */
   checks: z.array(z.object({ plugin: z.string(), name: z.string(), kind: z.string(), lastRunAt: z.string().datetime(), lastStatus: z.string() })),

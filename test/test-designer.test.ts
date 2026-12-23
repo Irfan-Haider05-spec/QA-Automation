@@ -16,6 +16,7 @@ import { AuthProvider } from '../src/core/auth.js';
 import { HttpClient } from '../src/core/http.js';
 import { runPlugins } from '../src/core/runner.js';
 import { buildProfile } from '../src/core/profile.js';
+import { routeRules } from '../src/discovery/code-rules.js';
 import { discoverRoutes } from '../src/discovery/express-routes.js';
 import { requestFields } from '../src/discovery/fields.js';
 import { buildOpenApi } from '../src/discovery/openapi.js';
@@ -80,9 +81,15 @@ test('a page that shows a spinner first: the crawl waits for its labels', async 
   await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r));
   try {
     const url = `http://127.0.0.1:${(slow.address() as { port: number }).port}`;
-    const app = { ...ctx.config.web.apps[0], baseUrl: url, loginPath: '/login', seedRoutes: ['/home'], sourceDir: undefined };
+    const app = { ...ctx.config.web.apps[0], baseUrl: url, loginPath: '/login', seedRoutes: ['/home'], sourceDir: path.join(out, 'dashboard') };
+    fs.mkdirSync(app.sourceDir, { recursive: true });
+    fs.writeFileSync(path.join(app.sourceDir, 'App.jsx'), 'import Home from "./Home"; export default () => <Route path="/home" element={<Home />} />;');
+    fs.writeFileSync(path.join(app.sourceDir, 'Home.jsx'), 'export default function Home() { const f = () => { if (busy) toast.error("Wait a moment"); }; return <a onClick={f} />; }');
     const [r] = await runPlugins([webCrawlPlugin], { ...ctx, config: { ...ctx.config, web: { ...ctx.config.web, apps: [app] } } } as RunContext);
     assert.deepEqual(r.pages!.find((p) => p.path === '/home')?.labels, { headings: ['Audit Logs'], buttons: ['Filter'], fields: [], columns: [] }, JSON.stringify(r));
+    assert.deepEqual(r.pages!.find((p) => p.path === '/home')?.rules, [{ when: 'busy', says: 'Wait a moment', at: 'Home.jsx:1' }]);
+    const [off] = await runPlugins([webCrawlPlugin], { ...ctx, config: { ...ctx.config, codeRules: false, web: { ...ctx.config.web, apps: [app] } } } as RunContext);
+    assert.ok(off.pages!.length && off.pages!.every((p) => !p.rules), 'codeRules: false sends no code');
   } finally { slow.closeAllConnections(); slow.close(); }
 });
 
@@ -90,7 +97,8 @@ test('from the code and one run to test cases that run: right where the app is r
   const outFile = path.join(out, 'openapi.json');
   await buildOpenApi(ctx.routes, { title: 'T', serverUrl: base, outFile });
   const doc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-  const profile = buildProfile(ctx.config, ctx.routes, doc);
+  const profile = buildProfile(ctx.config, ctx.routes, doc, routeRules(ctx.routes, ctx.config.backend.dir));
+  assert.deepEqual(profile.routes.find((r) => r.method === 'PATCH' && r.module === 'promotion')?.rules?.map((r) => [r.says, r.status]), [['Not found', 404]]);
   const [smoke] = await runPlugins([apiSmokePlugin], ctx);
   const routes = profile.routes.filter((r) => r.module === 'promotion').map((r) => ({
     method: r.method, path: r.path, module: r.module, access: (r.roles.length ? 'roles' : r.authRequired ? 'login' : 'public') as 'roles', roles: r.roles, multipart: r.multipart, fields: r.fields,
@@ -102,10 +110,10 @@ test('from the code and one run to test cases that run: right where the app is r
   const map = { project: { name: 'Fixture' }, environments: [{ accounts: Object.entries(ctx.config.accounts).map(([name, a]) => ({ name, role: a.role })) }], dashboards: [],
     api: { login: { path: '/api/v1/auth/login' }, healthPath: '/health', routes } } as unknown as AppMap;
   const asked = askAbout({ map, part: { area: 'api:promotion', name: 'promotion', kind: 'api', routes: routes.map((r) => `${r.method} ${r.path}`) }, notes: null, titles: [] })!;
-  const ref = (i: number) => `R${i + 1}`, about = { why: 'w', expected: 'e', severity: 'high' };
+  const ref = (i: number) => `R${i + 1}`, about = { rule: 'none', why: 'w', expected: 'e', severity: 'high' };
   const step = (route: string, as: string, over: object = {}) => ({ route, as, id: 'none', send: [], answer: 'ok', check: [], ...over });
   const create = at('POST', '') >= 0 ? at('POST', '') : at('POST', '/');
-  const { specs, leftOut } = asked.read(asked.schema.parse({ manual: [], cases: [
+  const { specs, leftOut } = asked.read(asked.schema.parse({ rules: [], manual: [], cases: [
     { ...about, title: 'Every promotion has a title', steps: [step(ref(list), 'merchantA', { check: [{ field: 'data[].title', rule: 'exists', value: '' }] })] },
     { ...about, title: 'A discount above 100 is refused', steps: [step(ref(create), 'merchantA', { answer: 'invalid', send: [{ field: 'title', value: 'Sale{{unique}}' }, { field: 'discount', value: '101' }] })] },
     { ...about, title: "A merchant can't read another's promotion", steps: [step(ref(list), 'merchantA'), step(ref(at('GET', '/:id')), 'merchantB', { id: 'step1', answer: 'refused' })] },

@@ -4,15 +4,19 @@
  * platform's hosted runner uses the latest one to test deployed environments
  * without the source code.
  *
- * Never included: account identifiers or passwords, base URLs, file contents.
+ * Never included: account identifiers or passwords, base URLs, or files. Of the code only the
+ * conditions under which a route refuses something (codeRules: false leaves them out).
  */
 import type { QaConfig } from "./config.js";
 import type { RouteInfo } from "./types.js";
-import { HostedSettingsSchema } from "@qa/shared";
+import { HostedSettingsSchema, type CodeRule } from "@qa/shared";
 import { requestFields } from "../discovery/fields.js";
 
-/** @param openapi the document the routes' request fields are read from, if there is one */
-export function buildProfile(config: QaConfig, routes: RouteInfo[], openapi?: Record<string, any>) {
+/**
+ * @param openapi the document the routes' request fields are read from, if there is one
+ * @param rules what each route's code refuses, by "METHOD /path"
+ */
+export function buildProfile(config: QaConfig, routes: RouteInfo[], openapi?: Record<string, any>, rules?: Map<string, CodeRule[]>) {
   const authUnsupported = config.login.otp || ["oauth2", "custom"].includes(config.login.strategy ?? "")
     ? "This profile uses OTP, OAuth client credentials or custom login code. Run it in your own CI runner; hosted login requires bearer, cookie or API-key credentials." : undefined;
   const settings = Object.fromEntries(Object.entries(config.pluginSettings ?? {}).filter(([name]) => Object.hasOwn(HostedSettingsSchema.shape, name)));
@@ -49,10 +53,10 @@ export function buildProfile(config: QaConfig, routes: RouteInfo[], openapi?: Re
         ...(a.selectors ? { selectors: a.selectors } : {}),
       })),
     },
-    // Source locations stay behind: only what's needed to call the routes
+    // What's needed to call the routes, and to write test cases for them
     routes: routes.map((r) => {
       const fields = openapi ? requestFields(openapi, r.method, r.path) : [];
-      return { method: r.method, path: r.path, apiPath: r.apiPath, module: r.module, authRequired: r.authRequired, roles: r.roles, multipart: r.multipart, middlewares: r.middlewares, ...(fields.length ? { fields } : {}) };
+      return { method: r.method, path: r.path, apiPath: r.apiPath, module: r.module, authRequired: r.authRequired, roles: r.roles, multipart: r.multipart, middlewares: r.middlewares, ...(fields.length ? { fields } : {}), ...(rules?.has(`${r.method} ${r.path}`) ? { rules: rules.get(`${r.method} ${r.path}`) } : {}) };
     }),
   };
 }

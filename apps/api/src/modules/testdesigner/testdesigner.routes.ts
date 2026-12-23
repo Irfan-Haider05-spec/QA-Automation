@@ -19,7 +19,7 @@ import type { Query } from "../../db/index.js";
 export const TestDesignerRouter = Router({ mergeParams: true });
 const MANAGE = PERMISSIONS["testCases.manage"];
 
-const JOB = `j.id, j.status, j.notes, j.done, jsonb_array_length(j.parts) as total, j.parts->j.done->>'name' as "now", j.added, j.left_out as "leftOut", j.error,
+const JOB = `j.id, j.status, j.notes, j.done, jsonb_array_length(j.parts) as total, j.parts->j.done->>'name' as "now", j.added, j.left_out as "leftOut", j.rules, j.error,
   j.created_at as "createdAt", j.updated_at as "updatedAt", u.name as "createdBy"`;
 const latest = async (q: Query, projectId: string) => (await q(`select ${JOB} from design_jobs j left join users u on u.id = j.created_by where j.project_id = $1 order by j.created_at desc limit 1`, [projectId]))[0] ?? null;
 

@@ -3,7 +3,7 @@
  * A plugin wraps one tool or one check and returns Finding objects.
  * Nothing in here calls a language model.
  */
-import type { AnswerField, PageLabels } from "@qa/shared";
+import type { AnswerField, CodeRule, PageLabels } from "@qa/shared";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export const SEVERITY_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
@@ -119,7 +119,7 @@ export interface PluginResult {
   answers?: RouteAnswer[];
 }
 
-export interface VisitedPage { app: string; path: string; template: string; status?: number; labels?: PageLabels }
+export interface VisitedPage { app: string; path: string; template: string; status?: number; labels?: PageLabels; rules?: CodeRule[] }
 export interface RouteAnswer { method: "GET"; path: string; fields: AnswerField[] }
 
 export interface Logger {

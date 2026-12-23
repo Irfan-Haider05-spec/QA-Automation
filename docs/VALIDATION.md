@@ -1,5 +1,31 @@
 # VeriQ validation and fixes
 
+## The AI finds the rules itself — 23 December 2026
+
+**Asked:** the AI should read the code and endpoints of what is chosen, state the best rules and write the
+test cases, instead of people typing rules.
+
+**Change:**
+- **CI reads the refusals in the code** (`src/discovery/code-rules.ts`): controller, service, helpers and
+  `refine()` for a route; forms and error messages for a page. With file and line, secrets taken out.
+  `codeRules: false` turns it off.
+- **The model states rules first, then cases.** Each rule names its line of code, the team's text, or
+  that no line says it. The dashboard shows each rule with its line (`031_design_rules.sql`).
+- **A case may expect a refusal the field limits don't show** when it rests on that route's own code. The
+  status the code gives is among those expected.
+- The text field is optional now. The App map shows the rules it knows.
+
+**Tests:** engine 374 passed, 2 failed (the known ones: Firefox and WebKit aren't installed here), 8
+skipped; API 233/233 on PostgreSQL 16, 232 and 1 skipped on PGlite; runner 17/17; self-test and Action
+test pass; dashboard e2e 102 passed, 1 skipped; 24 of 24 mutation checks caught.
+
+**Found on real code:** two public Express projects gave rules for 1 and 0 of 14 routes, because their
+services come through index files; a React project gave none, because its paths are constants. Now 11 and
+10 of 14 routes, and 6 pages.
+
+**Not covered:** no customer code was read here. How
+well Qwen 2.5 7B puts these conditions into rules shows only on the operator's server.
+
 ## The Test Designer's first real run: 26 ideas, 0 drafts — 23 December 2026
 
 **Seen:** on Rewaldo's admin dashboard the operator's Qwen 2.5 7B wrote 26 cases for 13 pages and VeriQ

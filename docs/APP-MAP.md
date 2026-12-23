@@ -17,8 +17,8 @@ JSON. It is the input for planning tests, by a person or an agent.
 |---|---|---|
 | `project` | Settings | `sides` (backend, frontend, mobile) come from the stack, as on Readiness |
 | `environments` | Environments tab | URLs, dashboards with the account each logs in as, verified or not; test accounts by **name and role only** |
-| `api` | The route list the last run from CI sent (`profile`) | `null` until then. `fields`: names, types and limits of what a route takes, from its validation schema or OpenAPI. `answer`: names and types a `GET` route answered with (API smoke test). `access`: `public` (no login), `login` (any logged-in user) or `roles` (only `roles`). `tenancy`: the owner and attacker accounts and the resources shared on purpose |
-| `dashboards` | The environments' dashboards, then the route list's | `pages`: paths the dashboard crawl visited in counted runs, with the last HTTP status. Paths only, without query strings. `labels`: the page's headings, buttons, fields and table columns |
+| `api` | The route list the last run from CI sent (`profile`) | `null` until then. `fields`: names, types and limits of what a route takes, from its validation schema or OpenAPI. `answer`: names and types a `GET` route answered with (API smoke test). `rules`: when its code refuses, with message, status, file and line (CI only). `access`: `public` (no login), `login` (any logged-in user) or `roles` (only `roles`). `tenancy`: the owner and attacker accounts and the resources shared on purpose |
+| `dashboards` | The environments' dashboards, then the route list's | `pages`: paths the dashboard crawl visited in counted runs, with the last HTTP status. Paths only, without query strings. `labels`: the page's headings, buttons, fields and table columns. `rules`: what its forms and code refuse (a run from CI with the dashboard's code) |
 | `roles` | Test accounts and the routes' roles | `routes`: how many routes only that role may call |
 | `checks` | Counted runs of the last 30 days | The last result of each check |
 | `gaps` | Worked out from the rest | What is missing and how to tell VeriQ |

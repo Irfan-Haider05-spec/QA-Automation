@@ -46,19 +46,19 @@ const map: AppMap = AppMapSchema.parse({
 });
 const plan = planParts(map);
 const apiPart = plan.parts.find((p) => p.area === "api:orders")!, pagePart = plan.parts.find((p) => p.area === "page:admin:/orders")!;
-const about = { title: "T", why: "W", expected: "E", severity: "high" };
+const about = { rule: "none", title: "T", why: "W", expected: "E", severity: "high" };
 type Step = { route: string; as?: string; id?: string; send?: Record<string, string>; answer?: string; check?: Array<[string, string, string?]> };
 const steps = (list: Step[]) => list.map((s) => ({ route: s.route, as: s.as ?? "ann", id: s.id ?? "none", send: Object.entries(s.send ?? {}).map(([field, value]) => ({ field, value })), answer: s.answer ?? "ok", check: (s.check ?? []).map(([field, rule, value = ""]) => ({ field, rule, value })) }));
 /** What becomes of one API case: its spec, or why it was left out */
 function api1(list: Step[], over: { notes?: string; titles?: string[] } = {}): any {
   const asked = askAbout({ map, part: apiPart, notes: over.notes ?? null, titles: over.titles ?? [] })!;
-  const { specs, leftOut } = asked.read(asked.schema.parse({ cases: [{ ...about, steps: steps(list) }], manual: [] }));
+  const { specs, leftOut } = asked.read(asked.schema.parse({ rules: [], cases: [{ ...about, steps: steps(list) }], manual: [] }));
   assert.equal(specs.length + leftOut.length, 1);
   return specs[0] ?? leftOut[0].why;
 }
 function page1(list: Array<[string, string]>): any {
   const asked = askAbout({ map, part: pagePart, notes: null, titles: [] })!;
-  const { specs, leftOut } = asked.read(asked.schema.parse({ cases: [{ ...about, steps: list.map(([d, v]) => (d === "open" || d === "on_page" ? { do: d, page: v, text: "" } : { do: d, page: "none", text: v })) }], manual: [] }));
+  const { specs, leftOut } = asked.read(asked.schema.parse({ rules: [], cases: [{ ...about, steps: list.map(([d, v]) => (d === "open" || d === "on_page" ? { do: d, page: v, text: "" } : { do: d, page: "none", text: v })) }], manual: [] }));
   return specs[0] ?? leftOut[0].why;
 }
 const GOOD = { title: "Shoes{{unique}}", discount: "5" };
@@ -76,11 +76,11 @@ test("the plan: modules and fixed pages; no login, logout, health check or uploa
 test("the model is told the facts, and can only name what is there", () => {
   const asked = askAbout({ map, part: apiPart, notes: "A discount is never above 50.", titles: ["Old one"] })!;
   for (const s of ["R1 GET /api/v1/orders, for any logged-in user", "limit integer (in the query, max 100)", "title string (required, min 3, max 10)", "one of a|b", "data[].total integer", "only ADMIN", "for anyone", "don't use it", "ann (USER)", "A discount is never above 50.", "- Old one"]) assert.ok(asked.prompt.includes(s), s);
-  assert.ok(!/import|logout|auth\/login|data\[\] object|note null/.test(asked.prompt));
+  assert.ok(!/orders\/import|logout|auth\/login|data\[\] object|note null/.test(asked.prompt));
   const c = { ...about, steps: steps([{ route: "R1" }]) };
-  assert.ok(asked.schema.safeParse({ cases: [c], manual: [] }).success);
-  assert.ok(!asked.schema.safeParse({ cases: [{ ...c, steps: steps([{ route: "R99" }]) }], manual: [] }).success);
-  assert.ok(!asked.schema.safeParse({ cases: [{ ...c, steps: steps([{ route: "R1", as: "root" }]) }], manual: [] }).success);
+  assert.ok(asked.schema.safeParse({ rules: [], cases: [c], manual: [] }).success);
+  assert.ok(!asked.schema.safeParse({ rules: [], cases: [{ ...c, steps: steps([{ route: "R99" }]) }], manual: [] }).success);
+  assert.ok(!asked.schema.safeParse({ rules: [], cases: [{ ...c, steps: steps([{ route: "R1", as: "root" }]) }], manual: [] }).success);
   assert.ok(asked.prompt.length + asked.system.length < 8000);
   assert.equal(askAbout({ map: { ...map, api: null }, part: apiPart, notes: null, titles: [] }), null);
   assert.equal(askAbout({ map: { ...map, dashboards: [] }, part: pagePart, notes: null, titles: [] }), null);
@@ -88,10 +88,11 @@ test("the model is told the facts, and can only name what is there", () => {
 
 test("the longest part still fits a model that takes 8192 tokens", () => {
   const big = structuredClone(map), long = (i: number) => `some_quite_long_field_name_${i}`;
-  big.api!.routes = Array.from({ length: 30 }, (_, i) => ({ ...map.api!.routes[0], path: `/api/v1/a/rather/long/path/number/${i}`, fields: Array.from({ length: i % 9 ? 6 : 60 }, (_, n) => ({ name: long(n), in: "body" as const, type: "string" as const, required: true, min: 1, max: 500 })), answer: Array.from({ length: i % 9 ? 6 : 60 }, (_, n) => ({ path: `data[].${long(n)}`, type: "string" as const })) }));
+  const rules = (n: number) => Array.from({ length: n }, (_, i) => ({ when: `${i} ${"a long condition ".repeat(17)}`, says: "a long message ".repeat(12), status: 400, at: `src/file.ts:${i}` }));
+  big.api!.routes = Array.from({ length: 30 }, (_, i) => ({ ...map.api!.routes[0], path: `/api/v1/a/rather/long/path/number/${i}`, fields: Array.from({ length: i % 9 ? 6 : 60 }, (_, n) => ({ name: long(n), in: "body" as const, type: "string" as const, required: true, min: 1, max: 500 })), answer: Array.from({ length: i % 9 ? 6 : 60 }, (_, n) => ({ path: `data[].${long(n)}`, type: "string" as const })), rules: rules(12) }));
   big.environments[0].accounts = Array.from({ length: 30 }, (_, i) => ({ name: `account_number_${i}`, role: "MERCHANT_ADMIN" }));
   const labels = (n: number) => Array.from({ length: n }, (_, i) => `${i} a label as long as a label can be, which is sixty letters`.slice(0, 60));
-  big.dashboards[0].pages = Array.from({ length: 12 }, (_, i) => ({ path: `/a/rather/long/path/number/${i}`, template: `/a/rather/long/path/number/${i}`, status: 200, lastSeen: map.generatedAt, labels: { headings: labels(15), buttons: labels(25), fields: labels(25), columns: labels(25) } }));
+  big.dashboards[0].pages = Array.from({ length: 12 }, (_, i) => ({ path: `/a/rather/long/path/number/${i}`, template: `/a/rather/long/path/number/${i}`, status: 200, lastSeen: map.generatedAt, labels: { headings: labels(15), buttons: labels(25), fields: labels(25), columns: labels(25) }, rules: rules(20) }));
   for (const part of planParts(big).parts) {
     const { system, prompt } = askAbout({ map: big, part, notes: "n".repeat(DESIGN_RULES.maxNotes), titles: Array(20).fill("t".repeat(150)) })!;
     const tokens = Buffer.byteLength(system + prompt) / 2 + 200 + DESIGN_RULES.answerTokens[part.kind];
@@ -160,11 +161,11 @@ test("what VeriQ checks already, who may not use a route, and repeats are left o
   assert.match(api1([{ route: "R1", as: "nobody", check: [["count", "exists"]] }]), /only for logged-in users/);
   assert.match(api1([{ route: "R1", check: [["count", "exists"]] }], { titles: ["t"] }), /like it already/);
   const asked = askAbout({ map, part: apiPart, notes: null, titles: [] })!, body = steps([{ route: "R1", check: [["count", "exists"]] }]);
-  const { specs, leftOut } = asked.read({ cases: [{ ...about, steps: body }, { ...about, title: "Other words", steps: body }], manual: [{ ...about, title: "Look", steps: ["Ask [EMAIL_1]"] }, { ...about, title: "  Look   twice ", steps: ["Open it", " "] }] });
+  const { specs, leftOut } = asked.read({ rules: [], cases: [{ ...about, steps: body }, { ...about, title: "Other words", steps: body }], manual: [{ ...about, title: "Look", steps: ["Ask [EMAIL_1]"] }, { ...about, title: "  Look   twice ", steps: ["Open it", " "] }] });
   assert.deepEqual(specs.map((s) => [s.kind, s.title]), [["api", "T"], ["manual", "Look twice"]]);
   assert.deepEqual((specs[1] as any).steps, ["Open it"]);
   assert.deepEqual(leftOut.map((l) => [l.title, /like it|hidden from the AI/.exec(l.why)?.[0]]), [["Other words", "like it"], ["Look", "hidden from the AI"]]);
-  const long = asked.read({ cases: [{ ...about, title: "x".repeat(400), why: "y".repeat(3000), expected: "z".repeat(3000), steps: body }], manual: [] });
+  const long = asked.read({ rules: [], cases: [{ ...about, title: "x".repeat(400), why: "y".repeat(3000), expected: "z".repeat(3000), steps: body }], manual: [] });
   assert.equal(long.specs[0].title.length, 150);
   // The team's own words are kept as where the case comes from
   assert.deepEqual(api1([{ route: "R1", check: [["count", "exists"]] }], { notes: "Count\n  matters" }).source.at(-1), { kind: "requirement", ref: "Count matters" });
@@ -202,6 +203,56 @@ test("fields too can only be chosen; none is a way out", () => {
   assert.throws(() => api1([{ route: "R1", check: [["data[].price", "exists"]] }]), /invalid/i);
 });
 
+const PAID = { when: "payload.amount > order.paid", says: "Can't refund more than was paid", status: 400, at: "src/refund.service.ts:5" };
+const OWNER = { when: "order.owner !== user.id", says: "Not your order", status: 403, at: "src/order.service.ts:9" };
+const ruled: AppMap = structuredClone(map);
+ruled.api!.routes[2].rules = [PAID, { when: "exists", status: 418, at: "src/refund.service.ts:9" }];
+ruled.api!.routes[1].rules = [OWNER];
+ruled.dashboards[0].pages[0].rules = [{ when: "title fails min(3)", says: "Title is too short", at: "src/pages/Orders.tsx:12" }];
+
+test("rules: the model sees what the code refuses, says which line each rule rests on, and people see it", () => {
+  assert.deepEqual(planParts(ruled).areas.map((a) => [a.id, a.rules]), [["api:orders", 3], ["page:admin:/orders", 1], ["page:admin:/clients", 0]]);
+  const asked = askAbout({ map: ruled, part: apiPart, notes: null, titles: [] })!;
+  assert.ok(asked.prompt.includes('  C1 code refuses with 403 "Not your order" when: order.owner !== user.id') && asked.prompt.includes('  C2 code refuses with 400 "Can\'t refund more than was paid" when: payload.amount > order.paid'));
+  const post = { route: "R3", send: GOOD, answer: "invalid" };
+  const answer = (rule: string, list: Step[], rules = [{ rule: " A refund is at most  what was paid ", from: "C2" }, { rule: "Titles are unique", from: "map" }, { rule: "Titles are unique", from: "map" }]) =>
+    asked.read(asked.schema.parse({ rules, cases: [{ ...about, rule, steps: steps(list) }], manual: [] }));
+  const out = answer("1", [post]);
+  assert.deepEqual(out.rules, [{ rule: "A refund is at most what was paid", from: "code", code: PAID }, { rule: "Titles are unique", from: "map" }]);
+  assert.deepEqual(out.leftOut, [], "the code states the reason, though no field limit is broken");
+  assert.deepEqual([(out.specs[0] as any).steps[0].expect.status, out.specs[0].source], [[400, 422], [{ kind: "code", ref: "POST /api/v1/orders" }, { kind: "code", ref: "A refund is at most what was paid (src/refund.service.ts:5)" }]]);
+  // Without that rule, or with a rule about another route, it is still a guess
+  assert.match(answer("none", [post]).leftOut[0].why, /breaks a known limit/);
+  assert.match(answer("2", [post]).leftOut[0].why, /breaks a known limit/);
+  assert.match(answer("1", [post], [{ rule: "x", from: "C1" }]).leftOut[0].why, /breaks a known limit/);
+  // The status the code gives is one of the expected ones, also when it isn't a usual one
+  assert.deepEqual((answer("1", [post], [{ rule: "x", from: "C3" }]).specs[0] as any).steps[0].expect.status, [400, 418, 422]);
+  const own: Step[] = [{ route: "R1" }, { route: "R2", id: "step1", answer: "refused" }];
+  assert.match(answer("none", own).leftOut[0].why, /ann may use/);
+  assert.equal(answer("1", own, [{ rule: "x", from: "C1" }]).specs.length, 1);
+  assert.equal(asked.schema.safeParse({ rules: [{ rule: "x", from: "C9" }], cases: [], manual: [] }).success, false, "no line that doesn't exist");
+  assert.equal(asked.schema.safeParse({ rules: [{ rule: "x", from: "team" }], cases: [], manual: [] }).success, false, "the team said nothing");
+  assert.deepEqual(askAbout({ map: ruled, part: apiPart, notes: "N", titles: [] })!.read({ rules: [{ rule: "x", from: "team" }, { rule: "Mail [EMAIL_1]", from: "map" }], cases: [], manual: [] }).rules, [{ rule: "x", from: "team" }]);
+});
+
+test("a page with more in its code than fits: only lines that were shown can be named", () => {
+  const long = structuredClone(ruled);
+  long.dashboards[0].pages[0].rules = Array.from({ length: 14 }, (_, i) => ({ when: `${i} ${"x".repeat(200)}`, says: "y".repeat(100), at: `a.tsx:${i}` }));
+  const asked = askAbout({ map: long, part: pagePart, notes: null, titles: [] })!, shown = asked.prompt.match(/^  C\d+ code refuses/gm)!.length;
+  assert.ok(shown > 3 && shown < 14, String(shown));
+  const fits = (n: number) => asked.schema.safeParse({ rules: [{ rule: "x", from: `C${n}` }], cases: [], manual: [] }).success;
+  assert.deepEqual([fits(shown), fits(shown + 1)], [true, false]);
+});
+
+test("rules of a page: what a form refuses becomes steps for a person, with the line it comes from", () => {
+  const asked = askAbout({ map: ruled, part: pagePart, notes: null, titles: [] })!;
+  assert.ok(asked.prompt.includes('C1 code refuses "Title is too short" when: title fails min(3)') && asked.prompt.includes('write those as "manual"'));
+  assert.ok(!askAbout({ map, part: pagePart, notes: null, titles: [] })!.prompt.includes('write those as "manual"'));
+  const { specs, rules } = asked.read(asked.schema.parse({ rules: [{ rule: "A title has 3 letters", from: "C1" }], cases: [], manual: [{ ...about, rule: "1", steps: ["Type ab as the title", "Save"] }] }));
+  assert.equal(rules[0].code!.at, "src/pages/Orders.tsx:12");
+  assert.deepEqual(specs[0].source, [{ kind: "page", ref: "admin /orders" }, { kind: "code", ref: "A title has 3 letters (src/pages/Orders.tsx:12)" }]);
+});
+
 // ─── The queue ───────────────────────────────────────────────────────────────
 
 let api: TestApi, off: TestApi, url = "", down = false;
@@ -221,7 +272,7 @@ const drafts = async (id = projectId) => (await call("GET", "/test-cases", undef
 // Two calls at a time: some tests act as a second server while the first one waits for the AI
 const deps = () => ({ db: api.db, vault: new Vault(api.vaultKey), config: loadConfig({ NODE_ENV: "test", JWT_SECRET: "x".repeat(32), VAULT_MASTER_KEY: api.vaultKey, AI_API_URL: url, AI_MODEL: "m", AI_MAX_PARALLEL: "2" }) });
 const tick = () => designTick(deps());
-const caseOf = (title: string, field = "count", value = "1") => JSON.stringify({ cases: [{ ...about, title, steps: steps([{ route: "R1", check: [[field, "at_least", value]] }]) }], manual: [] });
+const caseOf = (title: string, field = "count", value = "1") => JSON.stringify({ rules: [], cases: [{ ...about, title, steps: steps([{ route: "R1", check: [[field, "at_least", value]] }]) }], manual: [] });
 
 async function newProject(name: string) {
   const id = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name } })).body.project.id;
@@ -259,7 +310,7 @@ describe("the queue", () => {
   test("from a request to drafts: nothing is approved, they are marked as AI's, and the log shows the call", async () => {
     const d = await designer();
     assert.deepEqual([d.unavailable, d.job, d.areas.map((a: any) => [a.id, a.known]), d.fate.written], [null, null, [["api:orders", 1], ["api:refunds", 1]], 0]);
-    text = (n) => (n === 1 ? JSON.stringify({ cases: [...JSON.parse(caseOf("Count is right")).cases, ...JSON.parse(caseOf("Made up", "count", "lots")).cases], manual: [] }) : caseOf("Refund count"));
+    text = (n) => (n === 1 ? JSON.stringify({ rules: [{ rule: "Orders are counted", from: "team" }], cases: [...JSON.parse(caseOf("Count is right")).cases, ...JSON.parse(caseOf("Made up", "count", "lots")).cases], manual: [] }) : caseOf("Refund count"));
     const r = await start(["api:orders", "api:refunds"], { notes: "  Orders are counted.  " });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual([r.body.job.status, r.body.job.total, r.body.job.now, r.body.job.notes], ["queued", 2, "orders", "Orders are counted."]);
@@ -272,6 +323,7 @@ describe("the queue", () => {
     ({ job } = await designer());
     assert.deepEqual([job.status, job.done, job.added, job.now], ["done", 2, 2, null]);
     assert.deepEqual(job.leftOut.map((l: any) => [l.title, l.part]), [["Made up", "orders"]]);
+    assert.deepEqual(job.rules, [{ rule: "Orders are counted", from: "team", part: "orders" }]);
     const cases = await drafts();
     assert.deepEqual(cases.map((c) => [c.number, c.title, c.state, c.byAi]), [[2, "Refund count", "draft", true], [1, "Count is right", "draft", true]]);
     assert.ok(seen[0].messages.at(-1).content.includes("Orders are counted."));
@@ -301,7 +353,7 @@ describe("the queue", () => {
     // A page is known, what it shows isn't
     await api.db.raw("update plugin_results set pages = '[{\"app\":\"admin\",\"path\":\"/audit-logs\",\"template\":\"/audit-logs\",\"status\":200}]' where answers is not null and run_id in (select id from runs where project_id = $1)", [projectId]);
     await api.db.raw("update environments set web_apps = '[{\"name\":\"admin\",\"baseUrl\":\"https://s.test/admin\",\"loginPath\":\"/login\",\"account\":\"ann\"}]' where project_id = $1", [projectId]);
-    assert.deepEqual((await designer()).areas.at(-1), { id: "page:admin:/audit-logs", kind: "page", name: "/audit-logs", app: "admin", size: 1, known: 0, parts: 0 });
+    assert.deepEqual((await designer()).areas.at(-1), { id: "page:admin:/audit-logs", kind: "page", name: "/audit-logs", app: "admin", size: 1, known: 0, rules: 0, parts: 0 });
     assert.match((await start(["api:orders", "page:admin:/audit-logs"])).body.error.message, /hasn't seen the headings and buttons of \/audit-logs yet: press Run now/);
     assert.match((await start(["api:gone"])).body.error.message, /choose again/);
     assert.equal((await start([])).status, 400);

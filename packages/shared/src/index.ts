@@ -113,6 +113,8 @@ export const PluginResultUploadSchema = z.object({
   /** Pages a browser check visited, for the App Map: paths, and the names on headings, buttons, fields and columns */
   pages: z.array(z.object({
     app: z.string().min(1).max(60), path: z.string().min(1).max(500), template: z.string().min(1).max(500), status: z.number().int().min(100).max(599).optional(), labels: PageLabelsSchema.optional(),
+    /** What its code refuses, when the run had the code */
+    rules: z.array(CodeRuleSchema).max(CODE_RULE_LIMITS.perPage).optional(),
   })).max(1000).optional(),
 });
 
@@ -166,11 +168,13 @@ export const ProfileRouteSchema = z.object({
   middlewares: z.array(z.string().max(200)).max(50),
   /** What it accepts, from its validation schema or OpenAPI */
   fields: z.array(RouteFieldSchema).max(SHAPE_LIMITS.requestFields).optional(),
+  /** What its code refuses, and when */
+  rules: z.array(CodeRuleSchema).max(CODE_RULE_LIMITS.perRoute).optional(),
 }).passthrough();
 
 export { HostedSettingsSchema } from "./hosted-settings.js";
 import { HostedSettingsSchema } from "./hosted-settings.js";
-import { AnswerFieldSchema, PageLabelsSchema, RouteFieldSchema, SHAPE_LIMITS } from "./app-shape.js";
+import { AnswerFieldSchema, CODE_RULE_LIMITS, CodeRuleSchema, PageLabelsSchema, RouteFieldSchema, SHAPE_LIMITS } from "./app-shape.js";
 const LoginBodyTemplateSchema = z.record(z.string(), z.string().max(200)).superRefine((template, ctx) => {
   const sensitive = /(password|secret|token|api[-_]?key|credential)/i;
   const placeholder = /^\{\{(?:identifier|password|token|accessToken|apiKey)\}\}$/;

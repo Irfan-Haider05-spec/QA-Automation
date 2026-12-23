@@ -142,6 +142,11 @@ export interface QaConfig {
   secrets: { ignorePaths: string[] };
   envDrift: { ignoreKeys: string[] };
   fuzz: { maxExamples: number; account: string };
+  /**
+   * Runs with --upload send the conditions under which the code refuses something, with file and
+   * line, so VeriQ's AI can write test cases for them. false: no code text leaves the CI job.
+   */
+  codeRules: boolean;
   suites: Record<Suite, string[]>;
   /**
    * failOn: the lowest severity that fails the gate. blocking / advisory: checks whose findings
@@ -265,6 +270,7 @@ const DEFAULTS: QaConfig = {
   secrets: { ignorePaths: [] },
   envDrift: { ignoreKeys: [] },
   fuzz: { maxExamples: 25, account: "merchantA" },
+  codeRules: true,
   suites: { pr: [], staging: [], nightly: [], local: [] },
   gate: { failOn: "high" },
   allowMutations: false,

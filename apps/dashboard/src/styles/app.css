@@ -216,6 +216,8 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .designer { display: grid; gap: 10px; border-bottom: 1px solid var(--rule); }
 .designer p { margin: 0; }
 .designer progress { width: 100%; max-width: 420px; accent-color: var(--accent); }
+.designer-rules { margin-top: 8px; }
+.designer-rules code { overflow-wrap: anywhere; }
 .designer-areas { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px 16px; }
 .designer-areas legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
 .designer-areas .check span { overflow-wrap: anywhere; min-width: 0; }

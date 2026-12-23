@@ -104,10 +104,18 @@ test("names and types of what routes take and answer, and what pages show; the n
   assert.deepEqual(route("/api/v1/health").answer, [{ path: "ok", type: "boolean" }], "from the run before, which still saw it");
   assert.ok(!("fields" in route("/api/v1/health")) && !("answer" in route("/api/v1/products/import")), "unknown stays unknown");
   assert.deepEqual(m.dashboards[0].pages.find((p) => p.path === "/orders")!.labels, labels);
+  // Rules read from the code: CI's profile has the routes', a crawl with the code has the pages'
+  const rule = { when: "amount > paid", says: "Too much", status: 400, at: "src/a.ts:1" };
+  const coded = sampleRun([]);
+  coded.results.push({ plugin: "web-crawl", status: "passed", durationMs: 5, findings: [], pages: [{ app: "admin", path: "/orders", template: "/orders", status: 200, rules: [rule] }] } as any);
+  assert.equal((await api.call("POST", "/runner/runs", { token: key, body: { ...coded, environmentId: envId, profile: { ...profile, routes: profile.routes.map((r) => (r.apiPath === "/orders" ? { ...r, rules: [rule] } : r)) } } })).status, 201);
+  const known = await map();
+  assert.deepEqual([known.api!.routes.find((r) => r.path === "/api/v1/orders")!.rules, known.dashboards[0].pages.find((p) => p.path === "/orders")!.rules], [[rule], [rule]]);
   // A later run that saw the page but no labels (an older runner) doesn't hide them
   assert.equal((await send([orders].map((x) => ({ ...x, fields: [{ path: "data[].id", type: "string" }] })), { headings: [], buttons: [], fields: [], columns: [] })).status, 201);
   const later = await map();
   assert.deepEqual(later.dashboards[0].pages.find((p) => p.path === "/orders")!.labels, labels);
+  assert.deepEqual(later.dashboards[0].pages.find((p) => p.path === "/orders")!.rules, [rule], "the hosted runner has no code, and hides nothing");
   assert.ok(m.gaps.every((g) => !g.id.startsWith("labels:")));
   // A value sent along isn't kept
   assert.equal((await send([{ ...orders, fields: [{ path: "data[].id", type: "string", value: "42-secret" }] }])).status, 201);

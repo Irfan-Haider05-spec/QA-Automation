@@ -4,7 +4,7 @@
  * the pages browser checks visited, the names of fields and labels they saw, and the checks that ran. Counted runs only (after a fresh
  * start), from the last 30 days.
  */
-import { APP_MAP_VERSION, checkInfo, projectSides, type AnswerField, type AppMap, type PageLabels, type ProjectProfile } from "@qa/shared";
+import { APP_MAP_VERSION, checkInfo, projectSides, type AnswerField, type AppMap, type CodeRule, type PageLabels, type ProjectProfile } from "@qa/shared";
 import type { Query } from "../db/index.js";
 
 const WINDOW_DAYS = 30;
@@ -24,7 +24,7 @@ export async function buildAppMap(q: Query, projectId: string): Promise<AppMap> 
   const [prof] = await q<{ profile: ProjectProfile; uploaded_at: Date; git: { sha?: string } | null }>("select profile, uploaded_at, git from project_profiles where project_id = $1", [projectId]);
   // Counted runs of the window: after the fresh start, if there is one
   const since = `greatest(now() - interval '${WINDOW_DAYS} days', coalesce((select counted_from from projects where id = $1), '-infinity'::timestamptz))`;
-  const visits = await q<{ pages: Array<{ app: string; path: string; template: string; status?: number; labels?: PageLabels }>; at: Date }>(
+  const visits = await q<{ pages: Array<{ app: string; path: string; template: string; status?: number; labels?: PageLabels; rules?: CodeRule[] }>; at: Date }>(
     `select pr.pages, r.created_at as at from plugin_results pr join runs r on r.id = pr.run_id
      where r.project_id = $1 and pr.pages is not null and r.created_at >= ${since} order by r.created_at desc limit 50`, [projectId]);
   const answered = await q<{ answers: Array<{ method: string; path: string; fields: AnswerField[] }> }>(
@@ -44,7 +44,7 @@ export async function buildAppMap(q: Query, projectId: string): Promise<AppMap> 
   const routes = (profile?.routes ?? []).map((r) => ({
     method: r.method, path: r.path, module: r.module,
     access: !r.authRequired ? "public" as const : r.roles.length ? "roles" as const : "login" as const,
-    roles: r.roles, multipart: r.multipart, ...(r.fields?.length ? { fields: r.fields } : {}),
+    roles: r.roles, multipart: r.multipart, ...(r.fields?.length ? { fields: r.fields } : {}), ...(r.rules?.length ? { rules: r.rules } : {}),
     ...(answers.has(`${r.method} ${r.path}`) ? { answer: answers.get(`${r.method} ${r.path}`) } : {}),
   }));
   const count = (a: string) => routes.filter((r) => r.access === a).length;
@@ -59,12 +59,14 @@ export async function buildAppMap(q: Query, projectId: string): Promise<AppMap> 
   }));
 
   // Pages: the latest status of each path seen, per dashboard
-  const seen = new Map<string, Map<string, { path: string; template: string; status: number | null; lastSeen: string; labels?: PageLabels }>>();
+  const seen = new Map<string, Map<string, { path: string; template: string; status: number | null; lastSeen: string; labels?: PageLabels; rules?: CodeRule[] }>>();
   for (const v of visits) for (const pg of v.pages) {
     const byPath = seen.get(pg.app) ?? new Map();
-    if (!byPath.has(pg.path)) byPath.set(pg.path, { path: pg.path, template: pg.template, status: pg.status ?? null, lastSeen: iso(v.at), ...(hasLabels(pg.labels) ? { labels: pg.labels } : {}) });
-    // A run without labels (an older runner, a page that didn't load) doesn't hide the ones seen before
-    else if (hasLabels(pg.labels) && !byPath.get(pg.path)!.labels) byPath.get(pg.path)!.labels = pg.labels;
+    if (!byPath.has(pg.path)) byPath.set(pg.path, { path: pg.path, template: pg.template, status: pg.status ?? null, lastSeen: iso(v.at) });
+    // What a run couldn't see (no code on the hosted runner, a page that didn't load) comes from the latest that did
+    const page = byPath.get(pg.path)!;
+    if (!page.labels && hasLabels(pg.labels)) page.labels = pg.labels;
+    if (!page.rules && pg.rules?.length) page.rules = pg.rules;
     seen.set(pg.app, byPath);
   }
   const dashboards = appNames.map((name) => {

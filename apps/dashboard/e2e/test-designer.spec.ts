@@ -8,7 +8,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { API, dialog, loginUi, PASSWORD, sampleRun, toast, uploadRun, watchErrors } from "./helpers";
 
-const about = { why: "Customers pay it", expected: "Every total is at least 1", severity: "high" };
+const about = { rule: "1", why: "Customers pay it", expected: "Every total is at least 1", severity: "high" };
 const step = (field: string) => ({ route: "R1", as: "boss", id: "none", send: [], answer: "ok", check: [{ field, rule: "at_least", value: "1" }] });
 
 test("from the App map to drafts, with a stop on the way", async ({ page, request }) => {
@@ -20,8 +20,8 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     if (down) return void res.destroy();
     asked.push(raw);
     await new Promise<void>((r) => { release = r; });
-    const answer = asked.length === 1 ? { cases: [{ ...about, title: "Order totals are never zero", steps: [step("data[].total")] }, { ...about, title: "Orders have a color", steps: [step("data[].total"), { ...step("count"), as: "nobody" }] }], manual: [] }
-      : { cases: [], manual: [{ ...about, title: "A refund shows on the statement", steps: ["Refund an order", "Open the statement"] }] };
+    const answer = asked.length === 1 ? { rules: [{ rule: "An order is never free", from: "C1" }, { rule: "Orders have a color", from: "map" }], cases: [{ ...about, title: "Order totals are never zero", steps: [step("data[].total")] }, { ...about, title: "Orders have a color", steps: [step("data[].total"), { ...step("count"), as: "nobody" }] }], manual: [] }
+      : { rules: [], cases: [], manual: [{ ...about, title: "A refund shows on the statement", steps: ["Refund an order", "Open the statement"] }] };
     res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: "stop" }], usage: { prompt_tokens: 900, completion_tokens: 200 } }));
   });
   await new Promise<void>((r) => model.listen(4128, "127.0.0.1", r));
@@ -59,15 +59,16 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     run.profile = {
       version: 1, apiPrefix: "/api/v1", healthPath: "/health", login: { path: "/api/v1/auth/login", tokenPath: "t" }, accounts: { boss: { role: "ADMIN" } }, publicRoutes: [], privilegedPrefixes: [],
       tenantIsolation: { owner: "", attacker: "", sharedResources: [], pairs: [], maxIdsPerRoute: 3 }, cors: { allowedOrigins: [], probeOrigin: "https://evil.example" }, pathParams: {}, gateFailOn: "high", web: { slowMs: 3000, ignoreConsole: [], apps: [] },
-      routes: [route("orders", { fields: [{ name: "limit", in: "query", type: "integer", required: false }] }), route("refunds")],
+      routes: [route("orders", { fields: [{ name: "limit", in: "query", type: "integer", required: false }], rules: [{ when: "order.total < 1", says: "An order can't be free", status: 400, at: "src/order.service.ts:12" }] }), route("refunds")],
     };
     expect((await uploadRun(request, key, run)).status()).toBe(201);
 
     await page.goto(`/o/${orgId}/projects/${projectId}/app-map`);
     const orders = page.getByRole("table", { name: "API routes" }).getByRole("row", { name: /orders/ });
-    await orders.getByText("Fields", { exact: true }).click();
+    await orders.getByText("Fields and 1 rule", { exact: true }).click();
     await expect(orders).toContainText("Takes: limit (integer)");
     await expect(orders).toContainText("Answers with: data[].total (integer), count (integer)");
+    await expect(orders).toContainText(`order.total < 1: 400 "An order can't be free" src/order.service.ts:12`);
     await page.getByText("What it shows").click();
     await expect(page.getByTestId("app-map-dashboard-admin")).toContainText("Headings: Orders");
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -76,8 +77,8 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     await page.getByRole("button", { name: "Write with AI" }).click();
     const start = dialog(page).getByRole("button", { name: "Write test cases" });
     await expect(start).toBeDisabled();
-    await dialog(page).getByLabel("What must work?").fill("An order is never free.");
-    await dialog(page).getByRole("checkbox", { name: /^orders 1 route, fields known/ }).check();
+    await dialog(page).getByLabel("Anything it should know? (optional)").fill("An order is never free.");
+    await dialog(page).getByRole("checkbox", { name: /^orders 1 route, fields known, 1 rule in the code/ }).check();
     await dialog(page).getByRole("checkbox", { name: /^refunds 1 route, fields not known yet/ }).check();
     await expect(dialog(page).getByRole("group", { name: "Dashboard: admin" })).toContainText("/orders");
     await expect(dialog(page).getByRole("checkbox", { name: /^\/orders/ })).toBeEnabled();
@@ -108,6 +109,9 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     await expect.poll(() => asked.length, { timeout: 15_000 }).toBe(2);
     release();
     await expect(status).toContainText("VeriQ's AI added 2 drafts.", { timeout: 15_000 });
+    await page.getByText("2 rules it went by").click();
+    await expect(page.getByTestId("designer")).toContainText(`An order is never freeFrom the code, src/order.service.ts:12: order.total < 1 gives "An order can't be free"`);
+    await expect(page.getByTestId("designer")).toContainText("Orders have a colorThe AI's own idea");
     await page.getByText("1 idea left out").click();
     await expect(page.getByTestId("designer")).toContainText("Orders have a color (orders): step 2 expects nobody to use GET /api/v1/orders");
 
@@ -115,6 +119,7 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     const panel = page.getByRole("complementary", { name: "Test case details" });
     await expect(panel).toContainText("Written by AI");
     await expect(panel).toContainText("by VeriQ's AI, asked by Nida");
+    await expect(panel).toContainText("An order is never free (src/order.service.ts:12)");
     await expect(panel).toContainText("Requirement: An order is never free.");
     await panel.getByRole("button", { name: "Approve" }).click();
     await toast(page, "TC-1 approved");

@@ -1,4 +1,4 @@
-import type { ApiKeyScope, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger, TestCaseKind, TestCaseSpec, TestCaseState } from "@qa/shared";
+import type { ApiKeyScope, CodeRule, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger, TestCaseKind, TestCaseSpec, TestCaseState } from "@qa/shared";
 export type { ApiKeyScope, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger };
 
 export interface User { id: string; email: string; name: string; emailVerified?: boolean }
@@ -79,10 +79,11 @@ export interface TestCaseDetail {
 }
 
 /** The Test Designer (Test cases tab): what it can write for, its latest job, and what became of its cases */
-export interface DesignArea { id: string; kind: "api" | "page"; name: string; app: string | null; size: number; known: number; parts: number }
+export interface DesignArea { id: string; kind: "api" | "page"; name: string; app: string | null; size: number; known: number; rules: number; parts: number }
+export interface DesignRule { rule: string; part: string; from: "code" | "team" | "map"; code?: CodeRule }
 export interface DesignJob {
   id: string; status: "queued" | "running" | "stopped" | "cancelled" | "done"; notes: string | null; done: number; total: number; now: string | null; added: number;
-  leftOut: Array<{ title: string; part: string; why: string }>; error: string | null; createdAt: string; updatedAt: string; createdBy: string | null;
+  leftOut: Array<{ title: string; part: string; why: string }>; rules: DesignRule[]; error: string | null; createdAt: string; updatedAt: string; createdBy: string | null;
 }
 export interface TestDesigner {
   /** Why it can't be used now */

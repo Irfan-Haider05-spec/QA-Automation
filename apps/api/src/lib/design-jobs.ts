@@ -11,7 +11,7 @@ import { buildAppMap } from "./app-map.js";
 import type { Deps } from "./context.js";
 import { ApiError } from "./http.js";
 import { addDrafts } from "./test-cases.js";
-import { askAbout, DESIGN_RULES, type DesignPart, type LeftOut } from "./test-designer.js";
+import { askAbout, DESIGN_RULES, type Designed, type DesignPart } from "./test-designer.js";
 
 const MAX_LEFT_OUT = 200;
 /** Trouble with one answer: the next part can still work out. Anything else would stop them all. */
@@ -33,7 +33,7 @@ export async function designTick(deps: Deps, log: (m: string) => void = () => {}
       return { job, map: await buildAppMap(q, job.project_id), titles: await titlesOf(q, job.project_id) };
     });
     const part = job.parts[job.done];
-    let result: { specs: Parameters<typeof addDrafts>[2]; leftOut: LeftOut[] } = { specs: [], leftOut: [] };
+    let result: Designed = { specs: [], leftOut: [], rules: [] };
     if (part) {
       const asked = askAbout({ map, part, notes: job.notes, titles: relevant(titles, part, map) });
       if (!asked) result.leftOut.push({ title: part.name, why: "The App map no longer knows it, or what it shows" });
@@ -57,8 +57,8 @@ export async function designTick(deps: Deps, log: (m: string) => void = () => {}
       const last = job.done + 1 >= job.parts.length;
       await q(
         `update design_jobs set done = least(done + 1, jsonb_array_length(parts)), added = added + $3, status = $4, claim = null, heartbeat_at = null, updated_at = now(),
-           left_out = case when jsonb_array_length(left_out) < ${MAX_LEFT_OUT} then left_out || $5::jsonb else left_out end where ${mine}`,
-        [id, claim, fresh.length, last ? "done" : "queued", JSON.stringify(result.leftOut.map((l) => ({ ...l, part: part?.name ?? "" })))]);
+           left_out = case when jsonb_array_length(left_out) < ${MAX_LEFT_OUT} then left_out || $5::jsonb else left_out end, rules = rules || $6::jsonb where ${mine}`,
+        [id, claim, fresh.length, last ? "done" : "queued", JSON.stringify(result.leftOut.map((l) => ({ ...l, part: part?.name ?? "" }))), JSON.stringify(result.rules.map((r) => ({ ...r, part: part?.name ?? "" })))]);
     });
   } catch (e) {
     const known = e instanceof ApiError;

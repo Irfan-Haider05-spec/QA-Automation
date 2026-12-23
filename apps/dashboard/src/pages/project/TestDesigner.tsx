@@ -40,6 +40,7 @@ export function DesignerProgress({ d }: { d: TestDesigner }) {
   const { written, approvedAsWritten, changed, retired, waiting } = d.fate;
   const show = j && (works(j) || j.status === "stopped" || Date.now() - Date.parse(j.updatedAt) < DAY);
   if (!show && !written) return null;
+  const cards = j ? [...new Set(j.rules.map((r) => r.part))] : [];
   const drafts = j ? plural(j.added, "draft") : "";
   return (
     <div className="panel-body designer" data-testid="designer">
@@ -49,7 +50,7 @@ export function DesignerProgress({ d }: { d: TestDesigner }) {
             {works(j) ? <><b>VeriQ's AI is writing test cases: part {j.done + 1} of {j.total}, {j.now}.</b> {drafts} added so far. A part can take a few minutes; you can close this page.</>
               : j.status === "stopped" ? <><b>Writing test cases stopped at part {j.done + 1} of {j.total}.</b> {j.error} {drafts} added so far.</>
               : j.status === "cancelled" ? <><b>Writing test cases was cancelled</b> after {j.done} of {plural(j.total, "part")}. {drafts} added.</>
-              : <><b>VeriQ's AI added {drafts}.</b> {j.added ? "Read each one, and approve, change or retire it." : "Nothing it wrote held up: the reasons are below. Telling it what must work helps most."}</>}
+              : <><b>VeriQ's AI added {drafts}.</b> {j.added ? "Read each one, and approve, change or retire it." : "Nothing it wrote held up: the reasons are below."}</>}
           </div>
           {works(j) && <progress max={j.total} value={j.done} aria-label="Parts done" />}
           {manage && (works(j) || j.status === "stopped") && (
@@ -57,6 +58,20 @@ export function DesignerProgress({ d }: { d: TestDesigner }) {
               {j.status === "stopped" && <Button variant="primary" busy={set.isPending} onClick={() => set.mutate("queued")}>Go on</Button>}
               <Button busy={set.isPending} onClick={() => set.mutate("cancelled")}>Cancel</Button>
             </div>
+          )}
+          {j.rules.length > 0 && (
+            <details className="small">
+              <summary>{plural(j.rules.length, "rule")} it went by</summary>
+              <p className="muted">A rule from the code says what the app does today. Whether that is right for the business is yours to judge.</p>
+              {cards.map((part) => (
+                <div key={part} className="designer-rules">
+                  <b>{part}</b>
+                  <ul className="bullets">{j.rules.filter((r) => r.part === part).map((r, i) => (
+                    <li key={i}>{r.rule}<br /><span className="muted">{r.code ? <>From the code, <span className="mono">{r.code.at}</span>: <code>{r.code.when}</code>{r.code.says && <> gives "{r.code.says}"</>}</> : r.from === "team" ? "From what your team says must work" : "The AI's own idea, from the routes and pages: no line of code says it"}</span></li>
+                  ))}</ul>
+                </div>
+              ))}
+            </details>
           )}
           {j.leftOut.length > 0 && (
             <details className="small">
@@ -83,8 +98,9 @@ export function DesignerDialog({ d, onClose }: { d: TestDesigner; onClose: () =>
   const map = <Link to={`/o/${orgId}/projects/${projectId}/app-map`}>App map</Link>;
   const why = works(d.job) ? "The AI is already writing test cases for this project. Wait until it is done, or cancel it." : d.unavailable;
   const parts = d.areas.filter((a) => chosen.includes(a.id)).reduce((n, a) => n + a.parts, 0), tooMany = parts > d.rules.maxParts;
-  const known = (a: DesignArea) => a.kind === "page" ? (a.known ? "" : "VeriQ hasn't seen its headings and buttons yet")
-    : `${plural(a.size, "route")}, ${a.known === a.size ? "fields known" : a.known ? `fields known for ${a.known}` : "fields not known yet"}`;
+  const inCode = (a: DesignArea) => (a.rules ? `${plural(a.rules, "rule")} in the code` : "");
+  const known = (a: DesignArea) => a.kind === "page" ? (a.known ? inCode(a) : "VeriQ hasn't seen its headings and buttons yet")
+    : `${plural(a.size, "route")}, ${a.known === a.size ? "fields known" : a.known ? `fields known for ${a.known}` : "fields not known yet"}${a.rules ? `, ${inCode(a)}` : ""}`;
   const group = (title: string, areas: DesignArea[]) => areas.length > 0 && (
     <fieldset key={title} className="designer-areas">
       <legend>{title}</legend>
@@ -99,7 +115,7 @@ export function DesignerDialog({ d, onClose }: { d: TestDesigner; onClose: () =>
   const apps = [...new Set(d.areas.flatMap((a) => (a.app ? [a.app] : [])))];
   return (
     <Modal wide title="Write test cases with AI" onClose={onClose}
-      description="VeriQ's AI writes drafts from the App map. Nothing runs until someone reads and approves it."
+      description="VeriQ's AI finds the rules of what you choose, from its code, routes and pages, and writes test cases for them. Nothing runs until someone approves it."
       footer={<>
         <Button onClick={onClose}>{why || !d.areas.length ? "Close" : "Cancel"}</Button>
         {!why && d.areas.length > 0 && <Button variant="primary" disabled={!chosen.length || tooMany} busy={start.isPending} onClick={() => start.mutate(undefined, { onSuccess: () => { toast("VeriQ's AI is writing test cases"); onClose(); } })}>Write test cases</Button>}
@@ -107,7 +123,7 @@ export function DesignerDialog({ d, onClose }: { d: TestDesigner; onClose: () =>
       {why ? <div className="alert warn" role="status">{why}</div> : !d.areas.length ? (
         <div className="alert warn" role="status">VeriQ doesn't know this app's routes or pages yet. The {map} says what is missing.</div>
       ) : <>
-        <Field label="What must work?" hint={`Rules only your team knows, one per line. Optional, but it makes the biggest difference. Up to ${d.rules.maxNotes.toLocaleString("en")} characters.`}>
+        <Field label="Anything it should know? (optional)" hint={`The AI finds rules itself. Add only what the code can't say, one per line. Up to ${d.rules.maxNotes.toLocaleString("en")} characters.`}>
           {(id) => <textarea id={id} aria-describedby={`${id}-hint`} className="input" rows={4} maxLength={d.rules.maxNotes} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={"A refund can't be more than what was paid.\nOnly the merchant who made a campaign can change it."} />}
         </Field>
         {blind > 0 && (
@@ -117,7 +133,10 @@ export function DesignerDialog({ d, onClose }: { d: TestDesigner; onClose: () =>
         )}
         {group("API", d.areas.filter((a) => a.kind === "api"))}
         {apps.map((app) => group(`Dashboard: ${app}`, d.areas.filter((a) => a.app === app)))}
-        <p className="small muted" style={{ margin: 0 }}>Known fields make better test cases: they come from a run from CI and from the checks, and show on the {map}.</p>
+        {d.areas.every((a) => !a.rules) && (
+          <div className="alert warn" role="status">VeriQ hasn't read any rules in this project's code yet, so the AI can go only by names. Send one run from CI (the <Link to={`/o/${orgId}/projects/${projectId}/ci`}>CI setup tab</Link> has the workflow): it reads them.</div>
+        )}
+        <p className="small muted" style={{ margin: 0 }}>What VeriQ knows of each route and page is on the {map}.</p>
         <p className="small" role="status" style={{ margin: 0 }}>{tooMany ? `That is ${parts} parts, and one request takes at most ${d.rules.maxParts}: choose fewer.` : chosen.length ? `${plural(parts, "part")}, one after the other.` : "Choose at least one."}</p>
         <ErrorAlert error={start.error} />
       </>}

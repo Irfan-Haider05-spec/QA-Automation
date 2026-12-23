@@ -1,5 +1,6 @@
 /**
- * What the App Map knows about the inside of a route or a page: names and types, never values.
+ * What the App Map knows about the inside of a route or a page: names and types, never values, and
+ * the conditions under which the code refuses something.
  * CI and the checks collect it; people see it on the App map tab, and the Test Designer writes
  * test cases with it instead of guessing.
  */
@@ -32,6 +33,19 @@ export const PageLabelsSchema = z.object({
   columns: z.array(z.string().max(60)).max(25),
 });
 export type PageLabels = z.infer<typeof PageLabelsSchema>;
+
+/** A refusal the code states: "amount > paid" → 400 "Can't refund more than was paid" */
+export const CODE_RULE_LIMITS = { when: 300, says: 200, at: 200, perRoute: 12, perPage: 20 } as const;
+export const CodeRuleSchema = z.object({
+  /** The condition as it stands in the code, secrets taken out */
+  when: z.string().min(1).max(CODE_RULE_LIMITS.when),
+  /** The message of the refusal */
+  says: z.string().max(CODE_RULE_LIMITS.says).optional(),
+  status: z.number().int().min(400).max(499).optional(),
+  /** File and line in the repository */
+  at: z.string().min(1).max(CODE_RULE_LIMITS.at),
+});
+export type CodeRule = z.infer<typeof CodeRuleSchema>;
 
 export const SHAPE_LIMITS = { requestFields: 60, answerFields: 60, answers: 500 } as const;
 

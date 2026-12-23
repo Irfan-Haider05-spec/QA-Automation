@@ -3,6 +3,9 @@
  * failed API calls (4xx/5xx, CORS/network blocks), broken assets, blank
  * pages, pages that bounce back to login, and slow pages.
  */
+import { dashboardDir, pageRules } from "../discovery/code-rules.js";
+import type { WebAppConfig } from "../core/config.js";
+import type { RunContext } from "../core/context.js";
 import type { Finding, QaPlugin, VisitedPage } from "../core/types.js";
 import { getCrawl } from "../web/crawler.js";
 import { pageEvidence } from "../web/evidence.js";
@@ -10,6 +13,15 @@ import { pageEvidence } from "../web/evidence.js";
 const shortUrl = (u: string) => {
   try { const x = new URL(u); return x.pathname.replace(/[0-9a-f]{24}/gi, ":id"); } catch { return u; }
 };
+
+/** What each page's code refuses, when the run has the dashboard's code */
+function rulesOf(ctx: RunContext, app: WebAppConfig) {
+  if (!ctx.config.codeRules) return undefined;
+  try {
+    const dir = dashboardDir(app, ctx.configDir, ctx.config.web.apps.length);
+    return dir ? pageRules(dir) : undefined;
+  } catch (e: any) { ctx.log.debug(`rules in the code of ${app.name} not read: ${e?.message}`); return undefined; }
+}
 
 export const webCrawlPlugin: QaPlugin = {
   name: "web-crawl",
@@ -23,8 +35,9 @@ export const webCrawlPlugin: QaPlugin = {
     for (const app of ctx.config.web.apps.filter((a) => a.baseUrl)) {
       const c = await getCrawl(ctx, app);
       stats[`${app.name}Pages`] = c.pages.length;
+      const rules = rulesOf(ctx, app);
       // For the App Map: paths without their query string, and the names on the page
-      for (const p of c.pages) visited.push({ app: app.name, path: p.path.split(/[?#]/)[0], template: p.template.split(/[?#]/)[0], ...(p.status ? { status: p.status } : {}), ...(p.labels ? { labels: p.labels } : {}) });
+      for (const p of c.pages) visited.push({ app: app.name, path: p.path.split(/[?#]/)[0], template: p.template.split(/[?#]/)[0], ...(p.status ? { status: p.status } : {}), ...(p.labels ? { labels: p.labels } : {}), ...(rules?.has(p.template) ? { rules: rules.get(p.template) } : {}) });
       if (!c.loggedIn) {
         findings.push({
           plugin: this.name, severity: "high", category: "env", target: `${app.name} login`,
