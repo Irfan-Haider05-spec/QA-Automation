@@ -16,6 +16,7 @@ export const keys = {
   verification: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "verification"] as const,
   creds: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "creds"] as const,
   testCases: (o: string, p: string) => ["org", o, "project", p, "test-cases"] as const,
+  testDesigner: (o: string, p: string) => ["org", o, "project", p, "test-designer"] as const,
   setup: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "setup"] as const,
   apiKeys: (o: string, p: string) => ["org", o, "project", p, "apiKeys"] as const,
   runs: (o: string, p: string) => ["org", o, "project", p, "runs"] as const,

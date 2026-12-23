@@ -1,0 +1,374 @@
+/**
+ * The Test Designer's thinking, without its queue (design-jobs.ts): what a project has to write
+ * tests for, what the model is told about one part of it, and how its answer becomes test cases.
+ *
+ * The model only chooses: which route, as whom, with which values, and what to check, from the
+ * lists of the App Map. It never writes a URL, a status code or a JSON path. This code turns its
+ * choices into the test-case format and leaves out every case that names something VeriQ doesn't
+ * know, contradicts what it knows, or repeats what VeriQ's own checks do. Each refusal says why.
+ */
+import { z } from "zod";
+import { TestCaseSpecSchema, type AnswerField, type AppMap, type Assertion, type RouteField, type TestCaseInput, type TestCaseSpec } from "@qa/shared";
+
+type Route = NonNullable<AppMap["api"]>["routes"][number];
+type Page = AppMap["dashboards"][number]["pages"][number];
+export type DesignPart = { area: string; name: string } & ({ kind: "api"; routes: string[] } | { kind: "page"; app: string; path: string });
+export interface DesignArea {
+  id: string; kind: "api" | "page"; name: string; app: string | null;
+  /** Routes of the module (1 for a page), and for how many VeriQ knows the fields or the labels */
+  size: number; known: number; parts: number;
+}
+
+export const DESIGN_RULES = {
+  /** AI calls of one job */
+  maxParts: 20,
+  maxNotes: 2000,
+  /** Automatic and manual cases asked for per part */
+  casesPerPart: 4, manualPerPart: 2,
+  /** Longest answer: a page has fewer cases, and more to read */
+  answerTokens: { api: 2400, page: 1600 },
+  routesPerPart: 8, factsPerPart: 4000,
+} as const;
+
+const key = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+const params = (path: string) => path.match(/:[A-Za-z0-9_]+/g) ?? [];
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+// ─── What there is to test ───────────────────────────────────────────────────
+
+/** Routes a case can call: not the login (every case logs in), the health check, or file uploads */
+const usable = (m: AppMap) => (m.api?.routes ?? []).filter((r) => !r.multipart && r.path !== m.api!.login.path && !r.path.endsWith(m.api!.healthPath) && !/\/(?:logout|refresh(?:-token)?)$/i.test(r.path));
+/** Pages with a fixed address: one with an id in it exists only as long as its record does */
+const fixedPages = (m: AppMap, app: string) => (m.dashboards.find((d) => d.name === app)?.pages ?? []).filter((p) => p.path === p.template && (p.status ?? 200) < 400);
+
+export function planParts(m: AppMap): { areas: DesignArea[]; parts: DesignPart[] } {
+  const areas: DesignArea[] = [], parts: DesignPart[] = [];
+  const modules = new Map<string, Route[]>();
+  for (const r of usable(m)) modules.set(r.module, [...(modules.get(r.module) ?? []), r]);
+  for (const [module, routes] of [...modules].sort(([a], [b]) => a.localeCompare(b))) {
+    const area = `api:${module}`, groups: Route[][] = [];
+    let size = 0;
+    for (const r of routes) {
+      const n = routeFacts("R1", r).length;
+      if (!groups.length || groups.at(-1)!.length >= DESIGN_RULES.routesPerPart || size + n > DESIGN_RULES.factsPerPart) { groups.push([]); size = 0; }
+      groups.at(-1)!.push(r); size += n;
+    }
+    groups.forEach((g, i) => parts.push({ area, name: groups.length > 1 ? `${module} (${i + 1} of ${groups.length})` : module, kind: "api", routes: g.map(key) }));
+    areas.push({ id: area, kind: "api", name: module, app: null, size: routes.length, known: routes.filter((r) => r.fields?.length || readable(r).length).length, parts: groups.length });
+  }
+  for (const d of m.dashboards) for (const p of fixedPages(m, d.name)) {
+    const area = `page:${d.name}:${p.path}`;
+    parts.push({ area, name: `${d.name} ${p.path}`, kind: "page", app: d.name, path: p.path });
+    areas.push({ id: area, kind: "page", name: p.path, app: d.name, size: 1, known: labelsOf(p).length ? 1 : 0, parts: 1 });
+  }
+  return { areas, parts };
+}
+
+// ─── What the model is told ──────────────────────────────────────────────────
+
+const labelsOf = (p: Page) => (p.labels ? [...p.labels.headings, ...p.labels.buttons, ...p.labels.fields, ...p.labels.columns] : []);
+function fieldFacts(f: RouteField): string {
+  const limits = [f.required ? "required" : "", f.in === "query" ? "in the query" : "", f.format ?? "", f.oneOf ? `one of ${f.oneOf.join("|")}` : "",
+    f.min !== undefined ? `min ${f.min}` : "", f.max !== undefined ? `max ${f.max}` : ""].filter(Boolean);
+  return `${f.name} ${f.type}${limits.length ? ` (${limits.join(", ")})` : ""}`;
+}
+/** Fields of an answer that a check can name: a list itself, not "each item of it" */
+const readable = (r: Route) => (r.answer ?? []).filter((a) => !a.path.endsWith("[]") && a.type !== "null" && a.type !== "unknown");
+function routeFacts(ref: string, r: Route): string {
+  const who = r.access === "public" ? "anyone" : r.access === "login" ? "any logged-in user" : `only ${r.roles.join(", ")}`;
+  return [`${ref} ${key(r)}, for ${who}`,
+    ...(r.fields?.length ? [`  takes ${r.fields.slice(0, 25).map(fieldFacts).join("; ")}`] : ["GET", "DELETE"].includes(r.method) ? [] : ["  what it takes isn't known: don't use it"]),
+    ...(readable(r).length ? [`  answers ${readable(r).slice(0, 30).map((a) => `${a.path} ${a.type}`).join("; ")}`] : [])].join("\n");
+}
+
+const EXAMPLE_API = JSON.stringify({ cases: [{
+  title: "A booking can't be longer than 30 days", why: "Long bookings block a room for other guests", expected: "The booking is refused as invalid", severity: "high",
+  steps: [{ route: "R2", as: "guest", id: "none", send: [{ field: "room", value: "A{{unique}}" }, { field: "days", value: "31" }], answer: "invalid", check: [] }],
+}, {
+  title: "Every room in the list has a price above zero", why: "A free room loses money", expected: "Each room has a price of at least 1", severity: "medium",
+  steps: [{ route: "R1", as: "guest", id: "none", send: [], answer: "ok", check: [{ field: "rooms[].price", rule: "at_least", value: "1" }] }],
+}], manual: [] });
+const EXAMPLE_PAGE = JSON.stringify({ cases: [{
+  title: "The rooms page shows its table", why: "Staff can't work without the list", expected: "The page shows the heading Rooms and the column Price", severity: "high",
+  steps: [{ do: "open", page: "P1", text: "" }, { do: "see", page: "none", text: "Rooms" }, { do: "see", page: "none", text: "Price" }],
+}], manual: [{ title: "Filtering by floor leaves only that floor's rooms", why: "Staff give guests the wrong room otherwise", expected: "Only rooms of floor 2 are left", severity: "medium", steps: ["Open Rooms", "Choose floor 2 in the filter", "Compare the list with the floor plan"] }] });
+
+const SYSTEM = "You are a careful software tester. You write test cases for one part of an app, using only the facts you are given. You never invent a route, an account, a field, a button or a rule. Fewer good test cases are better than many weak ones. Answer only with JSON.";
+
+interface Context { map: AppMap; part: DesignPart; notes: string | null; titles: string[] }
+export interface Asked { system: string; prompt: string; schema: z.ZodType; read(answer: any): { specs: TestCaseSpec[]; leftOut: LeftOut[] } }
+export interface LeftOut { title: string; why: string }
+
+/** What to ask about one part, and how to read the answer; null when the map no longer has the part */
+export function askAbout(c: Context): Asked | null {
+  return c.part.kind === "api" ? askAboutRoutes(c, c.part) : askAboutPage(c, c.part);
+}
+
+const severity = z.enum(["critical", "high", "medium", "low"]);
+// No length limits here: some model servers are very slow with them. Longer texts are cut when read.
+const about = { title: z.string(), why: z.string(), expected: z.string(), severity };
+const manual = z.array(z.object({ ...about, steps: z.array(z.string()).min(1).max(12) })).max(DESIGN_RULES.manualPerPart);
+
+const shared = (c: Context) => [
+  ...(c.notes ? ["What the team says must work. Test this first:", `"""`, c.notes, `"""`, ""] : []),
+  ...(c.titles.length ? ["Test cases that exist already, don't repeat them:", ...c.titles.slice(0, 10).map((t) => `- ${clip(t, 80)}`), ""] : []),
+];
+const MANUAL_RULE = `"manual" is for what a person has to look at: at most ${DESIGN_RULES.manualPerPart}, each with steps in plain words. Leave it empty if there is nothing worth a person's time.`;
+
+// ─── API routes ──────────────────────────────────────────────────────────────
+
+const ANSWERS = { ok: undefined, invalid: [400, 422], not_found: [400, 404, 422], refused: [401, 403, 404], conflict: [400, 409, 422] } as const;
+const RULES = ["exists", "not_empty", "equals", "at_least", "at_most"] as const;
+interface ApiStep { route: string; as: string; id: string; send: Array<{ field: string; value: string }>; answer: keyof typeof ANSWERS; check: Array<{ field: string; rule: (typeof RULES)[number]; value: string }> }
+
+function askAboutRoutes(c: Context, part: Extract<DesignPart, { kind: "api" }>): Asked | null {
+  const routes = usable(c.map).filter((r) => part.routes.includes(key(r)));
+  if (!routes.length) return null;
+  const refs = new Map(routes.map((r, i) => [`R${i + 1}`, r]));
+  const roles = new Map(c.map.environments.flatMap((e) => e.accounts.map((a) => [a.name, a.role] as const)));
+  const accounts = [...roles.keys()].slice(0, 12);
+  const prompt = [
+    `App: ${c.map.project.name}. Part: ${part.name}.`, "", ...shared(c),
+    "Routes you can use:", ...[...refs].map(([ref, r]) => routeFacts(ref, r)), "",
+    `Accounts: ${[...accounts.map((a) => `${a} (${roles.get(a)})`), "nobody (not logged in)"].join(", ")}.`, "",
+    "A step calls one route:",
+    `- "id": for a route with an id in its path: "step1" takes the id from the answer of step 1, "unknown" uses an id that doesn't exist. Otherwise "none".`,
+    `- "send": only fields the route takes, values as text. {{unique}} in a value makes it new each time. "ok" needs every required field with allowed values.`,
+    `- "answer": ok, invalid (what was sent is wrong), not_found, refused, or conflict.`,
+    `- "check": fields of the answer, only with "ok" and only fields listed after "answers".`,
+    `Good test cases: limits of the fields, a rule about every item of a list, one account's record refused to another account with the same role, a list and then one of its records.`,
+    `Don't test that a route answers, or that it refuses people without login or role: that is tested already.`, MANUAL_RULE, "",
+    `Example for another app:`, EXAMPLE_API, "",
+    `Write at most ${DESIGN_RULES.casesPerPart} test cases for ${part.name}.`,
+  ].join("\n");
+  const schema = z.object({
+    cases: z.array(z.object({ ...about, steps: z.array(z.object({
+      route: z.enum([...refs.keys()] as [string, ...string[]]), as: z.enum(["nobody", ...accounts]), id: z.enum(["none", "unknown", "step1", "step2", "step3"]),
+      send: z.array(z.object({ field: z.string(), value: z.string() })).max(15), answer: z.enum(Object.keys(ANSWERS) as [keyof typeof ANSWERS]),
+      check: z.array(z.object({ field: z.string(), rule: z.enum(RULES), value: z.string() })).max(5),
+    })).min(1).max(5) })).max(DESIGN_RULES.casesPerPart),
+    manual,
+  });
+  const read = (x: { steps: ApiStep[] }): Partial<TestCaseInput> => {
+    const saves: Array<Record<string, string>> = x.steps.map(() => ({}));
+    let proves = false;
+    const steps = x.steps.map((s, i) => {
+      const r = refs.get(s.route)!, role = roles.get(s.as), n = i + 1;
+      const allowed = r.access === "public" || (role !== undefined && (r.access === "login" || r.roles.includes(role)));
+      const { path, from } = pathFor(r, s, i, x.steps, refs, saves);
+      const owner = from === null ? null : x.steps[from].as;
+      if (allowed && s.answer === "refused" && (owner === null || owner === s.as)) throw new Refused(`step ${n} expects ${s.as} to be refused, but ${s.as} may use ${key(r)}`);
+      if (!allowed && s.answer !== "refused") throw new Refused(`step ${n} expects ${s.as} to use ${key(r)}, which is only for ${r.access === "login" ? "logged-in users" : r.roles.join(", ")}`);
+      if (allowed && s.answer === "not_found" && s.id === "none") throw new Refused(`step ${n} expects nothing to be found, but looks for no record`);
+      if (allowed && s.answer === "ok" && s.id === "unknown") throw new Refused(`step ${n} expects a record that doesn't exist to be found`);
+      if (allowed && s.answer === "conflict" && !c.notes && !x.steps.slice(0, i).some((e) => e.route === s.route)) throw new Refused(`step ${n} expects a conflict, but nothing before it causes one`);
+      const sent = requestFor(r, s, n, !!c.notes);
+      if (s.check.length && s.answer !== "ok") throw new Refused(`step ${n} checks fields of an answer that is an error`);
+      const checks = s.check.map((k) => assertionFor(r, k, n));
+      if (checks.length || (allowed && s.answer !== "ok")) proves = true;
+      return {
+        account: s.as === "nobody" ? null : s.as,
+        request: { method: r.method, path, ...sent },
+        expect: { ...(ANSWERS[s.answer] ? { status: [...ANSWERS[s.answer]!] } : {}), ...(checks.length ? { json: checks } : {}) },
+      };
+    });
+    if (!proves) throw new Refused("VeriQ's own checks already test this: that the routes answer, and refuse who may not use them");
+    return { kind: "api", account: steps[0].account, steps: steps.map((s, i) => ({ ...s, ...(Object.keys(saves[i]).length ? { save: saves[i] } : {}) })),
+      source: [...new Set(x.steps.map((s) => key(refs.get(s.route)!)))].slice(0, 9).map((ref) => ({ kind: "code" as const, ref: clip(ref, 300) })) } as Partial<TestCaseInput>;
+  };
+  return { system: SYSTEM, prompt, schema, read: (a) => readCases(a, c, read) };
+}
+
+class Refused extends Error {}
+
+/** The path with its id: one that doesn't exist, or the id an earlier step's answer had */
+function pathFor(r: Route, s: ApiStep, i: number, steps: ApiStep[], refs: Map<string, Route>, saves: Array<Record<string, string>>): { path: string; from: number | null } {
+  const ids = params(r.path);
+  if (!ids.length) return { path: r.path, from: null };
+  if (ids.length > 1) throw new Refused(`${key(r)} needs more than one id, which VeriQ can't fill in yet`);
+  if (s.id === "none") throw new Refused(`step ${i + 1} doesn't say which record ${key(r)} is about`);
+  if (s.id === "unknown") return { path: r.path.replace(ids[0]!, "0".repeat(24)), from: null };
+  const from = Number(s.id.slice(4)) - 1;
+  if (from >= i) throw new Refused(`step ${i + 1} takes its id from a step that comes later`);
+  const found = steps[from].answer === "ok" ? idPath(refs.get(steps[from].route)!.answer) : null;
+  if (!found) throw new Refused(`VeriQ doesn't know where the id is in the answer of ${key(refs.get(steps[from].route)!)}`);
+  const name = `id${from + 1}`;
+  saves[from][name] = found;
+  return { path: r.path.replace(ids[0]!, `{{${name}}}`), from };
+}
+/** The id of the first item of a list, or of the one record an answer holds */
+function idPath(answer: AnswerField[] | undefined): string | null {
+  const ids = (answer ?? []).map((a) => a.path).filter((p) => /(?:^|[.\]])_?(?:id|uuid)$/.test(p) && (p.match(/\[\]/g)?.length ?? 0) <= 1);
+  const p = ids.sort((a, b) => a.split(".").length - b.split(".").length)[0];
+  return p ? jsonPath(p.replace("[]", "[0]")) : null;
+}
+const an = (word: string) => `${/^[aeiou]/.test(word) ? "an" : "a"} ${word}`;
+const jsonPath = (p: string) => (p ? (p.startsWith("[") ? `$${p}` : `$.${p}`) : "$");
+
+const isTemplate = (v: string) => /\{\{\s*(?:unique|uniqueDigits|now|today)\s*\}\}/.test(v);
+/** A value as the field's type; undefined when it can't be one */
+function typed(value: string, type: string): unknown {
+  const v = value.trim();
+  if (type === "number" || type === "integer") return v !== "" && Number.isFinite(Number(v)) && (type === "number" || Number.isInteger(Number(v))) ? Number(v) : undefined;
+  if (type === "boolean") return v === "true" ? true : v === "false" ? false : undefined;
+  if (type === "array" || type === "object") {
+    try { const j = JSON.parse(v); return Array.isArray(j) === (type === "array") && j !== null && typeof j === "object" ? j : undefined; } catch { return undefined; }
+  }
+  return value;
+}
+/** What is wrong with a value, by what VeriQ knows of the field */
+function wrongWith(f: RouteField, raw: string): string | null {
+  const v = typed(raw, f.type);
+  if (v === undefined) return `${f.name} must be ${an(f.type)}`;
+  if (typeof v === "string" && isTemplate(v)) return null;
+  if (f.oneOf && !f.oneOf.includes(String(v))) return `${f.name} must be one of ${f.oneOf.join(", ")}`;
+  const size = typeof v === "number" ? v : typeof v === "string" || Array.isArray(v) ? v.length : null;
+  if (size !== null && f.min !== undefined && size < f.min) return `${f.name} is below its minimum of ${f.min}`;
+  if (size !== null && f.max !== undefined && size > f.max) return `${f.name} is above its maximum of ${f.max}`;
+  if (typeof v === "string" && f.format === "email" && !/^\S+@\S+\.\S+$/.test(v)) return `${f.name} must be an email address`;
+  if (typeof v === "string" && f.format === "uuid" && !/^[0-9a-f-]{36}$/i.test(v)) return `${f.name} must be a UUID`;
+  return null;
+}
+function requestFor(r: Route, s: ApiStep, n: number, hasNotes: boolean) {
+  const known = new Map((r.fields ?? []).map((f) => [f.name, f]));
+  const writes = !["GET", "DELETE"].includes(r.method);
+  if (writes && !known.size) throw new Refused(`VeriQ doesn't know what ${key(r)} takes`);
+  const query: Record<string, string | number | boolean> = {}, body: Record<string, unknown> = {}, wrong: string[] = [], sent = new Set<string>();
+  for (const { field, value } of s.send) {
+    const f = known.get(field);
+    if (!f) throw new Refused(`step ${n} sends "${clip(field, 60)}", which ${key(r)} isn't known to take`);
+    const problem = wrongWith(f, value);
+    if (problem) wrong.push(problem);
+    const v = typed(value, f.type) ?? value;
+    sent.add(field);
+    if (f.in === "query") query[field] = typeof v === "object" ? value : v as string | number | boolean;
+    else put(body, field.split("."), v);
+  }
+  const sentInside = (name: string) => [...sent].some((x) => x.startsWith(`${name}.`) || x.startsWith(`${name}[].`));
+  for (const f of known.values()) {
+    if (!f.required || sent.has(f.name) || sentInside(f.name)) continue;
+    // A required field inside an object counts only when other fields of that object are sent
+    const parent = f.name.replace(/(?:\[\])?\.[^.]+$/, "");
+    if (parent === f.name || sentInside(parent)) wrong.push(`the required field ${f.name} is missing`);
+  }
+  if (s.answer === "ok" && wrong.length) throw new Refused(`step ${n} expects ${key(r)} to accept it, but ${wrong[0]}`);
+  // Without the team's word for it, "invalid" must break a limit that VeriQ can see
+  if (s.answer === "invalid" && !wrong.length && !hasNotes) throw new Refused(`step ${n} expects ${key(r)} to find something invalid, but nothing it sends breaks a known limit`);
+  return { ...(Object.keys(query).length ? { query } : {}), ...(writes ? { json: body } : {}) };
+}
+/** Puts a value at a path such as address.city or items[].id (one item) */
+function put(into: Record<string, unknown>, path: string[], value: unknown) {
+  const [head, ...rest] = path, list = head.endsWith("[]"), name = list ? head.slice(0, -2) : head;
+  if (!rest.length) { into[name] = value; return; }
+  const has = Object.hasOwn(into, name) ? into[name] : undefined;
+  const next = (list ? Array.isArray(has) && has[0] : has) as Record<string, unknown> | undefined;
+  const child = next && typeof next === "object" ? next : {};
+  into[name] = list ? [child] : child;
+  put(child, rest, value);
+}
+function assertionFor(r: Route, k: ApiStep["check"][number], n: number): Assertion {
+  const f = readable(r).find((a) => a.path === k.field);
+  if (!f) throw new Refused(`step ${n} checks "${clip(k.field, 60)}", which the answer of ${key(r)} isn't known to have`);
+  const numeric = f.type === "number" || f.type === "integer";
+  const op = (): Omit<Assertion, "path"> => {
+    if (k.rule === "exists") return { exists: true };
+    if (k.rule === "not_empty") {
+      if (f.type !== "array" && f.type !== "string") throw new Refused(`step ${n} checks that ${f.path} isn't empty, but it is ${an(f.type)}`);
+      return { minLength: 1 };
+    }
+    // An answer's whole numbers can be a price or a rating: either kind of number is fine
+    const v = typed(k.value, numeric ? "number" : f.type);
+    if (v === undefined) throw new Refused(`step ${n} compares ${f.path} (${f.type}) with "${clip(k.value, 40)}"`);
+    if (k.rule === "equals") return { equals: v };
+    if (!numeric) throw new Refused(`step ${n} compares the size of ${f.path}, which isn't a number`);
+    return k.rule === "at_least" ? { gte: v as number } : { lte: v as number };
+  };
+  const nest = (path: string): Assertion => {
+    const at = path.indexOf("[].");
+    return at < 0 ? { path: jsonPath(path), ...op() } : { path: jsonPath(path.slice(0, at)), every: [nest(path.slice(at + 3))] };
+  };
+  return nest(f.path);
+}
+
+// ─── Pages ───────────────────────────────────────────────────────────────────
+
+/** Buttons that can change data by themselves: a case only looks, so it doesn't press them */
+const CHANGES = /\b(?:save|submit|create|add|new|delete|remove|update|edit|confirm|approve|reject|send|pay|refund|publish|import|upload|invite|block|activate|deactivate|enable|disable|reset|log ?out|sign ?out)\b/i;
+interface PageStep { do: "open" | "see" | "not_see" | "click" | "on_page"; page: string; text: string }
+
+function askAboutPage(c: Context, part: Extract<DesignPart, { kind: "page" }>): Asked | null {
+  const all = fixedPages(c.map, part.app), main = all.find((p) => p.path === part.path);
+  if (!main) return null;
+  const refs = new Map([main, ...all.filter((p) => p !== main).slice(0, 11)].map((p, i) => [`P${i + 1}`, p]));
+  const l = main.labels, lines = (name: string, v: string[] | undefined) => (v?.length ? [`  ${name}: ${v.map((x) => `"${x}"`).join(", ")}`] : []);
+  const buttons = (l?.buttons ?? []).filter((b) => !CHANGES.test(b));
+  const prompt = [
+    `App: ${c.map.project.name}. Dashboard: ${part.app}. Page: ${part.path}.`, "", ...shared(c),
+    `The page P1 ${part.path} shows:`, ...(labelsOf(main).length ? [...lines("headings", l?.headings), ...lines("buttons that change nothing", buttons), ...lines("fields", l?.fields), ...lines("table columns", l?.columns)] : ["  (not known)"]), "",
+    ...(refs.size > 1 ? ["Other pages:", ...[...refs].slice(1).map(([ref, p]) => `${ref} ${p.path}${p.labels?.headings[0] ? `, with the heading "${p.labels.headings[0]}"` : ""}`), ""] : []),
+    "The browser is logged in already. A step is one of:",
+    `- "open" a "page"`, `- "see" or "not_see" a "text": a heading, button, field or column listed above, exactly as written`,
+    `- "click" a "text": one of the buttons that change nothing`, `- "on_page": the browser is now on "page"`,
+    `Use "none" for "page" and "" for "text" where they don't apply. Start with "open".`, MANUAL_RULE, "",
+    "Example for another app:", EXAMPLE_PAGE, "", `Write at most 2 test cases for ${part.path}.`,
+  ].join("\n");
+  const schema = z.object({
+    cases: z.array(z.object({ ...about, steps: z.array(z.object({ do: z.enum(["open", "see", "not_see", "click", "on_page"]), page: z.enum(["none", ...refs.keys()]), text: z.string() })).min(2).max(8) })).max(2),
+    manual,
+  });
+  const read = (x: { steps: PageStep[] }): Partial<TestCaseInput> => {
+    const texts = new Set([...refs.values()].flatMap(labelsOf));
+    let on: Page | undefined, moved = false;
+    const steps = x.steps.map((s, i) => {
+      if (s.do === "open" || s.do === "on_page") {
+        const p = refs.get(s.page);
+        if (!p) throw new Refused(`step ${i + 1} doesn't say which page`);
+        if (s.do === "open") { on = p; moved = false; return { do: "open", path: p.path }; }
+        if (!moved) throw new Refused(`step ${i + 1} checks the page right after opening it`);
+        return { do: "atPath", path: p.path };
+      }
+      if (!on) throw new Refused("it doesn't start by opening a page");
+      if (s.do === "click") {
+        if (!on.labels?.buttons.includes(s.text) || moved) throw new Refused(`step ${i + 1} clicks "${clip(s.text, 60)}", which isn't a button VeriQ saw on that page`);
+        if (CHANGES.test(s.text)) throw new Refused(`step ${i + 1} clicks "${s.text}", which could change data`);
+        moved = true;
+        return { do: "click", on: { role: "button", name: s.text } };
+      }
+      if (!texts.has(s.text)) throw new Refused(`step ${i + 1} looks for "${clip(s.text, 60)}", which VeriQ hasn't seen in this dashboard`);
+      if (!moved && labelsOf(on).includes(s.text) !== (s.do === "see")) throw new Refused(`step ${i + 1} contradicts what VeriQ saw on ${on.path}: "${s.text}" is ${s.do === "see" ? "not there" : "there"}`);
+      return { do: s.do === "see" ? "see" : "notSee", text: s.text };
+    });
+    if (!steps.some((s) => s.do === "see" || s.do === "notSee" || s.do === "atPath")) throw new Refused("it checks nothing");
+    return { kind: "browser", app: part.app, writes: false, steps, source: [{ kind: "page", ref: clip(`${part.app} ${part.path}`, 300) }] } as Partial<TestCaseInput>;
+  };
+  return { system: SYSTEM, prompt, schema, read: (a) => readCases(a, c, read) };
+}
+
+// ─── Reading the answer ──────────────────────────────────────────────────────
+
+/** A value that was hidden from the model can't be part of a test case */
+const HIDDEN = /\[(?:SECRET|EMAIL|PHONE|CARD|ID_NUMBER|IBAN|IP|PERSONAL)_\d+\]/;
+
+function readCases(answer: { cases: any[]; manual: any[] }, c: Context, read: (x: any) => Partial<TestCaseInput>): { specs: TestCaseSpec[]; leftOut: LeftOut[] } {
+  const specs: TestCaseSpec[] = [], leftOut: LeftOut[] = [];
+  const titles = new Set(c.titles.map((t) => t.toLowerCase())), bodies = new Set<string>();
+  const page = c.part.kind === "page" ? [{ kind: "page" as const, ref: clip(c.part.name, 300) }] : [];
+  for (const [x, manual] of [...answer.cases.map((x) => [x, false] as const), ...answer.manual.map((x) => [x, true] as const)]) {
+    const title = clip(String(x.title).replace(/\s+/g, " ").trim(), 150);
+    try {
+      const made = manual ? { kind: "manual" as const, steps: x.steps.map((s: string) => clip(s.trim(), 500)).filter(Boolean), source: page } : read(x);
+      const source = [...(made.source ?? []), ...(c.notes ? [{ kind: "requirement" as const, ref: clip(c.notes.replace(/\s+/g, " "), 300) }] : [])];
+      const parsed = TestCaseSpecSchema.safeParse({ ...made, title, why: clip(x.why.trim(), 1000) || undefined, expected: clip(x.expected.trim(), 1000), severity: x.severity, source });
+      if (!parsed.success) throw new Refused(parsed.error.issues[0].message);
+      if (HIDDEN.test(JSON.stringify(parsed.data))) throw new Refused("it uses a value that was hidden from the AI");
+      const body = JSON.stringify((parsed.data as { steps?: unknown }).steps);
+      if (titles.has(title.toLowerCase()) || bodies.has(body)) throw new Refused("there is a test case like it already");
+      titles.add(title.toLowerCase()); bodies.add(body);
+      specs.push(parsed.data);
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      leftOut.push({ title: title || "(no title)", why: clip(e.message, 300) });
+    }
+  }
+  return { specs, leftOut };
+}

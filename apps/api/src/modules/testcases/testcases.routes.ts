@@ -16,7 +16,7 @@ import { auth } from "../../middleware/auth.js";
 import { ApiError, conflict, handle, notFound, validate } from "../../lib/http.js";
 import { audit, loadProject, scoped } from "../../lib/context.js";
 import type { Query } from "../../db/index.js";
-import { archiveCaseIssue, listCases } from "../../lib/test-cases.js";
+import { addDrafts, archiveCaseIssue, listCases } from "../../lib/test-cases.js";
 
 export const TestCasesRouter = Router({ mergeParams: true });
 const MANAGE = PERMISSIONS["testCases.manage"];
@@ -58,16 +58,7 @@ TestCasesRouter.post("/", auth(...MANAGE), validate({ body: TestCaseFileSchema }
     await lockProject(q, req);
     const taken = await takenTitle(q, req.params.projectId, specs.map((s) => s.title));
     if (taken) throw titleTaken(taken);
-    const [{ last, active }] = await q<{ last: number; active: number }>(
-      "select coalesce(max(number), 0)::int as last, count(*) filter (where state <> 'retired')::int as active from test_cases where project_id = $1", [req.params.projectId]);
-    if (active + specs.length > TEST_CASE_RULES.maxCases) throw conflict(`A project has at most ${TEST_CASE_RULES.maxCases} test cases: retire some first`);
-    const out: Array<{ id: string; number: number; title: string }> = [];
-    for (const [i, spec] of specs.entries()) {
-      const [row] = await q<{ id: string; number: number; title: string }>(
-        `insert into test_cases (org_id, project_id, number, kind, title, spec, created_by, updated_by) values (app_org(), $1, $2, $3, $4, $5, $6, $6) returning id, number, title`,
-        [req.params.projectId, last + i + 1, spec.kind, spec.title, JSON.stringify(spec), req.user!.id]);
-      out.push(row);
-    }
+    const out = await addDrafts(q, req.params.projectId, specs, { userId: req.user!.id, ai: false });
     await audit(q, req, "test_case.added", "project", req.params.projectId, { cases: out.map((c) => caseRef(c.number)) });
     return out;
   });

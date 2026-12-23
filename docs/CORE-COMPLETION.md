@@ -535,7 +535,12 @@ steps and mongo-indexes live mode against the real server.
   one) and users need no key. Off by default per organization, with a new yes when the provider
   changes; monthly tokens per organization and a server budget that calls at the same time can't
   overrun; a queue; answers held to a JSON schema; secrets and personal data taken out before
-  sending; a log of exactly what was sent. No check uses AI yet. Rules: docs/AI.md.
+  sending; a log of exactly what was sent. No check or gate uses AI. Rules: docs/AI.md.
+- The Test Designer, the first agent: writes draft test cases from the App map, which now also holds
+  names and types of request and answer fields and the labels of pages. The model only chooses from
+  what the map has; VeriQ builds the case and leaves out what is unknown, contradictory or already
+  checked, with the reason. A job survives restarts and can go on after a stop. The quality of the
+  cases with the operator's Qwen 2.5 7B isn't known yet: the tab counts it. Rules: docs/TEST-DESIGNER.md.
 - Setup problems are not code issues. A run that couldn't log in is env_error (exit 3) and
   opens no issue. Runs show such runs apart under *Couldn't test*. The pass rate counts only
   runs that tested the code, and migration 018 brings earlier runs in line.

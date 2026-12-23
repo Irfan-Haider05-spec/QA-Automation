@@ -241,17 +241,14 @@ async function cmdRun() {
   }
   log.info(`${config.project} · suite ${suite} · ${routes.length} routes discovered, ${targetRoutes.length} selected (${selectionReason})`);
 
-  let openapiPath: string | undefined;
-  if (plugins.some((p) => p.needs?.includes("openapi"))) {
-    if (config.discovery?.format === "openapi") {
-      const imported = importRoutes(configDir, config.discovery);
-      openapiPath = path.join(outDir, "openapi.json");
-      fs.writeFileSync(openapiPath, JSON.stringify(imported.document, null, 2));
-    } else {
-    const oa = await buildOpenApi(routes, { title: `${config.project} API`, serverUrl: config.target.baseUrl, outFile: path.join(outDir, "openapi.json") });
-    openapiPath = oa.file;
-    }
-  }
+  /** The API's OpenAPI document: the project's own, or one built from the routes and their validation schemas */
+  const writeOpenApi = async () => {
+    const file = path.join(outDir, "openapi.json");
+    if (config.discovery?.format === "openapi") fs.writeFileSync(file, JSON.stringify(importRoutes(configDir, config.discovery).document, null, 2));
+    else await buildOpenApi(routes, { title: `${config.project} API`, serverUrl: config.target.baseUrl, outFile: file });
+    return file;
+  };
+  const openapiPath = plugins.some((p) => p.needs?.includes("openapi")) ? await writeOpenApi() : undefined;
 
   const ctx: RunContext = { suite, config, configDir, outDir, routes, targetRoutes, changedFiles: files, openapiPath, log, selectedPlugins: names, updateVisual: !!opt["update-visual"], updateBaseline: !!opt.baseline, testCases };
   let envError: string | undefined;
@@ -315,7 +312,13 @@ async function cmdRun() {
         }
         const trigger = gh ? triggerFrom(gh.eventName, afterDeploy) : afterDeploy ? "deploy" : undefined;
         // Runs that read the source also refresh the profile the hosted runner works from
-        const profile = fromSource && routes.length ? buildProfile(config, routes) : undefined;
+        let profile: ReturnType<typeof buildProfile> | undefined;
+        if (fromSource && routes.length) {
+          let doc: Record<string, any> | undefined;
+          try { doc = JSON.parse(fs.readFileSync(openapiPath ?? await writeOpenApi(), "utf8")); }
+          catch (e: any) { log.debug(`request fields not read: ${e?.message}`); }
+          profile = buildProfile(config, routes, doc);
+        }
         uploaded = await uploadRun(summary, { ...p, trigger, deploymentId, profile });
         log.info(`Uploaded to platform: run ${uploaded.runId} · ${uploaded.newIssues} new, ${uploaded.fixedIssues} fixed, ${uploaded.reopenedIssues} reopened issue(s)${uploaded.runUrl ? ` · ${uploaded.runUrl}` : ""}`);
         try { log.info(`Evidence uploaded: ${await uploadArtifacts(summary, outDir, uploaded.runId, p)} file(s)`); }

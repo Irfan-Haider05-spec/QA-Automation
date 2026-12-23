@@ -3,9 +3,9 @@
 VeriQ brings its own AI. The server names a model; users need no account, subscription or key.
 
 AI is **off** for every organization until an owner or admin turns it on (**Settings → AI**). No
-check, gate or report uses it. The agents that will write test cases go through the same single
-door (`runAi` and `askAi` in `apps/api/src/lib/ai.ts`), so everything here holds for them too. Today
-the only call VeriQ makes is the connection test in Settings.
+check, gate or report uses it. Two things call it: the connection test in Settings, and the
+[Test Designer](TEST-DESIGNER.md), when someone presses **Write with AI**. Both go through one door
+(`runAi` and `askAi` in `apps/api/src/lib/ai.ts`), and so will later agents.
 
 ## Choosing the model
 
@@ -26,7 +26,7 @@ tray and start it again. From inside a container, the computer's Ollama is
 
 | Variable | Default | |
 |---|---|---|
-| `AI_CONTEXT_TOKENS` | `8192` | What the model takes, text and answer together. Longer texts are refused |
+| `AI_CONTEXT_TOKENS` | `8192` | What the model takes, text and answer together. Longer texts are refused. The Test Designer needs 8000 or more |
 | `AI_MAX_PARALLEL` | `1` | Calls answered at the same time, per API process; the others wait. Raise it for a hosted model |
 | `AI_TIMEOUT_SECONDS` | `600` | Longest wait for a turn, and then for an answer |
 | `AI_ORG_MONTHLY_TOKENS` | `1000000` | Per organization and calendar month (UTC). A plan's `monthlyAiTokens` comes first |

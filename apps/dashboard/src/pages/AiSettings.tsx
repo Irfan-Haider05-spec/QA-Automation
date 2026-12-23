@@ -26,7 +26,7 @@ interface AiCallDetail extends AiCall { sent: { system: string; prompt: string }
 const num = (n: number) => n.toLocaleString("en");
 /** A call without an answer counts as the most it can use */
 const size = (c: AiCall) => `${c.status === "unknown" || c.status === "pending" ? "up to " : ""}${num(c.inputTokens + c.outputTokens)}`;
-const PURPOSE: Record<string, string> = { test: "Connection test" };
+const PURPOSE: Record<string, string> = { test: "Connection test", "test-designer": "Writing test cases" };
 const STATUS: Record<AiCallStatus, [text: string, look: string]> = { pending: ["Waiting", "running"], done: ["Answered", "passed"], failed: ["Failed", "failed"], unknown: ["No answer", "env_error"] };
 const KIND: Record<string, [one: string, many: string]> = {
   SECRET: ["secret", "secrets"], EMAIL: ["email address", "email addresses"], PHONE: ["phone number", "phone numbers"], CARD: ["card number", "card numbers"], ID_NUMBER: ["ID number", "ID numbers"],
@@ -65,7 +65,7 @@ function Controls({ ai }: { ai: Ai }) {
         <span className="muted small">{ai.enabled ? <>since <When at={ai.enabledAt} />{ai.enabledBy ? ` by ${ai.enabledBy}` : ""}</> : "Nothing is sent to an AI."}</span>
       </p>
       {ai.receiverChanged && <div className="alert warn" role="status">AI was on, but VeriQ's AI now runs somewhere else. Turn it on again if you agree.</div>}
-      <p className="small muted" style={{ margin: 0 }}>VeriQ brings its own AI: you need no account or key. So far only the connection test here uses it. The agents that will write test cases come next.</p>
+      <p className="small muted" style={{ margin: 0 }}>VeriQ brings its own AI: you need no account or key. It writes test cases for you to approve, when someone presses Write with AI on a project's Test cases tab. No check or gate uses it.</p>
       <dl className="kv"><dt>This month</dt><dd data-testid="ai-use">{num(tokens)}{limit === null ? "" : ` of ${num(limit)}`} tokens · {plural(calls, "call")}</dd></dl>
       <ErrorAlert error={asking ? null : save.error} />
       <div className="btn-row">
@@ -82,7 +82,7 @@ function Controls({ ai }: { ai: Ai }) {
           title="Turn AI on?" onClose={() => setAsking(false)}
           footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button variant="primary" busy={save.isPending} onClick={() => save.mutate(true, { onSuccess: () => { setAsking(false); toast("AI is on"); } })}>Turn AI on</Button></>}
         >
-          <p>Once agents use it, parts of your projects go to VeriQ's AI: for example routes, page texts and code excerpts. {own
+          <p>When someone lets it write test cases, parts of that project go to VeriQ's AI: routes with their field names, headings and buttons of pages, names and roles of test accounts, and what they type about the app. {own
             ? <>It runs on <b>this VeriQ server's own network</b>; no other company gets them.</>
             : <>It runs at <b>{ai.receiver}</b>, another company's service.</>}</p>
           <ul>

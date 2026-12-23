@@ -3,6 +3,7 @@
  * A plugin wraps one tool or one check and returns Finding objects.
  * Nothing in here calls a language model.
  */
+import type { AnswerField, PageLabels } from "@qa/shared";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export const SEVERITY_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
@@ -112,11 +113,14 @@ export interface PluginResult {
   cases?: CaseResult[];
   /** Production-readiness items this run exercised, with how many tests did so */
   readiness?: Record<string, number>;
-  /** Pages a browser check visited (at most 1000): the App Map lists them. Paths only, never content */
+  /** Pages a browser check visited (at most 1000): the App Map lists them. Paths and labels, never content */
   pages?: VisitedPage[];
+  /** Names and types in the answers of GET routes (at most 500), for the App Map */
+  answers?: RouteAnswer[];
 }
 
-export interface VisitedPage { app: string; path: string; template: string; status?: number }
+export interface VisitedPage { app: string; path: string; template: string; status?: number; labels?: PageLabels }
+export interface RouteAnswer { method: "GET"; path: string; fields: AnswerField[] }
 
 export interface Logger {
   info(msg: string): void;
@@ -143,7 +147,7 @@ export interface QaPlugin {
   usesTarget?(ctx: import("./context.js").RunContext): boolean;
   /** Only explicitly read-only checks may implement confirmation. Never rerun a write/flow implicitly. */
   confirm?(ctx: import("./context.js").RunContext, finding: Finding): Promise<"confirmed" | "cleared" | "inconclusive">;
-  run(ctx: import("./context.js").RunContext): Promise<Finding[] | { findings: Finding[]; stats?: PluginResult["stats"]; cases?: CaseResult[]; pages?: VisitedPage[] }>;
+  run(ctx: import("./context.js").RunContext): Promise<Finding[] | { findings: Finding[]; stats?: PluginResult["stats"]; cases?: CaseResult[]; pages?: VisitedPage[]; answers?: RouteAnswer[] }>;
 }
 
 /** Throw from run() when a plugin finds out only while running that it can't run here (e.g. no device) */

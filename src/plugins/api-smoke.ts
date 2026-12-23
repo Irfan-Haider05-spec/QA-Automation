@@ -4,7 +4,8 @@
  * whose role is allowed. Fails on 5xx, flags slow responses and broken
  * response envelopes. 4xx is accepted (a route may need query params).
  */
-import type { Finding, QaPlugin } from "../core/types.js";
+import { answerFields } from "@qa/shared";
+import type { Finding, QaPlugin, RouteAnswer } from "../core/types.js";
 import { responseEvidence } from "../core/http.js";
 import { routeKey, where, isNotMountedResponse } from "./util.js";
 import { fillParams } from "../core/http.js";
@@ -30,6 +31,7 @@ export const apiSmokePlugin: QaPlugin = {
     const http = ctx.http!;
     const auth = ctx.auth!;
     const findings: Finding[] = [];
+    const answers: RouteAnswer[] = [];
     const tally = { ok2xx: 0, client4xx: 0, server5xx: 0, skippedNoAccount: 0, slow: 0 };
 
     for (const r of ctx.targetRoutes) {
@@ -60,6 +62,8 @@ export const apiSmokePlugin: QaPlugin = {
       }
       if (res.status >= 400) { tally.client4xx++; continue; }
       tally.ok2xx++;
+      const fields = answerFields(res.json);
+      if (fields.length) answers.push({ method: "GET", path: r.path, fields });
       if (res.ms > ctx.config.target.slowMs) {
         tally.slow++;
         findings.push({ plugin: this.name, severity: "medium", category: "performance", target: routeKey(r), title: `Slow response: ${res.ms} ms (limit ${ctx.config.target.slowMs} ms)`, evidence: ev });
@@ -69,6 +73,6 @@ export const apiSmokePlugin: QaPlugin = {
         findings.push({ plugin: this.name, severity: "low", category: "quality", target: routeKey(r), title: "2xx response with success: false", evidence: ev });
       }
     }
-    return { findings, stats: tally };
+    return { findings, stats: tally, answers };
   },
 };

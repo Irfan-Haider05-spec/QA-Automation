@@ -4,10 +4,12 @@
  * visited, the test accounts' roles, the checks that ran). It is the input for anything that plans
  * tests for the project, people or agents, and it lists what VeriQ doesn't know yet ("gaps").
  *
- * Never in it: logins, passwords, tokens, or what a page or response contained. Versioned: a
+ * Never in it: logins, passwords, tokens, or values from a page or response (only the names of
+ * fields, headings and buttons). Versioned: a
  * reader checks `version` and refuses one it doesn't know.
  */
 import { z } from "zod";
+import { AnswerFieldSchema, PageLabelsSchema, RouteFieldSchema } from "./app-shape.js";
 
 export const APP_MAP_VERSION = 1 as const;
 
@@ -55,6 +57,10 @@ export const AppMapSchema = z.object({
       access: z.enum(ROUTE_ACCESS),
       roles: z.array(z.string()),
       multipart: z.boolean(),
+      /** What it accepts; absent when the code has no validation schema VeriQ can read */
+      fields: z.array(RouteFieldSchema).optional(),
+      /** What a GET route answered with in the latest run that called it: names and types */
+      answer: z.array(AnswerFieldSchema).optional(),
     })),
     counts: z.object({ total: z.number().int(), public: z.number().int(), login: z.number().int(), roles: z.number().int() }),
     /** Tenant isolation: which accounts play owner and attacker, and the resources shared on purpose */
@@ -65,7 +71,7 @@ export const AppMapSchema = z.object({
     loginPath: z.string(),
     account: z.string().nullable(),
     /** Pages VeriQ's browser checks visited (counted runs, latest first), with the last status seen */
-    pages: z.array(z.object({ path: z.string(), template: z.string(), status: z.number().int().nullable(), lastSeen: z.string().datetime() })),
+    pages: z.array(z.object({ path: z.string(), template: z.string(), status: z.number().int().nullable(), lastSeen: z.string().datetime(), labels: PageLabelsSchema.optional() })),
   })),
   /** The checks that ran in counted runs of the last 30 days, with their last outcome */
   checks: z.array(z.object({ plugin: z.string(), name: z.string(), kind: z.string(), lastRunAt: z.string().datetime(), lastStatus: z.string() })),

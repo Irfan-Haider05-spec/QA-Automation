@@ -90,8 +90,8 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
       ? { ...pr, readiness: Object.fromEntries(Object.entries(pr.readiness ?? {}).filter(([id]) => id !== "cold-starts")), stats: { ...pr.stats, "not counted": warm } }
       : pr;
     await q(
-      "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count, readiness, pages) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9)",
-      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, judged.stats ? JSON.stringify(judged.stats) : null, pr.findings.length, readinessCoverage(judged), pr.pages?.length ? JSON.stringify(pr.pages) : null],
+      "insert into plugin_results (org_id, run_id, plugin, status, reason, duration_ms, stats, finding_count, readiness, pages, answers) values (app_org(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+      [runId, pr.plugin, pr.status, pr.reason ?? null, pr.durationMs, judged.stats ? JSON.stringify(judged.stats) : null, pr.findings.length, readinessCoverage(judged), pr.pages?.length ? JSON.stringify(pr.pages) : null, pr.answers?.length ? JSON.stringify(pr.answers) : null],
     );
     if (pr.cases?.length) {
       // One statement per check: names, outcomes and tags of every scenario it ran.

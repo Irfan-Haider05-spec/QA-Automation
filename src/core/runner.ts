@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { SHAPE_LIMITS } from "@qa/shared";
 import type { RunContext } from "./context.js";
 import type { PluginResult, QaPlugin } from "./types.js";
 import { findingSchema } from "./plugin-sdk.js";
@@ -95,11 +96,12 @@ async function runOne(p: QaPlugin, ctx: RunContext): Promise<PluginResult> {
     if (cases && (!Array.isArray(cases) || cases.length > 2000)) throw new Error("Plugin output must contain at most 2000 cases");
     const pages = Array.isArray(out) ? undefined : out.pages;
     if (pages && (!Array.isArray(pages) || pages.length > 1000)) throw new Error("Plugin output must contain at most 1000 pages");
+    const answers = Array.isArray(out) ? undefined : out.answers?.slice(0, SHAPE_LIMITS.answers);
     const durationMs = Date.now() - started;
     ctx.log.info(`  ${p.name}: ${findings.length} finding(s) in ${(durationMs / 1000).toFixed(1)}s`);
     // Named tests that were all skipped tested nothing: that is not a pass
     const idle = !findings.length && !!cases?.length && cases.every((c) => c.status === "skipped");
-    return applyReadiness({ plugin: p.name, status: findings.length ? "failed" : idle ? "skipped" : "passed", ...(idle ? { reason: `None of the ${cases.length} test(s) could run: ${cases[0].reason ?? "all were skipped"}`.slice(0, 2000) } : {}), durationMs, findings, stats, ...(cases?.length ? { cases } : {}), ...(pages?.length ? { pages } : {}) },
+    return applyReadiness({ plugin: p.name, status: findings.length ? "failed" : idle ? "skipped" : "passed", ...(idle ? { reason: `None of the ${cases.length} test(s) could run: ${cases[0].reason ?? "all were skipped"}`.slice(0, 2000) } : {}), durationMs, findings, stats, ...(cases?.length ? { cases } : {}), ...(pages?.length ? { pages } : {}), ...(answers?.length ? { answers } : {}) },
       ctx.config.pluginSettings?.[p.name] as Record<string, unknown> | undefined);
   } catch (e: any) {
     if (e?.name === "SkipError") {

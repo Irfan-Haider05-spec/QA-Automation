@@ -213,6 +213,14 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .case-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .case-results > li { overflow-wrap: anywhere; }
 .setup-check { display: grid; gap: 8px; }
+.designer { display: grid; gap: 10px; border-bottom: 1px solid var(--rule); }
+.designer p { margin: 0; }
+.designer progress { width: 100%; max-width: 420px; accent-color: var(--accent); }
+.designer-areas { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px 16px; }
+.designer-areas legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+.designer-areas .check span { overflow-wrap: anywhere; min-width: 0; }
+.designer summary, .table details summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.table details p { margin: 4px 0 0; max-width: 70ch; overflow-wrap: anywhere; }
 .setup-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 6px; }
 .setup-row { display: grid; grid-template-columns: 118px minmax(0, 1fr); align-items: start; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--rule); }
 .setup-row:first-child { border-top: 0; }

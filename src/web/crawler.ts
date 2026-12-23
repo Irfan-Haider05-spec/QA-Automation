@@ -16,6 +16,7 @@ import type { WebAppConfig } from "../core/config.js";
 import { discoverSpaRoutes } from "../discovery/spa-routes.js";
 import { chromiumLaunchOptions } from "./browser-options.js";
 import { redactText } from "../core/redact.js";
+import type { PageLabels } from "@qa/shared";
 
 export interface NetworkIssue { method: string; url: string; status?: number; failure?: string; kind: "api" | "asset" | "document" }
 /** One axe-core rule broken on a page, with up to three of the elements that break it */
@@ -39,6 +40,7 @@ export interface PageResult {
   bounced: boolean;
   screenshot?: string; // relative to outDir
   axe?: AxeViolation[];
+  labels?: PageLabels;
   navError?: string;
 }
 
@@ -73,6 +75,31 @@ export function elementMarkup(html: string, secrets: string[]): string {
   const oneLine = html.replace(/\s+/g, " ").replace(/\svalue=("[^"]*"|'[^']*')/gi, ' value="…"');
   return redactText(oneLine, secrets).slice(0, 300);
 }
+
+/**
+ * The names a page shows on its headings, buttons, fields and table columns: what a test case can
+ * click or look for. Not the text of rows and cards, and nothing that looks like data (an email
+ * address, a longer number). A string, so the build tool can't add helpers the page doesn't have.
+ */
+const LABELS = `(() => {
+  const list = (selector, name, max) => {
+    const out = new Set();
+    for (const e of document.querySelectorAll(selector)) {
+      if (out.size >= max) break;
+      if (!e.getClientRects().length || e.closest("tbody, li [role=button], [aria-hidden=true]")) continue;
+      const t = String(name(e) || "").replace(/\\s+/g, " ").trim();
+      if (t && t.length <= 60 && /\\p{L}/u.test(t) && !/@|\\d{3}|\\d[.,]\\d/.test(t)) out.add(t);
+    }
+    return [...out];
+  };
+  const own = (e) => e.innerText || e.getAttribute("aria-label");
+  return {
+    headings: list("h1, h2, h3, [role=heading]", own, 15),
+    buttons: list("button, [role=button], input[type=submit]", (e) => own(e) || e.value, 25),
+    fields: list("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea", (e) => (e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute("aria-label") || e.getAttribute("placeholder"), 25),
+    columns: list("th, [role=columnheader]", own, 25),
+  };
+})()`;
 
 /** Cloudflare's "Just a moment…" / "Verify you are human" page instead of the app */
 async function botCheck(page: Page): Promise<boolean> {
@@ -263,6 +290,7 @@ async function crawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResult> {
       cur.blank = text.length < 15 && visibleEls < 8;
 
       if (!cur.bounced) {
+        cur.labels = await page.evaluate<PageLabels>(LABELS).catch(() => undefined);
         const links = await page.$$eval("a[href]", (as) => as.map((a) => (a as HTMLAnchorElement).href)).catch(() => [] as string[]);
         for (const href of links) {
           try {

@@ -16,6 +16,7 @@ export * from "./json-assertion.js";
 export * from "./test-case.js";
 export * from "./ai.js";
 export * from "./ai-redact.js";
+export * from "./app-shape.js";
 
 // ─── Roles & permissions ──────────────────────────────────────────────────────
 
@@ -107,9 +108,11 @@ export const PluginResultUploadSchema = z.object({
   /** Production-readiness items the run exercised, with how many tests did so */
   readiness: z.record(z.string().regex(/^[a-z0-9-]{1,50}$/), z.number().int().nonnegative().max(1_000_000))
     .refine((r) => Object.keys(r).length <= 150, "At most 150 readiness items").optional(),
-  /** Pages a browser check visited, for the App Map: paths only */
+  /** The names and types in the answers of GET routes, for the App Map: never values */
+  answers: z.array(z.object({ method: z.literal("GET"), path: z.string().min(1).max(500), fields: z.array(AnswerFieldSchema).max(SHAPE_LIMITS.answerFields) })).max(SHAPE_LIMITS.answers).optional(),
+  /** Pages a browser check visited, for the App Map: paths, and the names on headings, buttons, fields and columns */
   pages: z.array(z.object({
-    app: z.string().min(1).max(60), path: z.string().min(1).max(500), template: z.string().min(1).max(500), status: z.number().int().min(100).max(599).optional(),
+    app: z.string().min(1).max(60), path: z.string().min(1).max(500), template: z.string().min(1).max(500), status: z.number().int().min(100).max(599).optional(), labels: PageLabelsSchema.optional(),
   })).max(1000).optional(),
 });
 
@@ -161,10 +164,13 @@ export const ProfileRouteSchema = z.object({
   roles: z.array(z.string().max(100)).max(50),
   multipart: z.boolean(),
   middlewares: z.array(z.string().max(200)).max(50),
+  /** What it accepts, from its validation schema or OpenAPI */
+  fields: z.array(RouteFieldSchema).max(SHAPE_LIMITS.requestFields).optional(),
 }).passthrough();
 
 export { HostedSettingsSchema } from "./hosted-settings.js";
 import { HostedSettingsSchema } from "./hosted-settings.js";
+import { AnswerFieldSchema, PageLabelsSchema, RouteFieldSchema, SHAPE_LIMITS } from "./app-shape.js";
 const LoginBodyTemplateSchema = z.record(z.string(), z.string().max(200)).superRefine((template, ctx) => {
   const sensitive = /(password|secret|token|api[-_]?key|credential)/i;
   const placeholder = /^\{\{(?:identifier|password|token|accessToken|apiKey)\}\}$/;

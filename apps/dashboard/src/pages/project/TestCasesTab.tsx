@@ -13,6 +13,7 @@ import { keys, useAction } from "../../api/queries";
 import type { TestCase, TestCaseDetail } from "../../api/types";
 import { parseCases, STARTERS, toText } from "../../lib/testCaseText";
 import { useCurrentOrg } from "../../lib/org";
+import { DesignerDialog, DesignerProgress, useDesigner } from "./TestDesigner";
 import { Button, Confirm, Empty, ErrorAlert, Field, Input, Loading, Modal, SeverityLabel, useToast, When } from "../../components/ui";
 
 const STATE_LABEL: Record<TestCaseState, string> = { draft: "Draft", advisory: "Advisory", blocking: "Blocking", retired: "Retired" };
@@ -133,7 +134,7 @@ function CasePanel({ caseId, passes }: { caseId: string; passes: number }) {
       {q.isLoading ? <Loading /> : !c ? <div className="panel-body"><ErrorAlert error={q.error} /></div> : (
         <div className="panel-body" style={{ display: "grid", gap: 14 }}>
           <div style={{ display: "grid", gap: 6 }}>
-            <div className="btn-row"><SeverityLabel s={c.spec.severity} /><span className={`status case-${c.state}`}>{stateLabel(c)}</span><span className="tag">{TEST_CASE_KIND_LABELS[c.kind]}</span></div>
+            <div className="btn-row"><SeverityLabel s={c.spec.severity} /><span className={`status case-${c.state}`}>{stateLabel(c)}</span><span className="tag">{TEST_CASE_KIND_LABELS[c.kind]}</span>{c.byAi && <span className="tag">Written by AI</span>}</div>
             <h3 style={{ fontSize: 16 }}>{c.title}</h3>
           </div>
           <div><h3>Expected result</h3><p className="small">{c.spec.expected}</p></div>
@@ -148,7 +149,7 @@ function CasePanel({ caseId, passes }: { caseId: string; passes: number }) {
           <Actions key={`${c.id}-${c.revision}-${c.state}`} c={c} passes={passes} onEdit={() => setEditing(true)} />
           <dl className="kv">
             <dt>Version</dt><dd>{c.revision}</dd>
-            <dt>Added</dt><dd><When at={c.createdAt} />{c.createdBy && <> by {c.createdBy}</>}</dd>
+            <dt>Added</dt><dd><When at={c.createdAt} />{c.byAi ? <> by VeriQ's AI{c.createdBy && <>, asked by {c.createdBy}</>}</> : c.createdBy && <> by {c.createdBy}</>}</dd>
             {c.reviewedAt && <><dt>Decided</dt><dd><When at={c.reviewedAt} />{c.reviewedBy && <> by {c.reviewedBy}</>}{c.reviewNote && <> · “{c.reviewNote}”</>}</dd></>}
             {c.spec.tags.length > 0 && <><dt>Tags</dt><dd>{c.spec.tags.join(", ")}</dd></>}
           </dl>
@@ -190,6 +191,8 @@ export function TestCasesTab() {
   const [filter, setFilter] = useState<"active" | TestCaseState>("active");
   const [kind, setKind] = useState<TestCaseKind | "">("");
   const [adding, setAdding] = useState(false);
+  const [designing, setDesigning] = useState(false);
+  const designer = useDesigner();
   const q = useQuery({ queryKey: keys.testCases(orgId, projectId), queryFn: () => api<{ cases: TestCase[]; rules: { passesToBlock: number } }>("GET", `/orgs/${orgId}/projects/${projectId}/test-cases`) });
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorAlert error={q.error} />;
@@ -208,9 +211,11 @@ export function TestCasesTab() {
           </div>
           <div className="btn-row">
             {shown.length > 0 && <Button onClick={() => download(shown)}>Download JSON</Button>}
+            {can("testCases.manage") && designer && <Button onClick={() => setDesigning(true)}>Write with AI</Button>}
             {can("testCases.manage") && <Button variant="primary" onClick={() => setAdding(true)}>Add test cases</Button>}
           </div>
         </div>
+        {designer && <DesignerProgress d={designer} />}
         <div className="panel-head">
           <div className="seg" role="group" aria-label="Filter by state">
             {FILTERS.map(([v, l]) => <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}>{l} <span className="muted">{ofKind.filter((c) => inState(c, v)).length}</span></button>)}
@@ -232,7 +237,7 @@ export function TestCasesTab() {
                   <tr key={c.id} className={`clickable ${c.id === caseId ? "selected" : ""}`} onClick={() => nav(`${base}/${c.id}`)}>
                     <td>
                       <Link to={`${base}/${c.id}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 600, color: "var(--ink)" }}>{c.title}</Link>
-                      <div className="small muted">{caseRef(c.number)} · {TEST_CASE_KIND_LABELS[c.kind]} · {c.spec.severity}</div>
+                      <div className="small muted">{caseRef(c.number)} · {TEST_CASE_KIND_LABELS[c.kind]} · {c.spec.severity}{c.byAi && " · by AI"}</div>
                     </td>
                     <td className="nowrap"><span className={`status case-${c.state}`}>{stateLabel(c)}</span></td>
                     <td className="nowrap">{c.kind === "manual" ? <span className="muted">By a person</span> : <><Result status={c.lastStatus} />{c.lastRunAt && <div className="small muted"><When at={c.lastRunAt} /></div>}</>}</td>
@@ -245,6 +250,7 @@ export function TestCasesTab() {
       </div>
       {caseId && <CasePanel key={caseId} caseId={caseId} passes={rules.passesToBlock} />}
       {adding && <Editor editing={null} onClose={() => setAdding(false)} />}
+      {designing && designer && <DesignerDialog d={designer} onClose={() => setDesigning(false)} />}
     </div>
   );
 }

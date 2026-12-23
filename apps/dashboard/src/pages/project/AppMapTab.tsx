@@ -56,7 +56,16 @@ function Routes({ api: a }: { api: NonNullable<AppMap["api"]> }) {
           <tbody>
             {shown.slice(0, 500).map((r) => (
               <tr key={`${r.method} ${r.path}`}>
-                <td className="mono">{r.method} {r.path}{r.multipart && <> <span className="tag">file upload</span></>}</td>
+                <td>
+                  <span className="mono">{r.method} {r.path}</span>{r.multipart && <> <span className="tag">file upload</span></>}
+                  {(r.fields || r.answer) && (
+                    <details className="small">
+                      <summary>Fields</summary>
+                      {r.fields && <p>Takes: {r.fields.map((f) => `${f.name} (${f.type}${f.required ? ", required" : ""})`).join(", ")}</p>}
+                      {r.answer && <p>Answers with: {r.answer.map((f) => `${f.path} (${f.type})`).join(", ")}</p>}
+                    </details>
+                  )}
+                </td>
                 <td>{r.module}</td>
                 <td>{r.access === "roles" ? <>Roles: {r.roles.join(", ")}</> : ACCESS_LABEL[r.access]}</td>
               </tr>
@@ -132,7 +141,15 @@ export function AppMapTab() {
                 <tbody>
                   {d.pages.map((p) => (
                     <tr key={p.path}>
-                      <td className="mono">{p.path}{p.template !== p.path && <span className="muted"> ({p.template})</span>}</td>
+                      <td>
+                        <span className="mono">{p.path}{p.template !== p.path && <span className="muted"> ({p.template})</span>}</span>
+                        {p.labels && Object.values(p.labels).some((l) => l.length) && (
+                          <details className="small">
+                            <summary>What it shows</summary>
+                            {(["headings", "buttons", "fields", "columns"] as const).map((k) => p.labels![k].length > 0 && <p key={k}>{k[0].toUpperCase() + k.slice(1)}: {p.labels![k].join(", ")}</p>)}
+                          </details>
+                        )}
+                      </td>
                       <td>{p.status ?? "—"}</td>
                       <td className="small"><When at={p.lastSeen} /></td>
                     </tr>

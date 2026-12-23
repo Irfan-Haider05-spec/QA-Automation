@@ -7,6 +7,7 @@ review, and nothing runs before a person approved it.
 - Dashboard: Project → **Test cases** (add, approve, results, Download JSON).
 - API: `…/orgs/:orgId/projects/:projectId/test-cases` (`GET`, `POST`), `…/test-cases/:caseId`
   (`GET`, `PUT`), `…/test-cases/:caseId/state` (`POST`).
+- VeriQ's AI can write drafts: [Test Designer](TEST-DESIGNER.md).
 - Schema: `TestCaseSpecSchema` in `packages/shared/src/test-case.ts` (zod).
 
 ## States

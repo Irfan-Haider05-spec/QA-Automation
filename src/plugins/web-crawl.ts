@@ -23,8 +23,8 @@ export const webCrawlPlugin: QaPlugin = {
     for (const app of ctx.config.web.apps.filter((a) => a.baseUrl)) {
       const c = await getCrawl(ctx, app);
       stats[`${app.name}Pages`] = c.pages.length;
-      // Paths without their query string: the App Map lists where pages are, not what was asked of them
-      for (const p of c.pages) visited.push({ app: app.name, path: p.path.split(/[?#]/)[0], template: p.template.split(/[?#]/)[0], ...(p.status ? { status: p.status } : {}) });
+      // For the App Map: paths without their query string, and the names on the page
+      for (const p of c.pages) visited.push({ app: app.name, path: p.path.split(/[?#]/)[0], template: p.template.split(/[?#]/)[0], ...(p.status ? { status: p.status } : {}), ...(p.labels ? { labels: p.labels } : {}) });
       if (!c.loggedIn) {
         findings.push({
           plugin: this.name, severity: "high", category: "env", target: `${app.name} login`,

@@ -86,6 +86,29 @@ test("after a run from CI: routes with who may call them, roles, pages seen and 
   assert.match(m.gaps[1].text, /merchantB isn't a test account/);
 });
 
+test("names and types of what routes take and answer, and what pages show; the newest of each", async () => {
+  const send = async (answers: object[], labels?: object) => {
+    const run = sampleRun([]);
+    run.results.push({ plugin: "api-smoke", status: "passed", durationMs: 5, findings: [], answers } as any);
+    if (labels) run.results.push({ plugin: "web-crawl", status: "passed", durationMs: 5, findings: [], pages: [{ app: "admin", path: "/orders", template: "/orders", status: 200, labels }] } as any);
+    const p = { ...profile, routes: profile.routes.map((r) => (r.apiPath === "/orders" ? { ...r, fields: [{ name: "q", in: "query", type: "string", required: false }] } : r)) };
+    return api.call("POST", "/runner/runs", { token: key, body: { ...run, environmentId: envId, profile: p } });
+  };
+  const labels = { headings: ["Orders"], buttons: ["Filter"], fields: ["Search"], columns: ["Total"] };
+  const orders = { method: "GET", path: "/api/v1/orders" };
+  assert.equal((await send([{ ...orders, fields: [{ path: "old", type: "string" }] }, { method: "GET", path: "/api/v1/health", fields: [{ path: "ok", type: "boolean" }] }], labels)).status, 201);
+  assert.equal((await send([{ ...orders, fields: [{ path: "data[].id", type: "string" }] }])).status, 201);
+  const m = await map(), route = (p: string) => m.api!.routes.find((r) => r.path === p)!;
+  assert.deepEqual(route("/api/v1/orders").fields, [{ name: "q", in: "query", type: "string", required: false }]);
+  assert.deepEqual(route("/api/v1/orders").answer, [{ path: "data[].id", type: "string" }]);
+  assert.deepEqual(route("/api/v1/health").answer, [{ path: "ok", type: "boolean" }], "from the run before, which still saw it");
+  assert.ok(!("fields" in route("/api/v1/health")) && !("answer" in route("/api/v1/products/import")), "unknown stays unknown");
+  assert.deepEqual(m.dashboards[0].pages.find((p) => p.path === "/orders")!.labels, labels);
+  // A value sent along isn't kept
+  assert.equal((await send([{ ...orders, fields: [{ path: "data[].id", type: "string", value: "42-secret" }] }])).status, 201);
+  assert.deepEqual((await api.db.raw("select 1 from plugin_results where answers::text like '%42-secret%'")), []);
+});
+
 test("a fresh start: earlier runs' pages and checks leave the map", async () => {
   assert.equal((await api.call("POST", `${base()}/fresh-start`, { token: o.token, body: { note: "App map check" } })).status, 200);
   const m = await map();

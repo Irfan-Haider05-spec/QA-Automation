@@ -7,6 +7,7 @@ import { startDispatcher } from "./lib/notify/dispatch.js";
 import { Vault } from "./lib/crypto.js";
 import { artifactStore, startArtifactCleanup } from "./lib/artifacts.js";
 import { startIssueSync } from "./lib/issue-sync.js";
+import { startTestDesigner } from "./lib/design-jobs.js";
 
 let config: ReturnType<typeof loadConfig>;
 try {
@@ -38,10 +39,12 @@ const stopScheduler = config.SCHEDULER_ENABLED ? startScheduler(db, config, (m) 
 const stopUptime = config.SCHEDULER_ENABLED && config.UPTIME_ENABLED ? startUptimeMonitor(db, config, (m) => console.log(`[uptime] ${m}`)) : () => {};
 if (!config.RUNNER_TOKEN) console.log("[api] RUNNER_TOKEN not set: hosted runs are disabled (jobs stay queued)");
 
-const stopDispatcher = startDispatcher(db, new Vault(config.VAULT_MASTER_KEY), config, (m) => console.log(`[notify] ${m}`));
+const vault = new Vault(config.VAULT_MASTER_KEY);
+const stopDispatcher = startDispatcher(db, vault, config, (m) => console.log(`[notify] ${m}`));
 const stopArtifactCleanup = startArtifactCleanup(db, artifactStore(config));
 const stopIssueSync = startIssueSync(db, config);
+const stopTestDesigner = startTestDesigner({ db, config, vault }, (m) => console.log(`[test-designer] ${m}`));
 
-const shutdown = () => { stopScheduler(); stopUptime(); stopDispatcher(); stopArtifactCleanup(); stopIssueSync(); server.close(() => db.close().then(() => process.exit(0))); };
+const shutdown = () => { stopScheduler(); stopUptime(); stopDispatcher(); stopArtifactCleanup(); stopIssueSync(); stopTestDesigner(); server.close(() => db.close().then(() => process.exit(0))); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

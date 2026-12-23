@@ -17,8 +17,8 @@ JSON. It is the input for planning tests, by a person or an agent.
 |---|---|---|
 | `project` | Settings | `sides` (backend, frontend, mobile) come from the stack, as on Readiness |
 | `environments` | Environments tab | URLs, dashboards with the account each logs in as, verified or not; test accounts by **name and role only** |
-| `api` | The route list the last run from CI sent (`profile`) | `null` until then. `access`: `public` (no login), `login` (any logged-in user) or `roles` (only `roles`). `tenancy`: the owner and attacker accounts and the resources shared on purpose |
-| `dashboards` | The environments' dashboards, then the route list's | `pages`: paths the dashboard crawl visited in counted runs, with the last HTTP status. Paths only, without query strings |
+| `api` | The route list the last run from CI sent (`profile`) | `null` until then. `fields`: names, types and limits of what a route takes, from its validation schema or OpenAPI. `answer`: names and types a `GET` route answered with (API smoke test). `access`: `public` (no login), `login` (any logged-in user) or `roles` (only `roles`). `tenancy`: the owner and attacker accounts and the resources shared on purpose |
+| `dashboards` | The environments' dashboards, then the route list's | `pages`: paths the dashboard crawl visited in counted runs, with the last HTTP status. Paths only, without query strings. `labels`: the page's headings, buttons, fields and table columns |
 | `roles` | Test accounts and the routes' roles | `routes`: how many routes only that role may call |
 | `checks` | Counted runs of the last 30 days | The last result of each check |
 | `gaps` | Worked out from the rest | What is missing and how to tell VeriQ |
@@ -41,12 +41,15 @@ The route list stays across a fresh start: it describes the code, not a run.
 
 ## Never in the map
 
-Logins (emails, phone numbers), passwords, API keys or tokens; query strings; what a page or a
-response contained; findings' evidence. Account names and roles are in it, as on the Environments
+Logins (emails, phone numbers), passwords, API keys or tokens; query strings; values from a response,
+or rows of a page; findings' evidence. Of a response it has names and types of fields, of a page its
+labels without anything that looks like an email address or a longer number. Account names and roles are in it, as on the Environments
 tab.
 
 ## For check authors
 
 A browser check can list the pages it visited: `run()` returns `pages: [{ app, path, template,
 status? }]` (at most 1000) next to `findings`. The dashboard crawl (`web-crawl`) does; the platform
-stores them with the run (`plugin_results.pages`) and the map uses the latest of each path.
+stores them with the run (`plugin_results.pages`) and the map uses the latest of each path. A page can
+have `labels: { headings, buttons, fields, columns }`. A check that calls routes can return `answers:
+[{ method, path, fields }]` (at most 500), with `answerFields(json)` from `@qa/shared` for the fields.

@@ -69,12 +69,26 @@ export interface CheckAccuracy {
 /** A test case (Test cases tab); results are of its current version, in counted runs */
 export interface TestCase {
   id: string; number: number; revision: number; state: TestCaseState; kind: TestCaseKind; title: string; spec: TestCaseSpec;
-  createdBy: string | null; createdAt: string; updatedAt: string; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null;
+  /** Written by the Test Designer */
+  byAi: boolean; createdBy: string | null; createdAt: string; updatedAt: string; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null;
   lastStatus: "passed" | "failed" | "skipped" | null; lastRunId: string | null; lastRunAt: string | null; lastReason: string | null; passedInRow: number;
 }
 export interface TestCaseDetail {
   testCase: TestCase; issueId: string | null;
   results: Array<{ status: "passed" | "failed" | "skipped"; reason: string | null; revision: number; durationMs: number | null; runId: string; at: string; environment: string | null }>;
+}
+
+/** The Test Designer (Test cases tab): what it can write for, its latest job, and what became of its cases */
+export interface DesignArea { id: string; kind: "api" | "page"; name: string; app: string | null; size: number; known: number; parts: number }
+export interface DesignJob {
+  id: string; status: "queued" | "running" | "stopped" | "cancelled" | "done"; notes: string | null; done: number; total: number; now: string | null; added: number;
+  leftOut: Array<{ title: string; part: string; why: string }>; error: string | null; createdAt: string; updatedAt: string; createdBy: string | null;
+}
+export interface TestDesigner {
+  /** Why it can't be used now */
+  unavailable: string | null; areas: DesignArea[]; job: DesignJob | null;
+  fate: { written: number; approvedAsWritten: number; changed: number; retired: number; waiting: number };
+  rules: { maxParts: number; maxNotes: number };
 }
 
 /** Check setup (Environments tab): one row per thing an environment needs, with its fix */

@@ -1,5 +1,43 @@
 # VeriQ validation and fixes
 
+## The Test Designer: AI that writes draft test cases — 23 December 2026
+
+**Why:** writing test cases takes the time teams don't have. A small model can help only if it can't
+invent anything and a person has the last word.
+
+**Change:**
+- **The App map knows names.** Fields a route takes (validation schemas, OpenAPI), names and types of
+  answers (`api-smoke`), headings, buttons, fields and columns of pages (`web-crawl`). Never values.
+- **Write with AI** on the Test cases tab: choose modules and pages, say what must work, get drafts.
+- **The model chooses, VeriQ builds.** It picks from lists; code makes the case and leaves out what is
+  unknown, contradictory, repeated or already checked by VeriQ, with the reason.
+- **A job in the database (`030_test_designer.sql`)**, part by part, projects taking turns. It survives
+  a restart, stops when the AI can't be used, goes on from the same part, and can be cancelled.
+- **Counted:** how many of its cases were approved as written, changed, retired or wait.
+
+**Found and fixed while testing:** the prompt for a page with very many labels was too long for a
+model with 8192 tokens. A test now holds the longest prompts under that.
+
+**Tests:**
+
+| Suite | Result |
+|---|---|
+| Typecheck (engine, API, runner, dashboard) | clean |
+| Engine (`test:expanded`, with PostgreSQL and MariaDB) | 369 passed, 2 failed, 8 skipped |
+| API on PostgreSQL 16 | 228/228 |
+| API on PGlite | 226 passed, 1 skipped (it needs PostgreSQL); one test added after |
+| Runner; self-test; Action test | 17/17; pass; pass |
+| Dashboard e2e | 102 passed, 1 skipped |
+| Mutation checks (API ones on PostgreSQL) | 44 of 44 caught, 2 of them after a test was added |
+
+The 2 failures are the known ones: they need Firefox and WebKit, which aren't installed here. On the
+self-test app, a case made from a stand-in's choices finds the planted cross-tenant read.
+
+**Not covered:**
+- **No real model wrote a case here.** The tests use a stand-in with the OpenAI chat API. How good the
+  cases of Qwen 2.5 7B are, and how long a part takes, shows only with the operator's Ollama.
+- No customer project was mapped with the new field names yet.
+
 ## VeriQ's own AI, without user keys — 22 December 2026
 
 **Why:** users should not need an API key or a subscription of their own. The operator starts with

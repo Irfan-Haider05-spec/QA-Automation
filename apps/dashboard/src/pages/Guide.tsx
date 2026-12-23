@@ -172,7 +172,7 @@ export function GuidePage() {
         <div className="panel-head"><h2 id="appmap-guide-h">What VeriQ knows about a project</h2></div>
         <div className="panel-body">
           <p>The project's <Ui>App map</Ui> tab puts it in one place: the environments, the API's routes and who may call each (anyone, any logged-in user, or some roles), each dashboard's pages, the roles with their test accounts, and the checks that ran.</p>
-          <p><Ui>What VeriQ doesn't know yet</Ui> lists what is missing and how to add it, for example a role that routes need and no test account has, or a dashboard whose pages haven't been seen. <Ui>Download JSON</Ui> gives the same map to tools. It holds account names and roles, never logins or passwords.</p>
+          <p><Ui>What VeriQ doesn't know yet</Ui> lists what is missing and how to add it, for example a role that routes need and no test account has, or a dashboard whose pages haven't been seen. <Ui>Download JSON</Ui> gives the same map to tools. Open a route's <Ui>Fields</Ui> or a page's <Ui>What it shows</Ui> for the names VeriQ saw. The map holds names of fields, buttons, accounts and roles, never logins, passwords or values.</p>
         </div>
       </section>
 
@@ -191,13 +191,20 @@ export function GuidePage() {
       </section>
 
       <section className="panel" aria-labelledby="ai-guide-h">
-        <div className="panel-head"><h2 id="ai-guide-h">AI, if you want it</h2></div>
+        <div className="panel-head"><h2 id="ai-guide-h">Let AI write test cases</h2></div>
         <div className="panel-body">
-          <p>AI is off, and no check needs it. The agents that will write test cases for you to approve are not here yet; this is where you decide the rules they follow. VeriQ brings its own AI, so you need no account or key. In <Ui>Settings</Ui>, an owner or admin can:</p>
+          <p>AI is off at first, and no check needs it. VeriQ brings its own, so you need no account or key. In <Ui>Settings</Ui>, an owner or admin can:</p>
           <ol className="bullets">
             <li>Press <Ui>Turn AI on</Ui>. It says where the AI runs and what it gets.</li>
             <li>Press <Ui>Test the connection</Ui>, then open <Ui>What was sent</Ui> in the <Ui>AI log</Ui>: the made-up email and password in the test were taken out.</li>
           </ol>
+          <p>Then, on a project's <Ui>Test cases</Ui> tab, press <Ui>Write with AI</Ui>:</p>
+          <ol className="bullets">
+            <li>Write your rules under <Ui>What must work?</Ui>, such as "a refund can't be more than what was paid". This makes the biggest difference.</li>
+            <li>Choose API modules and pages. It writes for one after the other; a part can take a few minutes, and you can close the page.</li>
+            <li>Read each draft, then approve, change or retire it. The list of ideas left out says what VeriQ refused and why, for example a field your API doesn't have.</li>
+          </ol>
+          <p>It knows only what the <Ui>App map</Ui> knows: send a run from CI and press <Ui>Run now</Ui> once before you start. The tab counts how many of its cases were approved as written.</p>
           <p>Secrets and personal data are taken out before anything is sent. Names in ordinary sentences can't all be recognized, so test with made-up data.</p>
         </div>
       </section>

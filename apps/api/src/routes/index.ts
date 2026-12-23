@@ -13,6 +13,7 @@ import { ProjectsRouter } from "../modules/projects/projects.routes.js";
 import { EnvironmentsRouter } from "../modules/environments/environments.routes.js";
 import { CredentialsRouter } from "../modules/credentials/credentials.routes.js";
 import { SetupRouter } from "../modules/setup/setup.routes.js";
+import { TestDesignerRouter } from "../modules/testdesigner/testdesigner.routes.js";
 import { TestCasesRouter } from "../modules/testcases/testcases.routes.js";
 import { AppMapRouter } from "../modules/appmap/appmap.routes.js";
 import { ApiKeysRouter } from "../modules/apiKeys/apiKeys.routes.js";
@@ -65,6 +66,7 @@ const apiRoutes = [
   { path: "/orgs/:orgId/projects/:projectId/environments/:environmentId/setup-check", route: SetupRouter },
   { path: "/orgs/:orgId/projects/:projectId/app-map", route: AppMapRouter },
   { path: "/orgs/:orgId/projects/:projectId/test-cases", route: TestCasesRouter },
+  { path: "/orgs/:orgId/projects/:projectId/test-designer", route: TestDesignerRouter },
   { path: "/orgs/:orgId/projects/:projectId/api-keys", route: ApiKeysRouter },
   { path: "/orgs/:orgId/projects/:projectId/github", route: GitHubProjectRouter },
   { path: "/orgs/:orgId/projects/:projectId/cloudflare", route: CloudflareRouter },
