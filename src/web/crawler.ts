@@ -290,7 +290,12 @@ async function crawl(ctx: RunContext, app: WebAppConfig): Promise<CrawlResult> {
       cur.blank = text.length < 15 && visibleEls < 8;
 
       if (!cur.bounced) {
-        cur.labels = await page.evaluate<PageLabels>(LABELS).catch(() => undefined);
+        // An app that shows a spinner first can be quiet on the network before its page is there
+        for (let i = 0; i < 4; i++) {
+          if (i) await page.waitForTimeout(1000);
+          cur.labels = await page.evaluate<PageLabels>(LABELS).catch(() => undefined);
+          if (cur.blank || (cur.labels && Object.values(cur.labels).some((l) => l.length))) break;
+        }
         const links = await page.$$eval("a[href]", (as) => as.map((a) => (a as HTMLAnchorElement).href)).catch(() => [] as string[]);
         for (const href of links) {
           try {

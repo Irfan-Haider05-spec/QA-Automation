@@ -49,7 +49,7 @@ export function DesignerProgress({ d }: { d: TestDesigner }) {
             {works(j) ? <><b>VeriQ's AI is writing test cases: part {j.done + 1} of {j.total}, {j.now}.</b> {drafts} added so far. A part can take a few minutes; you can close this page.</>
               : j.status === "stopped" ? <><b>Writing test cases stopped at part {j.done + 1} of {j.total}.</b> {j.error} {drafts} added so far.</>
               : j.status === "cancelled" ? <><b>Writing test cases was cancelled</b> after {j.done} of {plural(j.total, "part")}. {drafts} added.</>
-              : <><b>VeriQ's AI added {drafts}.</b> {j.added ? "Read each one, and approve, change or retire it." : "Nothing it wrote held up. Telling it what must work helps most."}</>}
+              : <><b>VeriQ's AI added {drafts}.</b> {j.added ? "Read each one, and approve, change or retire it." : "Nothing it wrote held up: the reasons are below. Telling it what must work helps most."}</>}
           </div>
           {works(j) && <progress max={j.total} value={j.done} aria-label="Parts done" />}
           {manage && (works(j) || j.status === "stopped") && (
@@ -79,17 +79,18 @@ export function DesignerDialog({ d, onClose }: { d: TestDesigner; onClose: () =>
   const [chosen, setChosen] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const start = useAction(() => api("POST", `/orgs/${orgId}/projects/${projectId}/test-designer`, { areas: chosen, ...(notes.trim() ? { notes: notes.trim() } : {}) }), [keys.testDesigner(orgId, projectId)]);
+  const blind = d.areas.filter((a) => !a.parts).length;
   const map = <Link to={`/o/${orgId}/projects/${projectId}/app-map`}>App map</Link>;
   const why = works(d.job) ? "The AI is already writing test cases for this project. Wait until it is done, or cancel it." : d.unavailable;
   const parts = d.areas.filter((a) => chosen.includes(a.id)).reduce((n, a) => n + a.parts, 0), tooMany = parts > d.rules.maxParts;
-  const known = (a: DesignArea) => a.kind === "page" ? (a.known ? "" : "its headings and buttons aren't known yet")
+  const known = (a: DesignArea) => a.kind === "page" ? (a.known ? "" : "VeriQ hasn't seen its headings and buttons yet")
     : `${plural(a.size, "route")}, ${a.known === a.size ? "fields known" : a.known ? `fields known for ${a.known}` : "fields not known yet"}`;
   const group = (title: string, areas: DesignArea[]) => areas.length > 0 && (
     <fieldset key={title} className="designer-areas">
       <legend>{title}</legend>
       {areas.map((a) => (
         <label key={a.id} className="check">
-          <input type="checkbox" checked={chosen.includes(a.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((x) => x !== a.id))} />
+          <input type="checkbox" disabled={!a.parts} checked={chosen.includes(a.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((x) => x !== a.id))} />
           <span>{a.name}{known(a) && <><br /><span className="muted small">{known(a)}</span></>}</span>
         </label>
       ))}
@@ -109,6 +110,11 @@ export function DesignerDialog({ d, onClose }: { d: TestDesigner; onClose: () =>
         <Field label="What must work?" hint={`Rules only your team knows, one per line. Optional, but it makes the biggest difference. Up to ${d.rules.maxNotes.toLocaleString("en")} characters.`}>
           {(id) => <textarea id={id} aria-describedby={`${id}-hint`} className="input" rows={4} maxLength={d.rules.maxNotes} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={"A refund can't be more than what was paid.\nOnly the merchant who made a campaign can change it."} />}
         </Field>
+        {blind > 0 && (
+          <div className="alert warn" role="status">
+            {plural(blind, "page")} can't be chosen yet: VeriQ hasn't seen what {blind === 1 ? "it shows" : "they show"}. Press <b>Run now</b> on the <Link to={`/o/${orgId}/projects/${projectId}/runs`}>Runs tab</Link>, wait for the run to finish, and come back.
+          </div>
+        )}
         {group("API", d.areas.filter((a) => a.kind === "api"))}
         {apps.map((app) => group(`Dashboard: ${app}`, d.areas.filter((a) => a.app === app)))}
         <p className="small muted" style={{ margin: 0 }}>Known fields make better test cases: they come from a run from CI and from the checks, and show on the {map}.</p>

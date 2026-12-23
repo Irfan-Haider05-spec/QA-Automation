@@ -21,14 +21,16 @@ It works from the [App map](APP-MAP.md). The more the map knows, the more it can
 | Headings, buttons, fields and columns of pages | A run with the dashboard crawl |
 | Rules of the business | **What must work?** in the dialog, one per line |
 
-Without known fields it can write little more than steps for a person.
+Without known fields it can write little more than steps for a person. A page whose headings and
+buttons VeriQ hasn't seen can't be chosen: a model could only guess them. If a new run doesn't bring
+them, the hosted runner (or the workflow in CI) is older than the server: rebuild it.
 
 ## How a request works
 
 1. The chosen API modules and pages become parts: up to 8 routes, or one page. One request takes 20 parts.
 2. For each part the model gets the facts, the team's rules and the titles of existing cases. It answers
    in a fixed form in which it can only choose: a route from the list, an account from the list, values,
-   fields to check. It never writes a URL, a status code or a JSON path.
+   fields to check, a heading or button of the page. It never writes a URL, a status code or a JSON path.
 3. VeriQ turns the choices into test cases and checks each one (next section).
 4. What holds up is added as drafts, marked **by AI**, with where it comes from.
 
@@ -41,7 +43,7 @@ adds nothing more.
 
 The dialog's result lists every idea that was left out, with the reason:
 
-- It names a route, field, button or text VeriQ doesn't know.
+- It uses a field or a button where it doesn't belong: a field of another route, a button of another page.
 - It contradicts what is known: a required field missing from a request that should succeed, a value
   outside its limits, an account expected to use a route it has no role for.
 - It expects "invalid" and nothing sent breaks a known limit. With **What must work?** filled in it is
@@ -49,7 +51,9 @@ The dialog's result lists every idea that was left out, with the reason:
 - VeriQ's own checks do it already: that a route answers, or refuses people without login or role.
 - It repeats a title or the steps of another case.
 - It needs two ids in one path.
-- On a page: it presses a button that could change data. Cases for pages only look.
+- On a page: it looks for something VeriQ hasn't seen there, or checks nothing.
+
+Buttons that could change data are never offered to the model: cases for pages only look.
 
 Cases that send data run only on an environment marked disposable, like all test cases.
 

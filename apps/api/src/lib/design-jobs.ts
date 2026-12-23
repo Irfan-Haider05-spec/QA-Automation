@@ -36,7 +36,7 @@ export async function designTick(deps: Deps, log: (m: string) => void = () => {}
     let result: { specs: Parameters<typeof addDrafts>[2]; leftOut: LeftOut[] } = { specs: [], leftOut: [] };
     if (part) {
       const asked = askAbout({ map, part, notes: job.notes, titles: relevant(titles, part, map) });
-      if (!asked) result.leftOut.push({ title: part.name, why: "It is no longer on the App map" });
+      if (!asked) result.leftOut.push({ title: part.name, why: "The App map no longer knows it, or what it shows" });
       else try {
         const { value } = await askAi(deps, { orgId, userId: job.created_by, projectId: job.project_id, purpose: "test-designer", system: asked.system, prompt: asked.prompt, schema: asked.schema, maxOutputTokens: DESIGN_RULES.answerTokens[part.kind] });
         result = asked.read(value);

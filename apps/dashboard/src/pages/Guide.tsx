@@ -204,7 +204,7 @@ export function GuidePage() {
             <li>Choose API modules and pages. It writes for one after the other; a part can take a few minutes, and you can close the page.</li>
             <li>Read each draft, then approve, change or retire it. The list of ideas left out says what VeriQ refused and why, for example a field your API doesn't have.</li>
           </ol>
-          <p>It knows only what the <Ui>App map</Ui> knows: send a run from CI and press <Ui>Run now</Ui> once before you start. The tab counts how many of its cases were approved as written.</p>
+          <p>It knows only what the <Ui>App map</Ui> knows: send a run from CI and press <Ui>Run now</Ui> once before you start. A page VeriQ hasn't looked at that way can't be chosen. The tab counts how many of its cases were approved as written.</p>
           <p>Secrets and personal data are taken out before anything is sent. Names in ordinary sentences can't all be recognized, so test with made-up data.</p>
         </div>
       </section>

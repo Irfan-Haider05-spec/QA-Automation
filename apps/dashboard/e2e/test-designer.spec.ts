@@ -20,7 +20,7 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     if (down) return void res.destroy();
     asked.push(raw);
     await new Promise<void>((r) => { release = r; });
-    const answer = asked.length === 1 ? { cases: [{ ...about, title: "Order totals are never zero", steps: [step("data[].total")] }, { ...about, title: "Orders have a color", steps: [step("data[].color")] }], manual: [] }
+    const answer = asked.length === 1 ? { cases: [{ ...about, title: "Order totals are never zero", steps: [step("data[].total")] }, { ...about, title: "Orders have a color", steps: [step("data[].total"), { ...step("count"), as: "nobody" }] }], manual: [] }
       : { cases: [], manual: [{ ...about, title: "A refund shows on the statement", steps: ["Refund an order", "Open the statement"] }] };
     res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: "stop" }], usage: { prompt_tokens: 900, completion_tokens: 200 } }));
   });
@@ -54,7 +54,7 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     const run = sampleRun(envId, []) as any;
     const fields = [{ path: "data[].total", type: "integer" }, { path: "count", type: "integer" }];
     run.results.push({ plugin: "api-smoke", status: "passed", durationMs: 5, findings: [], answers: [{ method: "GET", path: "/api/v1/orders", fields }] });
-    run.results.push({ plugin: "web-crawl", status: "passed", durationMs: 5, findings: [], pages: [{ app: "admin", path: "/orders", template: "/orders", status: 200, labels: { headings: ["Orders"], buttons: ["Filter"], fields: [], columns: ["Total"] } }] });
+    run.results.push({ plugin: "web-crawl", status: "passed", durationMs: 5, findings: [], pages: [{ app: "admin", path: "/orders", template: "/orders", status: 200, labels: { headings: ["Orders"], buttons: ["Filter"], fields: [], columns: ["Total"] } }, { app: "admin", path: "/audit-logs", template: "/audit-logs", status: 200 }] });
     const route = (module: string, over: object = {}) => ({ method: "GET", path: `/api/v1/${module}`, apiPath: `/${module}`, module, authRequired: true, roles: [], multipart: false, middlewares: [], ...over });
     run.profile = {
       version: 1, apiPrefix: "/api/v1", healthPath: "/health", login: { path: "/api/v1/auth/login", tokenPath: "t" }, accounts: { boss: { role: "ADMIN" } }, publicRoutes: [], privilegedPrefixes: [],
@@ -80,6 +80,9 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     await dialog(page).getByRole("checkbox", { name: /^orders 1 route, fields known/ }).check();
     await dialog(page).getByRole("checkbox", { name: /^refunds 1 route, fields not known yet/ }).check();
     await expect(dialog(page).getByRole("group", { name: "Dashboard: admin" })).toContainText("/orders");
+    await expect(dialog(page).getByRole("checkbox", { name: /^\/orders/ })).toBeEnabled();
+    await expect(dialog(page).getByRole("checkbox", { name: /^\/audit-logs VeriQ hasn't seen its headings/ })).toBeDisabled();
+    await expect(dialog(page)).toContainText("1 page can't be chosen yet");
     await expect(dialog(page)).toContainText("2 parts, one after the other.");
     expect((await new AxeBuilder({ page }).include("[role=dialog]").analyze()).violations).toEqual([]);
     await start.click();
@@ -106,7 +109,7 @@ test("from the App map to drafts, with a stop on the way", async ({ page, reques
     release();
     await expect(status).toContainText("VeriQ's AI added 2 drafts.", { timeout: 15_000 });
     await page.getByText("1 idea left out").click();
-    await expect(page.getByTestId("designer")).toContainText('Orders have a color (orders): step 1 checks "data[].color"');
+    await expect(page.getByTestId("designer")).toContainText("Orders have a color (orders): step 2 expects nobody to use GET /api/v1/orders");
 
     await row.getByRole("link").click();
     const panel = page.getByRole("complementary", { name: "Test case details" });

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import http from 'node:http';
 import path from 'node:path';
 import { answerFields, SHAPE_LIMITS, TestCaseSpecSchema, type AppMap } from '@qa/shared';
 import { loadConfig } from '../src/core/config.js';
@@ -67,6 +68,22 @@ test('the crawl brings the labels of pages, without the rows and items that are 
   const page = (p: string) => r.pages!.find((x) => x.path === p);
   assert.deepEqual(page('/promotions.html')?.labels?.headings, ['Promotions'], JSON.stringify(r.pages));
   assert.ok(r.pages!.every((p) => !JSON.stringify(p.labels ?? {}).includes('merchant-a@')));
+});
+
+test('a page that shows a spinner first: the crawl waits for its labels', async () => {
+  const slow = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.method === 'POST') return void res.end('{}');
+    res.end(req.url === '/login' ? `<form onsubmit="event.preventDefault(); location.href='/home'"><input type=email name=email><input type=password name=password><button type=submit>Log in</button></form>`
+      : `<div id=r>Loading the dashboard, please wait</div><script>setTimeout(() => { r.innerHTML = '<h1>Audit Logs</h1><button>Filter</button>'; }, 2000)</script>`);
+  });
+  await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${(slow.address() as { port: number }).port}`;
+    const app = { ...ctx.config.web.apps[0], baseUrl: url, loginPath: '/login', seedRoutes: ['/home'], sourceDir: undefined };
+    const [r] = await runPlugins([webCrawlPlugin], { ...ctx, config: { ...ctx.config, web: { ...ctx.config.web, apps: [app] } } } as RunContext);
+    assert.deepEqual(r.pages!.find((p) => p.path === '/home')?.labels, { headings: ['Audit Logs'], buttons: ['Filter'], fields: [], columns: [] }, JSON.stringify(r));
+  } finally { slow.closeAllConnections(); slow.close(); }
 });
 
 test('from the code and one run to test cases that run: right where the app is right, failing on the planted bug', async () => {

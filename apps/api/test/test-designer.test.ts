@@ -136,15 +136,15 @@ test("what contradicts the known fields is left out", () => {
   for (const [send, why] of [
     [{ discount: "5" }, /title is missing/], [{ ...GOOD, title: "ab" }, /below its minimum of 3/], [{ ...GOOD, title: "abcdefghijk" }, /above its maximum of 10/], [{ ...GOOD, discount: "101" }, /above its maximum/],
     [{ ...GOOD, discount: "many" }, /must be an integer/], [{ ...GOOD, discount: "1.5" }, /must be an integer/], [{ ...GOOD, kind: "c" }, /one of a, b/], [{ ...GOOD, mail: "x" }, /email address/], [{ ...GOOD, open: "yes" }, /must be a boolean/],
-    [{ ...GOOD, "address.zip": "1" }, /address\.city is missing/], [{ ...GOOD, "items[].count": "1" }, /items\[\]\.sku is missing/], [{ ...GOOD, color: "red" }, /"color", which/],
+    [{ ...GOOD, "address.zip": "1" }, /address\.city is missing/], [{ ...GOOD, "items[].count": "1" }, /items\[\]\.sku is missing/],
   ] as Array<[Record<string, string>, RegExp]>) assert.match(post(send), why);
   assert.match(post(GOOD, "invalid"), /breaks a known limit/);
   assert.equal(typeof api1([{ route: "R3", send: GOOD, answer: "invalid" }], { notes: "Shoes have no discount" }), "object", "the team knows rules VeriQ can't see");
   assert.match(post(GOOD, "conflict"), /nothing before it/);
   assert.equal(typeof api1([{ route: "R3", send: GOOD }, { route: "R3", send: GOOD, answer: "conflict" }]), "object");
   assert.match(api1([{ route: "R4", id: "unknown", answer: "not_found" }]), /doesn't know what PATCH/);
-  assert.match(api1([{ route: "R1", check: [["data[].price", "exists"]] }]), /isn't known to have/);
-  assert.match(api1([{ route: "R1", check: [["data[]", "exists"]] }]), /isn't known to have/);
+  assert.match(api1([{ route: "R1", check: [["price", "exists"]] }]), /isn't known to have/, "a field of another route");
+  assert.match(api1([{ route: "R1", send: { title: "abc" }, check: [["count", "exists"]] }]), /"title", which GET/);
   assert.match(api1([{ route: "R1", check: [["count", "not_empty"]] }]), /it is an integer/);
   assert.match(api1([{ route: "R1", check: [["count", "equals", "lots"]] }]), /compares count/);
   assert.match(api1([{ route: "R2", id: "unknown", answer: "not_found", check: [["price", "exists"]] }]), /answer that is an error/);
@@ -170,21 +170,36 @@ test("what VeriQ checks already, who may not use a route, and repeats are left o
   assert.deepEqual(api1([{ route: "R1", check: [["count", "exists"]] }], { notes: "Count\n  matters" }).source.at(-1), { kind: "requirement", ref: "Count matters" });
 });
 
-test("pages: only labels that were seen, only buttons that change nothing", () => {
+test("pages: the model can only name labels that were seen, and buttons that change nothing", () => {
   const asked = askAbout({ map, part: pagePart, notes: null, titles: [] })!;
   assert.ok(asked.prompt.includes('buttons that change nothing: "Filter"') && !asked.prompt.includes("Delete order") && asked.prompt.includes('P2 /clients, with the heading "Clients"') && !asked.prompt.includes("/gone"));
-  const spec = page1([["open", "P1"], ["see", "Orders"], ["click", "Filter"], ["not_see", "Clients"], ["on_page", "P1"]]);
-  assert.deepEqual(spec, { ...TestCaseSpecSchema.parse(spec), kind: "browser", app: "admin", writes: false, steps: [{ do: "open", path: "/orders" }, { do: "see", text: "Orders" }, { do: "click", on: { role: "button", name: "Filter" } }, { do: "notSee", text: "Clients" }, { do: "atPath", path: "/orders" }] });
-  assert.match(page1([["open", "P1"], ["click", "Delete order"], ["see", "Orders"]]), /could change data/);
-  assert.match(page1([["open", "P1"], ["click", "Export"], ["see", "Orders"]]), /isn't a button VeriQ saw/);
+  const spec = page1([["open", "P1"], ["see", "Orders"], ["click", "Filter"], ["see", "Clients"], ["on_page", "P2"]]);
+  assert.deepEqual(spec, { ...TestCaseSpecSchema.parse(spec), kind: "browser", app: "admin", writes: false, steps: [{ do: "open", path: "/orders" }, { do: "see", text: "Orders" }, { do: "click", on: { role: "button", name: "Filter" } }, { do: "see", text: "Clients" }, { do: "atPath", path: "/clients" }] });
+  // What Qwen 2.5 7B answered on a real dashboard whose labels weren't known: none of it fits the form any more
+  for (const step of [["see", "Audit Logs"], ["see", "none"], ["see", ""], ["not_see", "Unexpected Element"], ["click", "Back"], ["click", "Delete order"], ["click", "Orders"], ["open", "P9"], ["open", "none"]] as Array<[string, string]>)
+    assert.throws(() => page1([["open", "P1"], step]), /invalid/i, step.join(" "));
+  assert.deepEqual(page1([["see", "Orders"], ["see", "Total"]]).steps[0], { do: "open", path: "/orders" }, "it starts on its page when the model doesn't say so");
   assert.match(page1([["open", "P2"], ["click", "Filter"], ["see", "Orders"]]), /isn't a button VeriQ saw/);
-  assert.match(page1([["open", "P1"], ["see", "Refunds"]]), /hasn't seen/);
-  assert.match(page1([["open", "P1"], ["see", "Clients"]]), /not there/);
-  assert.match(page1([["open", "P1"], ["not_see", "Orders"]]), /"Orders" is there/);
-  assert.match(page1([["see", "Orders"], ["open", "P1"]]), /start by opening/);
+  assert.match(page1([["open", "P1"], ["see", "Clients"]]), /on \/orders, where VeriQ hasn't seen it/);
   assert.match(page1([["open", "P1"], ["on_page", "P1"]]), /right after opening/);
   assert.match(page1([["open", "P1"], ["click", "Filter"]]), /checks nothing/);
-  assert.match(page1([["open", "none"], ["see", "Orders"]]), /which page/);
+});
+
+test("a page whose labels aren't known is never asked about", () => {
+  const blind = structuredClone(map);
+  delete blind.dashboards[0].pages[0].labels;
+  blind.dashboards[0].pages[1].labels = { headings: [], buttons: [], fields: [], columns: [] };
+  const p = planParts(blind);
+  assert.deepEqual(p.areas.filter((a) => a.kind === "page").map((a) => [a.id, a.known, a.parts]), [["page:admin:/orders", 0, 0], ["page:admin:/clients", 0, 0]]);
+  assert.deepEqual(p.parts.map((x) => x.kind), ["api"]);
+  assert.equal(askAbout({ map: blind, part: pagePart, notes: null, titles: [] }), null);
+});
+
+test("fields too can only be chosen; none is a way out", () => {
+  const spec = api1([{ route: "R1", send: { none: "" }, check: [["none", "exists"], ["count", "exists"]] }]);
+  assert.deepEqual([spec.steps[0].request.query, spec.steps[0].expect.json.length], [undefined, 1]);
+  assert.throws(() => api1([{ route: "R3", send: { ...GOOD, color: "red" } }]), /invalid/i);
+  assert.throws(() => api1([{ route: "R1", check: [["data[].price", "exists"]] }]), /invalid/i);
 });
 
 // ─── The queue ───────────────────────────────────────────────────────────────
@@ -206,7 +221,7 @@ const drafts = async (id = projectId) => (await call("GET", "/test-cases", undef
 // Two calls at a time: some tests act as a second server while the first one waits for the AI
 const deps = () => ({ db: api.db, vault: new Vault(api.vaultKey), config: loadConfig({ NODE_ENV: "test", JWT_SECRET: "x".repeat(32), VAULT_MASTER_KEY: api.vaultKey, AI_API_URL: url, AI_MODEL: "m", AI_MAX_PARALLEL: "2" }) });
 const tick = () => designTick(deps());
-const caseOf = (title: string, field = "count") => JSON.stringify({ cases: [{ ...about, title, steps: steps([{ route: "R1", check: [[field, "at_least", "1"]] }]) }], manual: [] });
+const caseOf = (title: string, field = "count", value = "1") => JSON.stringify({ cases: [{ ...about, title, steps: steps([{ route: "R1", check: [[field, "at_least", value]] }]) }], manual: [] });
 
 async function newProject(name: string) {
   const id = (await api.call("POST", `/orgs/${o.orgId}/projects`, { token: o.token, body: { name } })).body.project.id;
@@ -244,7 +259,7 @@ describe("the queue", () => {
   test("from a request to drafts: nothing is approved, they are marked as AI's, and the log shows the call", async () => {
     const d = await designer();
     assert.deepEqual([d.unavailable, d.job, d.areas.map((a: any) => [a.id, a.known]), d.fate.written], [null, null, [["api:orders", 1], ["api:refunds", 1]], 0]);
-    text = (n) => (n === 1 ? JSON.stringify({ cases: [...JSON.parse(caseOf("Count is right")).cases, ...JSON.parse(caseOf("Made up", "total")).cases], manual: [] }) : caseOf("Refund count"));
+    text = (n) => (n === 1 ? JSON.stringify({ cases: [...JSON.parse(caseOf("Count is right")).cases, ...JSON.parse(caseOf("Made up", "count", "lots")).cases], manual: [] }) : caseOf("Refund count"));
     const r = await start(["api:orders", "api:refunds"], { notes: "  Orders are counted.  " });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual([r.body.job.status, r.body.job.total, r.body.job.now, r.body.job.notes], ["queued", 2, "orders", "Orders are counted."]);
@@ -283,6 +298,11 @@ describe("the queue", () => {
     const viewer = await addMember(api, o, "viewer"), dev = await addMember(api, o, "developer");
     assert.equal((await call("GET", "/test-designer", undefined, viewer.token)).status, 200);
     assert.equal((await start(undefined, {}, viewer.token)).status, 403);
+    // A page is known, what it shows isn't
+    await api.db.raw("update plugin_results set pages = '[{\"app\":\"admin\",\"path\":\"/audit-logs\",\"template\":\"/audit-logs\",\"status\":200}]' where answers is not null and run_id in (select id from runs where project_id = $1)", [projectId]);
+    await api.db.raw("update environments set web_apps = '[{\"name\":\"admin\",\"baseUrl\":\"https://s.test/admin\",\"loginPath\":\"/login\",\"account\":\"ann\"}]' where project_id = $1", [projectId]);
+    assert.deepEqual((await designer()).areas.at(-1), { id: "page:admin:/audit-logs", kind: "page", name: "/audit-logs", app: "admin", size: 1, known: 0, parts: 0 });
+    assert.match((await start(["api:orders", "page:admin:/audit-logs"])).body.error.message, /hasn't seen the headings and buttons of \/audit-logs yet: press Run now/);
     assert.match((await start(["api:gone"])).body.error.message, /choose again/);
     assert.equal((await start([])).status, 400);
     assert.equal((await start(undefined, { notes: "x".repeat(DESIGN_RULES.maxNotes + 1) })).status, 400);
@@ -375,7 +395,7 @@ describe("the queue", () => {
     await api.db.raw("update project_profiles set profile = jsonb_set(profile, '{routes}', '[]') where project_id = $1", [projectId]);
     await tick();
     const { job } = await designer();
-    assert.deepEqual([job.status, job.leftOut.map((l: any) => l.why).at(-1)], ["done", "It is no longer on the App map"]);
+    assert.deepEqual([job.status, job.leftOut.map((l: any) => l.why).at(-1)], ["done", "The App map no longer knows it, or what it shows"]);
     assert.equal(seen.length, 1);
   });
 });

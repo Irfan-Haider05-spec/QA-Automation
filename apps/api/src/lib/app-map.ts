@@ -13,6 +13,8 @@ const iso = (d: Date | string) => new Date(d).toISOString();
 interface ProjectRow { id: string; name: string; stack: string; repo_url: string | null; github_repo: string | null; client_name: string | null; counted_from: Date | null }
 interface EnvRow { id: string; name: string; verified_at: Date | null; disposable: boolean; api_base_url: string | null; web_apps: Array<{ name: string; baseUrl: string; loginPath?: string; account?: string }> | null }
 
+const hasLabels = (l?: PageLabels) => !!l && Object.values(l).some((v) => v.length);
+
 export async function buildAppMap(q: Query, projectId: string): Promise<AppMap> {
   const [p] = await q<ProjectRow>(
     "select p.id, p.name, p.stack, p.repo_url, p.github_repo, c.name as client_name, p.counted_from from projects p left join clients c on c.id = p.client_id where p.id = $1", [projectId]);
@@ -60,7 +62,9 @@ export async function buildAppMap(q: Query, projectId: string): Promise<AppMap> 
   const seen = new Map<string, Map<string, { path: string; template: string; status: number | null; lastSeen: string; labels?: PageLabels }>>();
   for (const v of visits) for (const pg of v.pages) {
     const byPath = seen.get(pg.app) ?? new Map();
-    if (!byPath.has(pg.path)) byPath.set(pg.path, { path: pg.path, template: pg.template, status: pg.status ?? null, lastSeen: iso(v.at), ...(pg.labels ? { labels: pg.labels } : {}) });
+    if (!byPath.has(pg.path)) byPath.set(pg.path, { path: pg.path, template: pg.template, status: pg.status ?? null, lastSeen: iso(v.at), ...(hasLabels(pg.labels) ? { labels: pg.labels } : {}) });
+    // A run without labels (an older runner, a page that didn't load) doesn't hide the ones seen before
+    else if (hasLabels(pg.labels) && !byPath.get(pg.path)!.labels) byPath.get(pg.path)!.labels = pg.labels;
     seen.set(pg.app, byPath);
   }
   const dashboards = appNames.map((name) => {
@@ -125,6 +129,7 @@ export function gapsOf(m: AppMap, envs: Array<{ api_base_url: string | null }>):
   }
   for (const d of m.dashboards) {
     if (!d.pages.length) gaps.push({ id: `pages:${d.name}`, text: `No pages of ${d.name} seen yet: VeriQ doesn't know what the dashboard has.`, fix: "Run the dashboard checks once (Run now on the Runs tab, or a run from CI)." });
+    else if (!d.pages.some((p) => p.labels)) gaps.push({ id: `labels:${d.name}`, text: `VeriQ hasn't seen the headings and buttons of ${d.name}'s pages yet: its AI can't write test cases for them.`, fix: "Press Run now on the Runs tab, or send a run from CI. If this stays, the hosted runner or the CI workflow is older than the server: update it." });
   }
   if (!m.checks.length) gaps.push({ id: "runs", text: `No counted run in the last ${WINDOW_DAYS} days: the map has no pages and no checks yet.`, fix: "Press Run now on the Runs tab, or send a run from CI." });
   return gaps;

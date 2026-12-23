@@ -16,7 +16,9 @@ export type DesignPart = { area: string; name: string } & ({ kind: "api"; routes
 export interface DesignArea {
   id: string; kind: "api" | "page"; name: string; app: string | null;
   /** Routes of the module (1 for a page), and for how many VeriQ knows the fields or the labels */
-  size: number; known: number; parts: number;
+  size: number; known: number;
+  /** AI calls it takes; 0 for a page whose labels aren't known, which can't be chosen */
+  parts: number;
 }
 
 export const DESIGN_RULES = {
@@ -57,9 +59,10 @@ export function planParts(m: AppMap): { areas: DesignArea[]; parts: DesignPart[]
     areas.push({ id: area, kind: "api", name: module, app: null, size: routes.length, known: routes.filter((r) => r.fields?.length || readable(r).length).length, parts: groups.length });
   }
   for (const d of m.dashboards) for (const p of fixedPages(m, d.name)) {
-    const area = `page:${d.name}:${p.path}`;
-    parts.push({ area, name: `${d.name} ${p.path}`, kind: "page", app: d.name, path: p.path });
-    areas.push({ id: area, kind: "page", name: p.path, app: d.name, size: 1, known: labelsOf(p).length ? 1 : 0, parts: 1 });
+    // Without its labels a model could only guess what the page shows
+    const area = `page:${d.name}:${p.path}`, known = labelsOf(p).length ? 1 : 0;
+    if (known) parts.push({ area, name: `${d.name} ${p.path}`, kind: "page", app: d.name, path: p.path });
+    areas.push({ id: area, kind: "page", name: p.path, app: d.name, size: 1, known, parts: known });
   }
   return { areas, parts };
 }
@@ -90,7 +93,7 @@ const EXAMPLE_API = JSON.stringify({ cases: [{
 }], manual: [] });
 const EXAMPLE_PAGE = JSON.stringify({ cases: [{
   title: "The rooms page shows its table", why: "Staff can't work without the list", expected: "The page shows the heading Rooms and the column Price", severity: "high",
-  steps: [{ do: "open", page: "P1", text: "" }, { do: "see", page: "none", text: "Rooms" }, { do: "see", page: "none", text: "Price" }],
+  steps: [{ do: "open", page: "P1" }, { do: "see", text: "Rooms" }, { do: "see", text: "Price" }],
 }], manual: [{ title: "Filtering by floor leaves only that floor's rooms", why: "Staff give guests the wrong room otherwise", expected: "Only rooms of floor 2 are left", severity: "medium", steps: ["Open Rooms", "Choose floor 2 in the filter", "Compare the list with the floor plan"] }] });
 
 const SYSTEM = "You are a careful software tester. You write test cases for one part of an app, using only the facts you are given. You never invent a route, an account, a field, a button or a rule. Fewer good test cases are better than many weak ones. Answer only with JSON.";
@@ -104,6 +107,7 @@ export function askAbout(c: Context): Asked | null {
   return c.part.kind === "api" ? askAboutRoutes(c, c.part) : askAboutPage(c, c.part);
 }
 
+const oneOf = (names: string[]) => z.enum([...new Set(names)] as [string, ...string[]]);
 const severity = z.enum(["critical", "high", "medium", "low"]);
 // No length limits here: some model servers are very slow with them. Longer texts are cut when read.
 const about = { title: z.string(), why: z.string(), expected: z.string(), severity };
@@ -141,15 +145,18 @@ function askAboutRoutes(c: Context, part: Extract<DesignPart, { kind: "api" }>):
     `Example for another app:`, EXAMPLE_API, "",
     `Write at most ${DESIGN_RULES.casesPerPart} test cases for ${part.name}.`,
   ].join("\n");
+  // "none" gives a model that has to name a field, but has none to name, a way out
+  const takes = oneOf(["none", ...routes.flatMap((r) => (r.fields ?? []).map((f) => f.name))]), answers = oneOf(["none", ...routes.flatMap((r) => readable(r).map((a) => a.path))]);
   const schema = z.object({
     cases: z.array(z.object({ ...about, steps: z.array(z.object({
       route: z.enum([...refs.keys()] as [string, ...string[]]), as: z.enum(["nobody", ...accounts]), id: z.enum(["none", "unknown", "step1", "step2", "step3"]),
-      send: z.array(z.object({ field: z.string(), value: z.string() })).max(15), answer: z.enum(Object.keys(ANSWERS) as [keyof typeof ANSWERS]),
-      check: z.array(z.object({ field: z.string(), rule: z.enum(RULES), value: z.string() })).max(5),
+      send: z.array(z.object({ field: takes, value: z.string() })).max(15), answer: z.enum(Object.keys(ANSWERS) as [keyof typeof ANSWERS]),
+      check: z.array(z.object({ field: answers, rule: z.enum(RULES), value: z.string() })).max(5),
     })).min(1).max(5) })).max(DESIGN_RULES.casesPerPart),
     manual,
   });
-  const read = (x: { steps: ApiStep[] }): Partial<TestCaseInput> => {
+  const read = (written: { steps: ApiStep[] }): Partial<TestCaseInput> => {
+    const x = { steps: written.steps.map((s) => ({ ...s, send: s.send.filter((f) => f.field !== "none"), check: s.check.filter((f) => f.field !== "none") })) };
     const saves: Array<Record<string, string>> = x.steps.map(() => ({}));
     let proves = false;
     const steps = x.steps.map((s, i) => {
@@ -294,51 +301,55 @@ function assertionFor(r: Route, k: ApiStep["check"][number], n: number): Asserti
 
 /** Buttons that can change data by themselves: a case only looks, so it doesn't press them */
 const CHANGES = /\b(?:save|submit|create|add|new|delete|remove|update|edit|confirm|approve|reject|send|pay|refund|publish|import|upload|invite|block|activate|deactivate|enable|disable|reset|log ?out|sign ?out)\b/i;
-interface PageStep { do: "open" | "see" | "not_see" | "click" | "on_page"; page: string; text: string }
+type PageStep = { do: "open"; page: string } | { do: "on_page"; page: string } | { do: "see"; text: string } | { do: "click"; text: string }
 
 function askAboutPage(c: Context, part: Extract<DesignPart, { kind: "page" }>): Asked | null {
   const all = fixedPages(c.map, part.app), main = all.find((p) => p.path === part.path);
-  if (!main) return null;
+  if (!main || !labelsOf(main).length) return null;
   const refs = new Map([main, ...all.filter((p) => p !== main).slice(0, 11)].map((p, i) => [`P${i + 1}`, p]));
   const l = main.labels, lines = (name: string, v: string[] | undefined) => (v?.length ? [`  ${name}: ${v.map((x) => `"${x}"`).join(", ")}`] : []);
   const buttons = (l?.buttons ?? []).filter((b) => !CHANGES.test(b));
+  const headings = [...refs.values()].slice(1).flatMap((p) => p.labels?.headings.slice(0, 1) ?? []);
   const prompt = [
     `App: ${c.map.project.name}. Dashboard: ${part.app}. Page: ${part.path}.`, "", ...shared(c),
-    `The page P1 ${part.path} shows:`, ...(labelsOf(main).length ? [...lines("headings", l?.headings), ...lines("buttons that change nothing", buttons), ...lines("fields", l?.fields), ...lines("table columns", l?.columns)] : ["  (not known)"]), "",
+    `The page P1 ${part.path} shows:`, ...lines("headings", l?.headings), ...lines("buttons that change nothing", buttons), ...lines("fields", l?.fields), ...lines("table columns", l?.columns), "",
     ...(refs.size > 1 ? ["Other pages:", ...[...refs].slice(1).map(([ref, p]) => `${ref} ${p.path}${p.labels?.headings[0] ? `, with the heading "${p.labels.headings[0]}"` : ""}`), ""] : []),
     "The browser is logged in already. A step is one of:",
-    `- "open" a "page"`, `- "see" or "not_see" a "text": a heading, button, field or column listed above, exactly as written`,
-    `- "click" a "text": one of the buttons that change nothing`, `- "on_page": the browser is now on "page"`,
-    `Use "none" for "page" and "" for "text" where they don't apply. Start with "open".`, MANUAL_RULE, "",
+    `- "open" a "page"`, `- "see" a "text": a heading, button, field or column listed above`,
+    ...(buttons.length ? [`- "click" a "text": one of the buttons that change nothing`, `- "on_page": after a click, the browser is now on "page"`] : []),
+    `Good test cases: the parts a user needs for one job on this page are all there; a click brings what it should.`,
+    `Don't test that something unexpected or wrong is missing.`, MANUAL_RULE, "",
     "Example for another app:", EXAMPLE_PAGE, "", `Write at most 2 test cases for ${part.path}.`,
   ].join("\n");
-  const schema = z.object({
-    cases: z.array(z.object({ ...about, steps: z.array(z.object({ do: z.enum(["open", "see", "not_see", "click", "on_page"]), page: z.enum(["none", ...refs.keys()]), text: z.string() })).min(2).max(8) })).max(2),
-    manual,
-  });
+  // Each kind of step can only name what fits it, so a small model has nothing to invent
+  const pages = z.enum([...refs.keys()] as [string, ...string[]]);
+  const step = z.union([
+    z.object({ do: z.literal("open"), page: pages }),
+    z.object({ do: z.literal("see"), text: oneOf([...labelsOf(main), ...headings]) }),
+    ...(buttons.length ? [z.object({ do: z.literal("click"), text: oneOf(buttons) }), z.object({ do: z.literal("on_page"), page: pages })] : []),
+  ]);
+  const schema = z.object({ cases: z.array(z.object({ ...about, steps: z.array(step).min(2).max(8) })).max(2), manual });
   const read = (x: { steps: PageStep[] }): Partial<TestCaseInput> => {
-    const texts = new Set([...refs.values()].flatMap(labelsOf));
-    let on: Page | undefined, moved = false;
-    const steps = x.steps.map((s, i) => {
-      if (s.do === "open" || s.do === "on_page") {
-        const p = refs.get(s.page);
-        if (!p) throw new Refused(`step ${i + 1} doesn't say which page`);
-        if (s.do === "open") { on = p; moved = false; return { do: "open", path: p.path }; }
-        if (!moved) throw new Refused(`step ${i + 1} checks the page right after opening it`);
-        return { do: "atPath", path: p.path };
+    let on = main, moved = false;
+    // The browser starts on no page: the one this is about, unless the first step says another
+    const asked: PageStep[] = x.steps[0].do === "open" ? x.steps : [{ do: "open", page: "P1" }, ...x.steps];
+    const steps = asked.map((s, i) => {
+      const n = i + 1;
+      if (s.do === "open") { on = refs.get(s.page)!; moved = false; return { do: "open", path: on.path }; }
+      if (s.do === "on_page") {
+        if (!moved) throw new Refused(`step ${n} checks the page right after opening it`);
+        return { do: "atPath", path: refs.get(s.page)!.path };
       }
-      if (!on) throw new Refused("it doesn't start by opening a page");
       if (s.do === "click") {
-        if (!on.labels?.buttons.includes(s.text) || moved) throw new Refused(`step ${i + 1} clicks "${clip(s.text, 60)}", which isn't a button VeriQ saw on that page`);
-        if (CHANGES.test(s.text)) throw new Refused(`step ${i + 1} clicks "${s.text}", which could change data`);
+        if (!on.labels?.buttons.includes(s.text) || moved) throw new Refused(`step ${n} clicks "${clip(s.text, 60)}", which isn't a button VeriQ saw on that page`);
         moved = true;
         return { do: "click", on: { role: "button", name: s.text } };
       }
-      if (!texts.has(s.text)) throw new Refused(`step ${i + 1} looks for "${clip(s.text, 60)}", which VeriQ hasn't seen in this dashboard`);
-      if (!moved && labelsOf(on).includes(s.text) !== (s.do === "see")) throw new Refused(`step ${i + 1} contradicts what VeriQ saw on ${on.path}: "${s.text}" is ${s.do === "see" ? "not there" : "there"}`);
-      return { do: s.do === "see" ? "see" : "notSee", text: s.text };
+      // What a click brings isn't known; what a page shows when it opens is
+      if (!moved && !labelsOf(on).includes(s.text)) throw new Refused(`step ${n} looks for "${clip(s.text, 60)}" on ${on.path}, where VeriQ hasn't seen it`);
+      return { do: "see", text: s.text };
     });
-    if (!steps.some((s) => s.do === "see" || s.do === "notSee" || s.do === "atPath")) throw new Refused("it checks nothing");
+    if (!steps.some((s) => s.do === "see" || s.do === "atPath")) throw new Refused("it checks nothing");
     return { kind: "browser", app: part.app, writes: false, steps, source: [{ kind: "page", ref: clip(`${part.app} ${part.path}`, 300) }] } as Partial<TestCaseInput>;
   };
   return { system: SYSTEM, prompt, schema, read: (a) => readCases(a, c, read) };

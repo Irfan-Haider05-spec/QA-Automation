@@ -56,6 +56,8 @@ TestDesignerRouter.post("/", auth(...MANAGE), validate({ body: z.object({ areas:
     if (busy) throw conflict("The AI is already writing test cases for this project");
     const plan = planParts(await buildAppMap(q, projectId)), wanted = new Set(areas);
     if ([...wanted].some((a) => !plan.areas.some((x) => x.id === a))) throw badRequest("The App map changed: choose again what to write test cases for");
+    const blind = plan.areas.find((a) => wanted.has(a.id) && !a.parts);
+    if (blind) throw badRequest(`VeriQ hasn't seen the headings and buttons of ${blind.name} yet: press Run now on the Runs tab first`);
     const parts = plan.parts.filter((p) => wanted.has(p.area));
     if (parts.length > DESIGN_RULES.maxParts) throw badRequest(`That is ${parts.length} parts, and one request takes at most ${DESIGN_RULES.maxParts}: choose fewer`);
     const [row] = await q<{ id: string }>("insert into design_jobs (org_id, project_id, created_by, notes, parts) values (app_org(), $1, $2, $3, $4) returning id", [projectId, req.user!.id, notes || null, JSON.stringify(parts)]);

@@ -82,7 +82,7 @@ test("after a run from CI: routes with who may call them, roles, pages seen and 
   assert.deepEqual(admin.pages.map((p) => [p.path, p.template, p.status]), [["/orders", "/orders", 200], ["/orders/42", "/orders/:id", 404]]);
   assert.ok(m.checks.some((c) => c.plugin === "web-crawl" && c.name === "Dashboard crawl" && c.lastStatus === "passed"));
   // Gaps now: a role no account has, and a tenant pair whose attacker isn't a test account
-  assert.deepEqual(m.gaps.map((g) => g.id), ["role:SUPER_ADMIN", "tenancy"]);
+  assert.deepEqual(m.gaps.map((g) => g.id), ["role:SUPER_ADMIN", "tenancy", "labels:admin"]);
   assert.match(m.gaps[1].text, /merchantB isn't a test account/);
 });
 
@@ -104,6 +104,11 @@ test("names and types of what routes take and answer, and what pages show; the n
   assert.deepEqual(route("/api/v1/health").answer, [{ path: "ok", type: "boolean" }], "from the run before, which still saw it");
   assert.ok(!("fields" in route("/api/v1/health")) && !("answer" in route("/api/v1/products/import")), "unknown stays unknown");
   assert.deepEqual(m.dashboards[0].pages.find((p) => p.path === "/orders")!.labels, labels);
+  // A later run that saw the page but no labels (an older runner) doesn't hide them
+  assert.equal((await send([orders].map((x) => ({ ...x, fields: [{ path: "data[].id", type: "string" }] })), { headings: [], buttons: [], fields: [], columns: [] })).status, 201);
+  const later = await map();
+  assert.deepEqual(later.dashboards[0].pages.find((p) => p.path === "/orders")!.labels, labels);
+  assert.ok(m.gaps.every((g) => !g.id.startsWith("labels:")));
   // A value sent along isn't kept
   assert.equal((await send([{ ...orders, fields: [{ path: "data[].id", type: "string", value: "42-secret" }] }])).status, 201);
   assert.deepEqual((await api.db.raw("select 1 from plugin_results where answers::text like '%42-secret%'")), []);

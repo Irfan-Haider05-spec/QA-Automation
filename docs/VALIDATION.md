@@ -1,5 +1,30 @@
 # VeriQ validation and fixes
 
+## The Test Designer's first real run: 26 ideas, 0 drafts — 23 December 2026
+
+**Seen:** on Rewaldo's admin dashboard the operator's Qwen 2.5 7B wrote 26 cases for 13 pages and VeriQ
+left out all of them ("Audit Logs", which VeriQ hasn't seen).
+
+**Cause:** the App map had the pages but none of their headings and buttons. VeriQ asked the model
+anyway, telling it the labels weren't known, so it could only guess. The form let it write any text.
+
+**Fixed:**
+- A page without known labels can't be chosen, in the dialog and in the API, with what to do. The App
+  map lists it as a gap.
+- The form holds the names: the model picks headings, buttons and fields from the page's or route's own
+  list. Buttons that change data aren't on it. The step "text is not there" is gone: it led only to
+  cases like "no unexpected element".
+- The crawl looks again, up to 3 seconds, when an app is still showing a spinner.
+- A run without labels (an older runner) no longer hides labels an earlier run saw.
+- The row of tabs shows a thin scrollbar only when it is needed.
+
+**Tests:** engine 370 passed, 2 failed (the known ones: Firefox and WebKit aren't installed here), 8
+skipped; API 230/230 on PostgreSQL 16, 229 and 1 skipped on PGlite; runner 17/17; self-test and Action
+test pass; dashboard e2e 102 passed, 1 skipped; 14 of 14 mutation checks caught.
+
+**Not covered:** why Rewaldo's labels were missing (no run after the update, or a runner that wasn't
+rebuilt) can only be seen on the live server, and so can how good the model's cases are with labels.
+
 ## The Test Designer: AI that writes draft test cases — 23 December 2026
 
 **Why:** writing test cases takes the time teams don't have. A small model can help only if it can't
