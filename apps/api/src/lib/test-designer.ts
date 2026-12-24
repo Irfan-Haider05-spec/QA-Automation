@@ -53,7 +53,18 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 /** Routes a case can call: not the login (every case logs in), the health check, or file uploads */
 const usable = (m: AppMap) => (m.api?.routes ?? []).filter((r) => !r.multipart && r.path !== m.api!.login.path && !r.path.endsWith(m.api!.healthPath) && !/\/(?:logout|refresh(?:-token)?)$/i.test(r.path));
 /** Pages with a fixed address: one with an id in it exists only as long as its record does */
-const fixedPages = (m: AppMap, app: string) => (m.dashboards.find((d) => d.name === app)?.pages ?? []).filter((p) => p.path === p.template && (p.status ?? 200) < 400);
+function fixedPages(m: AppMap, app: string): Page[] {
+  const pages = (m.dashboards.find((d) => d.name === app)?.pages ?? []).filter((p) => p.path === p.template && (p.status ?? 200) < 400);
+  // The title and menu around every page: seeing them says nothing about the page itself
+  const labelled = pages.filter((p) => labelsOf(p).length), onPages = new Map<string, number>();
+  for (const p of labelled) for (const l of new Set(labelsOf(p))) onPages.set(l, (onPages.get(l) ?? 0) + 1);
+  const around = (l: string) => labelled.length >= 3 && onPages.get(l)! > labelled.length * 0.8;
+  return pages.map((p) => {
+    if (!p.labels || labelsOf(p).every(around)) return p;
+    const own = (v: string[]) => v.filter((l) => !around(l));
+    return { ...p, labels: { headings: own(p.labels.headings), buttons: own(p.labels.buttons), fields: own(p.labels.fields), columns: own(p.labels.columns) } };
+  });
+}
 
 export function planParts(m: AppMap): { areas: DesignArea[]; parts: DesignPart[] } {
   const areas: DesignArea[] = [], parts: DesignPart[] = [];

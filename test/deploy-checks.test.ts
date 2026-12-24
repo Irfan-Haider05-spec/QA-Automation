@@ -51,7 +51,7 @@ test('waits while the deploy builds, then passes once it has finished twice in a
   assert.equal(r.message, 'Deployed: Workers Builds: web-staging');
   assert.equal(gh.polls(), 5, 'one extra poll confirms nothing else started');
   assert.equal(gh.calls[0].auth, 'Bearer ghs_test');
-  assert.match(gh.calls[0].url, /^https:\/\/api\.github\.com\/repos\/acme\/web\/commits\/a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2\/check-runs\?per_page=100&page=1$/);
+  assert.match(gh.calls[0].url, /^https:\/\/api\.github\.com\/repos\/acme\/web\/commits\/a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2\/check-runs\?filter=all&per_page=100&page=1$/);
   assert.ok(lines.some((l) => l.includes('Workers Builds: web-staging (in_progress)')));
 });
 
@@ -64,12 +64,66 @@ test('a pattern that also matches this workflow\'s own job never waits on it', a
 
 test('a failed or cancelled deploy stops the wait at once', async () => {
   for (const conclusion of ['failure', 'cancelled', 'timed_out']) {
-    const { result, gh } = run([[cf(10, 'Workers Builds: web-staging', 'completed', conclusion), cf(11, 'Workers Builds: api-staging', 'in_progress')]], '*staging*');
+    const { result, gh } = run([[cf(10, 'Vercel: web-staging', 'completed', conclusion), cf(11, 'Vercel: api-staging', 'in_progress')]], '*staging*');
     const r = await result;
     assert.equal(r.ok, false);
-    assert.equal(r.message, `Deploy check "Workers Builds: web-staging" ended with ${conclusion}: not testing the previous deploy.`);
+    assert.equal(r.message, `Deploy check "Vercel: web-staging" ended with ${conclusion}: not testing the previous deploy.`);
     assert.equal(gh.polls(), 1);
   }
+});
+
+// Cloudflare: every build of a Worker has the same check name (seen on Rewaldo's staging, December 2026)
+const WB = 'Workers Builds: rewaldo-staging-business', DASH = 'https://dash.cloudflare.com/acc/workers/services/view/rewaldo-staging-business/production';
+const wb = (id: number, status: string, conclusion: string | null = null, over: Partial<CheckRun> = {}): CheckRun => ({ id, name: WB, status, conclusion, details_url: `${DASH}/builds/b${id}`, ...over });
+const preview = (id: number, status: string, conclusion: string | null = null) => wb(id, status, conclusion, { details_url: `${DASH}/previews/dev/builds/b${id}` });
+const ok = 'success', bad = 'failure', done = 'completed';
+
+test('Cloudflare: a commit that one build deployed is tested, also when a later build of the same name failed', async () => {
+  const { result, lines } = run([[wb(10, done, ok), wb(12, done, bad)]], '*staging*');
+  const r = await result;
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.matched[0].id, 10);
+  assert.equal(lines.filter((l) => l.includes("deployed this commit") && l.includes('/builds/b12')).length, 1, lines.join('\n'));
+});
+
+test('Cloudflare: while another build of the commit runs, the site may still change: it is waited for', async () => {
+  const { result, gh } = run([[wb(10, done, ok), wb(12, 'in_progress')], [wb(10, done, ok), wb(12, 'in_progress')], [wb(10, done, ok), wb(12, done, ok)]], '*staging*');
+  const r = await result;
+  assert.deepEqual([r.ok, r.matched[0].id, gh.polls()], [true, 12, 4]);
+});
+
+test('Cloudflare: a failure waits a minute for another build of the same commit, then counts', async () => {
+  const later = await run([[wb(10, done, bad)], [wb(10, done, bad), wb(11, 'queued')], [wb(10, done, bad), wb(11, 'in_progress')], [wb(10, done, bad), wb(11, done, ok)]], '*staging*');
+  assert.equal((await later.result).ok, true);
+  const alone = run([[wb(10, done, bad)]], '*staging*'), r = await alone.result;
+  assert.equal(r.ok, false);
+  assert.equal(r.message, `Deploy check "${WB}" ended with failure: not testing the previous deploy.`);
+  assert.equal(r.failed?.details_url, `${DASH}/builds/b10`);
+  assert.equal(alone.elapsed(), 60_000);
+  assert.ok(alone.lines.some((l) => l.includes('failure, waiting for another build')));
+  const short = await run([[wb(10, done, bad)]], '*staging*', 30_000).result;
+  assert.match(short.message, /ended with failure/, 'a short timeout still says what failed');
+  const both = await run([[wb(10, done, bad), wb(11, done, 'cancelled')]], '*staging*').result;
+  assert.match(both.message, /ended with cancelled: not testing the previous deploy\. None of the 2 builds of this commit deployed it\.$/);
+});
+
+test('Cloudflare: a preview that passed never hides a deploy that failed, nor one that is still running', async () => {
+  for (const p of [preview(12, done, ok), wb(12, done, ok, { output: { summary: '**Build ID:** b12\n\n**Preview URL:** https://x.workers.dev' } })]) {
+    assert.equal((await run([[wb(10, done, bad), p]], '*staging*').result).ok, false);
+    const { result, gh } = run([[p], [p, wb(10, 'in_progress')], [p, wb(10, done, ok)]], '*staging*');
+    const r = await result;
+    assert.deepEqual([r.ok, r.matched[0].id, gh.polls()], [true, 10, 4]);
+  }
+  // A deploy's own summary has no preview address
+  assert.equal((await run([[wb(10, done, ok, { output: { summary: 'Build ID: b10\nVersion ID: v' } }), preview(12, done, bad)]], '*staging*').result).ok, true);
+});
+
+test('Cloudflare: an environment that is a preview is tested once nothing else shows up', async () => {
+  const { result, elapsed, lines } = run([[preview(10, done, ok)]], '*staging*');
+  assert.equal((await result).ok, true);
+  assert.ok(elapsed() >= 120_000 && elapsed() <= 150_000, String(elapsed()));
+  assert.ok(lines.some((l) => l.includes('only a preview so far')));
+  assert.equal((await run([[preview(10, done, bad)]], '*staging*').result).ok, false);
 });
 
 test('a re-run that passes replaces the failed run of the same check', async () => {

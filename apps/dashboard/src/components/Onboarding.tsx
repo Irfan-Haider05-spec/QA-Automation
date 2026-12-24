@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { useNewProject } from "../lib/newProject";
 
 interface Status {
   steps: Record<"project" | "environment" | "verified" | "accounts" | "connected" | "firstRun" | "notifications" | "team", boolean>;
@@ -16,13 +17,14 @@ const hiddenKey = (orgId: string) => `qa.onboarding.hidden.${orgId}`;
 export function Onboarding({ orgId }: { orgId: string }) {
   const q = useQuery({ queryKey: ["org", orgId, "onboarding"], queryFn: () => api<Status>("GET", `/orgs/${orgId}/onboarding`) });
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hiddenKey(orgId)) === "1"; } catch { return false; } });
+  const newProject = useNewProject();
   const s = q.data;
   if (!s || hidden || s.done === s.total) return null;
   const o = `/o/${orgId}`;
   const p = s.firstProjectId ? `${o}/projects/${s.firstProjectId}` : null;
-  const inProject = (tab: string) => (p ? `${p}/${tab}` : `${o}/projects?new=1`);
+  const inProject = (tab: string) => (p ? `${p}/${tab}` : newProject);
   const items: Array<{ key: keyof Status["steps"]; title: string; why: string; to: string }> = [
-    { key: "project", title: "Create a project", why: "One codebase you want tested: its API, dashboards or app.", to: `${o}/projects?new=1` },
+    { key: "project", title: "Create a project", why: "One codebase you want tested: its API, dashboards or app.", to: newProject },
     { key: "environment", title: "Add an environment", why: "Where the app runs: your staging or free-hosting URL (Vercel, Render…), or http://127.0.0.1:<port> if it isn't hosted yet (it then runs in GitHub for each test). For a frontend, each dashboard's URL and login page.", to: inProject("environments") },
     { key: "verified", title: "Verify the domain (runs from VeriQ only)", why: "A DNS record or a file proves it's yours. Only runs started from VeriQ need it; tests from GitHub and an app that runs in GitHub don't.", to: inProject("environments") },
     { key: "accounts", title: "Store the test accounts", why: "Logins for each role; each dashboard logs in as one of them. Encrypted, handed to runs, never shown again. Then press Check setup on the environment: it says what is still missing.", to: inProject("environments") },

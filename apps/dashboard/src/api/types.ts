@@ -1,4 +1,4 @@
-import type { ApiKeyScope, CodeRule, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger, TestCaseKind, TestCaseSpec, TestCaseState } from "@qa/shared";
+import type { ApiKeyScope, CodeRule, HostedSuite, NotifyEvent, ProjectSetup, Role, Severity, IssueStatus, RunTrigger, TestCaseKind, TestCaseSpec, TestCaseState } from "@qa/shared";
 export type { ApiKeyScope, HostedSuite, NotifyEvent, Role, Severity, IssueStatus, RunTrigger };
 
 export interface User { id: string; email: string; name: string; emailVerified?: boolean }
@@ -11,6 +11,8 @@ export interface Project {
   id: string; name: string; clientId: string | null; clientName: string | null; repoUrl: string | null; stack: string;
   createdAt: string; updatedAt: string; lastRun: RunMini | null; recentRuns: RunMini[]; openIssues: number; openCritical: number;
   githubRepo?: string | null; githubPrUrl?: string | null;
+  /** Started in the setup wizard and no run yet */
+  settingUp?: boolean;
   /** A fresh start: runs count from this moment; earlier runs are hidden by default */
   countedFrom: string | null; countedFromNote: string | null; countedFromBy: string | null;
   environments?: Array<{ id: string; name: string; apiBaseUrl: string | null; disposable: boolean; verifiedAt: string | null }>;
@@ -94,6 +96,13 @@ export interface TestDesigner {
 
 /** Check setup (Environments tab): one row per thing an environment needs, with its fix */
 export type SetupStatus = "ok" | "warn" | "fail" | "info" | "wait";
+export interface ProjectSetupState {
+  setup: ProjectSetup;
+  /** Once the pull request is open; pullRequest is null when GitHub couldn't be asked */
+  connection: { repo: string; pullRequestUrl: string | null; connectedAt: string; pullRequest: "open" | "merged" | "closed" | null } | null;
+  /** The latest run of each environment since then */
+  runs: Array<{ id: string; environmentId: string | null; status: RunStatus; envError: string | null; createdAt: string; issues: number }>;
+}
 export interface SetupRow { id: string; title: string; status: SetupStatus; detail: string; fix?: string; where?: "edit" | "verify" | "accounts" | "ci" | "uptime" | "server" }
 export interface SetupCheck {
   checkedAt: string | null; rows: SetupRow[]; summary: { fail: number; warn: number; wait: number };

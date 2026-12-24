@@ -72,9 +72,9 @@ GitHub → your organization (or your account) → **Settings → Developer sett
 
 | Permission | Access | Why |
 |---|---|---|
-| Contents | Read and write | the setup branch and its two files |
+| Contents | Read and write | read the app's setup; the setup branch and its files |
 | Workflows | Read and write | GitHub requires it to add a file under `.github/workflows/` |
-| Pull requests | Read and write | open the setup pull request |
+| Pull requests | Read and write | open the setup pull request, see when it is merged |
 | Secrets | Read and write | set `QA_PLATFORM_API_KEY` (encrypted with the repository's key) |
 | Variables | Read and write | set `QA_STAGING_URL` |
 | Metadata | Read-only | mandatory |

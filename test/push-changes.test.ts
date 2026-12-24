@@ -41,6 +41,13 @@ test('the setup merge (only the workflow and the config): test what is deployed 
   assert.equal(calls[0].auth, 'Bearer ghs_test');
 });
 
+test("the domain's proof in the setup merge changes nothing in the app; a file that only looks like it does", async () => {
+  const setup = [{ filename: '.github/workflows/qa.yml' }, { filename: 'qa.config.ts' }];
+  assert.equal((await run([...setup, { filename: 'admin/public/.well-known/qa-verification.txt' }]).result).appChanged, false);
+  assert.equal((await run([...setup, { filename: 'admin/public/.well-known/other.txt' }]).result).appChanged, true);
+  assert.equal((await run([...setup, { filename: 'admin/public/x.well-known/qa-verification.txt' }]).result).appChanged, true);
+});
+
 test('any app file in the push waits for the deploy', async () => {
   const r = await run([{ filename: 'qa.config.ts' }, { filename: 'admin-dashboard-frontend/src/App.tsx' }]).result;
   assert.equal(r.appChanged, true);

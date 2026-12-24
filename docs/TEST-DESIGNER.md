@@ -81,6 +81,9 @@ The dialog's result lists every idea that was left out, with the reason:
 - It needs two ids in one path.
 - On a page: it looks for something VeriQ hasn't seen there, or checks nothing.
 
+Titles and menus that stand on nearly every page are left out of what the model sees: checking them says
+nothing about one page.
+
 Buttons that could change data are never offered to the model: cases for pages only look.
 
 Cases that send data run only on an environment marked disposable, like all test cases.

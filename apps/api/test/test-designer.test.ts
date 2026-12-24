@@ -196,6 +196,20 @@ test("a page whose labels aren't known is never asked about", () => {
   assert.equal(askAbout({ map: blind, part: pagePart, notes: null, titles: [] }), null);
 });
 
+test("what stands on every page says nothing about one of them", () => {
+  const app = structuredClone(map), of = (path: string, heading: string, button: string) => ({ path, template: path, status: 200, lastSeen: map.generatedAt, labels: { headings: ["Admin Dashboard", heading], buttons: [button, "Menu"], fields: [], columns: [] } });
+  app.dashboards[0].pages = [of("/orders", "Orders", "Filter"), of("/audit-logs", "Audit Logs", "Refresh"), of("/users", "Users", "Filter")];
+  const { prompt, schema } = askAbout({ map: app, part: pagePart, notes: null, titles: [] })!;
+  assert.ok(!/Admin Dashboard|Menu/.test(prompt) && prompt.includes('P2 /audit-logs, with the heading "Audit Logs"') && prompt.includes('"Filter"'));
+  const sees = (text: string) => schema.safeParse({ rules: [], cases: [{ ...about, steps: [{ do: "open", page: "P1" }, { do: "see", text }] }], manual: [] }).success;
+  assert.deepEqual([sees("Orders"), sees("Admin Dashboard")], [true, false]);
+  // With two pages nobody can tell; and a page with nothing else keeps what it has
+  app.dashboards[0].pages.pop();
+  assert.ok(askAbout({ map: app, part: pagePart, notes: null, titles: [] })!.prompt.includes("Admin Dashboard"));
+  app.dashboards[0].pages = [of("/a", "A", "B"), of("/b", "C", "D"), of("/c", "E", "F"), of("/d", "G", "H"), of("/e", "I", "J"), { ...of("/orders", "x", "y"), labels: { headings: ["Admin Dashboard"], buttons: [], fields: [], columns: [] } }];
+  assert.equal(planParts(app).areas.find((a) => a.name === "/orders")!.known, 1);
+});
+
 test("fields too can only be chosen; none is a way out", () => {
   const spec = api1([{ route: "R1", send: { none: "" }, check: [["none", "exists"], ["count", "exists"]] }]);
   assert.deepEqual([spec.steps[0].request.query, spec.steps[0].expect.json.length], [undefined, 1]);

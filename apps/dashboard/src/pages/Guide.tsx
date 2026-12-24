@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useCurrentOrg } from "../lib/org";
+import { useNewProject } from "../lib/newProject";
 import { startTour } from "../components/Tour";
 import { PLATFORM_URL } from "../api/client";
 import { useGitHub } from "../api/queries";
@@ -9,8 +10,9 @@ const Ui = ({ children }: { children: string }) => <b>{children}</b>;
 
 /** In-app integration guide: how to put VeriQ on a project, end to end. */
 export function GuidePage() {
-  const { orgId, can } = useCurrentOrg();
+  const { orgId, can, role } = useCurrentOrg();
   const github = useGitHub(orgId).data?.enabled;
+  const newProject = useNewProject(), wizard = github && (role === "owner" || role === "admin");
   return (
     <div className="page guide">
       <div className="page-head">
@@ -63,6 +65,18 @@ export function GuidePage() {
       <section className="panel" aria-labelledby="fast-h" data-testid="guide-fast-path">
         <div className="panel-head"><h2 id="fast-h">{github ? "Fastest: connect a GitHub repository" : "Set up a project on this platform"}</h2></div>
         <div className="panel-body">
+          {wizard && (
+            <>
+              <p><Link to={newProject}>New project</Link> takes you from the repository to the first run on one page:</p>
+              <ol className="steps">
+                <li><Ui>Repository</Ui>: pick it. VeriQ reads the <Ui>Branch that deploys to staging</Ui>, the apps, their login pages and the roles in the code; change what isn't right.</li>
+                <li><Ui>Address</Ui>: give staging's URL. <Ui>Check and continue</Ui> opens it at once and says what is wrong when it doesn't answer.</li>
+                <li><Ui>Test accounts</Ui>: a login, its password and its role. <Ui>Try the login now</Ui> needs the domain verified; otherwise the first run logs in.</li>
+                <li><Ui>Pull request</Ui>: <Ui>Open setup pull request</Ui>. For a frontend it can also prove the domain is yours. Merge it, and the page follows it to the first run.</li>
+              </ol>
+              <p>Leave whenever you like: the project shows <Ui>Continue setup</Ui> until its first run. A frontend and its backend are two projects of the same client. The same setup, step by step on the project's own tabs:</p>
+            </>
+          )}
           <ol className="steps">
             <li>
               {can("projects.create") ? <><Link to={`/o/${orgId}/projects?new=1`}>Create the project</Link></> : <>Ask an admin to create the project</>} and pick

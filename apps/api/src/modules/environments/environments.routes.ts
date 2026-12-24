@@ -18,8 +18,8 @@ import { isLoopbackUrl } from "@qa/shared";
 
 export const EnvironmentsRouter = Router({ mergeParams: true });
 
-const zUrl = z.string().url().max(500).refine((u) => /^https?:\/\//.test(u), "must start with http:// or https://");
-const zWebApp = z.object({ name: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/), baseUrl: zUrl, loginPath: z.string().max(200).default("/login"), account: z.string().max(60).optional() });
+export const zUrl = z.string().url().max(500).refine((u) => /^https?:\/\//.test(u), "must start with http:// or https://");
+export const zWebApp = z.object({ name: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/), baseUrl: zUrl, loginPath: z.string().max(200).default("/login"), account: z.string().max(60).optional() });
 const zEnvBody = z.object({
   name: zName,
   apiBaseUrl: zUrl.nullable().optional(),

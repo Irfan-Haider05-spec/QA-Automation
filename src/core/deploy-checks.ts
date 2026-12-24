@@ -16,10 +16,12 @@
  *   environment's own words is not waited on, so a failed build of one dashboard doesn't stop
  *   the test of another. If, after a grace period, every matching check belongs to another
  *   environment, this environment has no check of its own and all of them are waited on.
+ * - Cloudflare reports every build of a Worker under one name: the deploy, the preview of another
+ *   branch at the same commit, a retry, a second build connection. See deployOf().
  */
 import picomatch from "picomatch";
 
-export interface CheckRun { id: number; name: string; status: string; conclusion: string | null; details_url?: string | null }
+export interface CheckRun { id: number; name: string; status: string; conclusion: string | null; details_url?: string | null; output?: { summary?: string | null } | null }
 
 export interface WaitChecksOptions {
   /** Comma-separated check names or patterns (* matches anything), case-insensitive */
@@ -59,6 +61,24 @@ export function otherEnvironmentWord(name: string, env: EnvironmentWords | undef
 const BAD = new Set(["failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"]);
 const NOT_DEPLOYED = new Set(["skipped", "neutral"]);
 const LISTED = 15;
+/** How long a failed Cloudflare build waits for another build of the same Worker to show up */
+const ANOTHER_BUILD_MS = 60_000;
+
+const isWorkersBuild = (r: CheckRun) => /^workers builds:/i.test(r.name);
+/** A preview says so in its link (…/production/previews/<name>/builds/<id>) or its summary; without either nobody can tell */
+const isPreview = (r: CheckRun) => /\/previews\/[^/]+\/builds\//.test(r.details_url ?? "") || /^\W*preview (?:alias )?url\b/im.test(r.output?.summary ?? "");
+
+/**
+ * The one build that tells whether this commit is live, out of all builds of one Worker for it.
+ * A running build is waited for. Then one that deployed counts, also when another one failed later:
+ * nothing takes a commit's deploy back but the deploy of another commit. Previews don't deploy; they
+ * count only when there is nothing else, for environments that are a preview.
+ */
+export function deployOf(builds: CheckRun[]): CheckRun {
+  const newest = [...builds].sort((a, b) => b.id - a.id);
+  const deploys = newest.filter((r) => !isPreview(r)), from = deploys.length ? deploys : newest;
+  return from.find((r) => r.status !== "completed") ?? from.find((r) => r.conclusion === "success") ?? from[0];
+}
 
 export function parseChecks(spec: string): { patterns: string[]; required: string[] } {
   const patterns = spec.split(",").map((s) => s.trim()).filter(Boolean);
@@ -83,6 +103,7 @@ export async function waitForChecks(o: WaitChecksOptions): Promise<WaitChecksRes
   const short = o.sha.slice(0, 7);
   const graceUntil = now() + (o.graceMs ?? 120_000);
   const skippedLogged = new Set<string>();
+  const failedSince = new Map<number, number>();
   let previous: string | null = null, lastLine = "", seen: string[] = [];
 
   while (true) {
@@ -99,12 +120,26 @@ export async function waitForChecks(o: WaitChecksOptions): Promise<WaitChecksRes
     if (runs) {
       seen = [...new Set(runs.filter((r) => !own || !r.details_url?.includes(own)).map((r) => r.name))];
       // Latest run per name (a re-run replaces the earlier one), never this workflow's own jobs
-      const latest = new Map<string, CheckRun>();
+      const latest = new Map<string, CheckRun>(), builds = new Map<string, CheckRun[]>();
       for (const r of runs) {
         if (own && r.details_url?.includes(own)) continue;
         if (!matchers.some((m) => m(r.name))) continue;
         const key = r.name.toLowerCase();
+        if (isWorkersBuild(r)) { builds.set(key, [...(builds.get(key) ?? []), r]); continue; }
         if (!latest.has(key) || latest.get(key)!.id < r.id) latest.set(key, r);
+      }
+      for (const [key, list] of builds) {
+        const r = deployOf(list), onlyPreviews = list.every(isPreview);
+        const failed = r.status === "completed" && !!r.conclusion && BAD.has(r.conclusion);
+        if (failed && !failedSince.has(r.id)) failedSince.set(r.id, now());
+        // The deploy may be queued a moment after a preview or another build of the same commit
+        const early = now() + pollMs <= deadline && (onlyPreviews ? now() < graceUntil : failed && now() - failedSince.get(r.id)! < ANOTHER_BUILD_MS);
+        latest.set(key, early ? { ...r, status: onlyPreviews ? "only a preview so far" : `${r.conclusion}, waiting for another build`, conclusion: null } : r);
+        const others = list.filter((x) => x.id !== r.id && x.status === "completed" && x.conclusion && BAD.has(x.conclusion));
+        if (!early && r.conclusion === "success" && others.length && !skippedLogged.has(key)) {
+          skippedLogged.add(key);
+          log(`"${r.name}" deployed this commit. Another build of it for the same commit failed (${others.map((x) => x.details_url ?? x.id).join(", ").slice(0, 600)}): a preview, a retry or a second build connection. It doesn't change what is live.`);
+        }
       }
       const all = [...latest.values()].sort((a, b) => a.name.localeCompare(b.name));
       const requiredKeys = new Set(required.map((n) => n.toLowerCase()));
@@ -122,7 +157,7 @@ export async function waitForChecks(o: WaitChecksOptions): Promise<WaitChecksRes
         matched = all;
       }
       const failed = matched.find((r) => r.status === "completed" && r.conclusion && BAD.has(r.conclusion));
-      if (failed) return { ok: false, matched, failed, message: `Deploy check "${failed.name}" ended with ${failed.conclusion}: not testing the previous deploy.` };
+      if (failed) return { ok: false, matched, failed, message: `Deploy check "${failed.name}" ended with ${failed.conclusion}: not testing the previous deploy.${(builds.get(failed.name.toLowerCase())?.length ?? 0) > 1 ? ` None of the ${builds.get(failed.name.toLowerCase())!.length} builds of this commit deployed it.` : ""}` };
       const missing = required.filter((n) => !latest.has(n.toLowerCase()));
       const done = matched.length > 0 && !missing.length && matched.every((r) => r.status === "completed");
       const line = matched.length ? matched.map((r) => `${r.name} (${r.status === "completed" ? r.conclusion : r.status})`).join(", ") : "none yet";
@@ -144,10 +179,11 @@ export async function waitForChecks(o: WaitChecksOptions): Promise<WaitChecksRes
   }
 }
 
+/** filter=all: by default GitHub leaves out all but the newest of the runs with one name */
 async function listRuns(doFetch: typeof fetch, api: string, repo: string, sha: string, token: string): Promise<CheckRun[]> {
   const out: CheckRun[] = [];
   for (let page = 1; page <= 10; page++) {
-    const res = await doFetch(`${api}/repos/${repo}/commits/${sha}/check-runs?per_page=100&page=${page}`, {
+    const res = await doFetch(`${api}/repos/${repo}/commits/${sha}/check-runs?filter=all&per_page=100&page=${page}`, {
       headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28", "user-agent": "veriq" },
       signal: AbortSignal.timeout(15_000),
     });

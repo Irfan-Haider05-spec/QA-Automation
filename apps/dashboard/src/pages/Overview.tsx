@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useProjects } from "../api/queries";
 import { useCurrentOrg } from "../lib/org";
+import { useNewProject } from "../lib/newProject";
 import { ErrorAlert, Loading, Ribbon, RunStatusLabel, When } from "../components/ui";
 import { plural } from "../lib/format";
 import { Onboarding } from "../components/Onboarding";
@@ -9,6 +10,7 @@ import { startTour } from "../components/Tour";
 export function OverviewPage() {
   const { orgId, org, can } = useCurrentOrg();
   const q = useProjects(orgId);
+  const newProject = useNewProject();
   const projects = q.data ?? [];
   const failing = projects.filter((p) => p.lastRun && p.lastRun.status !== "passed");
   const criticals = projects.reduce((n, p) => n + p.openCritical, 0);
@@ -28,7 +30,7 @@ export function OverviewPage() {
             </p>
           )}
         </div>
-        {can("projects.create") && <Link className="btn primary" to={`/o/${orgId}/projects?new=1`}>New project</Link>}
+        {can("projects.create") && <Link className="btn primary" to={newProject}>New project</Link>}
       </div>
       <ErrorAlert error={q.error} />
       {can("org.update") && <Onboarding orgId={orgId} />}
@@ -45,7 +47,7 @@ export function OverviewPage() {
               <div className="how-step"><span className="how-n" aria-hidden="true">3</span><div><b>Act on the results</b><p className="muted small">Gates block regressions; issues and reports live here.</p></div></div>
             </div>
             <div className="btn-row">
-              {can("projects.create") && <Link className="btn primary" to={`/o/${orgId}/projects?new=1`}>Create your first project</Link>}
+              {can("projects.create") && <Link className="btn primary" to={newProject}>Create your first project</Link>}
               <button type="button" className="btn" onClick={startTour}>Take a tour</button>
               <Link className="btn" to={`/o/${orgId}/guide`}>Integration guide</Link>
             </div>

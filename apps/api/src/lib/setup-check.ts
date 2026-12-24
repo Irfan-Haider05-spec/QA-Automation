@@ -36,7 +36,7 @@ const SLEEPS = "The server probably sleeps when idle (free hosting such as Rende
 const KEEP_AWAKE = "Keep it awake: turn on Uptime for this environment (a check every few minutes), or use a plan that doesn't sleep.";
 const BOT_FIX = "Turn off Cloudflare's Bot Fight Mode for this site, or let VeriQ through: CI setup → Cloudflare bot protection.";
 
-function apiRow(url: string, r: ProbeResult): SetupRow {
+export function apiRow(url: string, r: ProbeResult): SetupRow {
   const title = "The API answers";
   if (r.challenge) return { id: "api", title, status: "fail", detail: `${url}: ${r.reason}.`, fix: BOT_FIX, where: "ci" };
   if (r.outcome === "down") {
@@ -49,7 +49,7 @@ function apiRow(url: string, r: ProbeResult): SetupRow {
   return { id: "api", title, status: "ok", detail: answered };
 }
 
-function loginPageRow(app: WebApp, url: string, r: ProbeResult): SetupRow {
+export function loginPageRow(app: WebApp, url: string, r: ProbeResult): SetupRow {
   const id = `page:${app.name}`, title = `The ${app.name} login page opens`;
   if (r.challenge) return { id, title, status: "fail", detail: `${url}: ${r.reason}. A browser test is stopped there.`, fix: BOT_FIX, where: "ci" };
   if (r.outcome === "down") return { id, title, status: "fail", detail: `${url}: ${r.reason}.`, fix: "Check that the dashboard is deployed and its URL is right (Edit).", where: "edit" };

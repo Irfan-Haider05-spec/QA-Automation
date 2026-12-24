@@ -12,6 +12,7 @@ import { ResetPasswordPage } from "./pages/auth/ResetPassword";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmail";
 import { OverviewPage } from "./pages/Overview";
 import { ProjectsPage } from "./pages/Projects";
+import { SetupPage } from "./pages/Setup";
 import { ProjectLayout } from "./pages/project/ProjectLayout";
 import { RunsTab } from "./pages/project/RunsTab";
 import { TrendsTab } from "./pages/project/Trends";
@@ -75,6 +76,8 @@ export function App() {
       <Route path="/o/:orgId" element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<OverviewPage />} />
         <Route path="projects" element={<ProjectsPage />} />
+        <Route path="projects/new" element={<SetupPage />} />
+        <Route path="projects/:projectId/setup" element={<SetupPage />} />
         <Route path="projects/:projectId" element={<ProjectLayout />}>
           <Route index element={<Navigate to="runs" replace />} />
           <Route path="runs" element={<RunsTab />} />

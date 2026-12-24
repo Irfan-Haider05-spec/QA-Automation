@@ -13,6 +13,7 @@ import { ProjectsRouter } from "../modules/projects/projects.routes.js";
 import { EnvironmentsRouter } from "../modules/environments/environments.routes.js";
 import { CredentialsRouter } from "../modules/credentials/credentials.routes.js";
 import { SetupRouter } from "../modules/setup/setup.routes.js";
+import { WizardRouter } from "../modules/setup/wizard.routes.js";
 import { TestDesignerRouter } from "../modules/testdesigner/testdesigner.routes.js";
 import { TestCasesRouter } from "../modules/testcases/testcases.routes.js";
 import { AppMapRouter } from "../modules/appmap/appmap.routes.js";
@@ -61,6 +62,7 @@ const apiRoutes = [
   { path: "/orgs/:orgId/audit", route: AuditRouter },
   { path: "/orgs/:orgId/ai", route: AiRouter },
   { path: "/orgs/:orgId/projects", route: ProjectsRouter },
+  { path: "/orgs/:orgId/projects/:projectId/setup", route: WizardRouter },
   { path: "/orgs/:orgId/projects/:projectId/environments", route: EnvironmentsRouter },
   { path: "/orgs/:orgId/projects/:projectId/environments/:environmentId/credentials", route: CredentialsRouter },
   { path: "/orgs/:orgId/projects/:projectId/environments/:environmentId/setup-check", route: SetupRouter },

@@ -80,6 +80,17 @@ test("a route's rules: from its controller, the service and helpers it calls, an
   assert.ok([...rules.values()].flat().every((r) => CodeRuleSchema.safeParse(r).success));
 });
 
+test('a page: messages for developers are no rules, messages kept in an errors object are', () => {
+  write({
+    'form/src/App.jsx': 'import Page from "./Page"; export default () => <Route path="/new" element={<Page />} />;',
+    'form/src/Page.jsx': `import { useUser } from "./User"; export default function Page() { const { user } = useUser();
+      const check = () => { const errors = {}; if (!form.name) errors.name = "Name is required"; if (form.points < 1) { setErrors({ ...errors, points: "Points must be above zero" }); return; } if (a !== b) throw new Error("Passwords don't match"); if (x) total = "Not a message at all"; };
+      return <a onClick={check}>{user.name}</a>; }`,
+    'form/src/User.jsx': 'export const useUser = () => { const context = useContext(UserContext); if (!context) { throw new Error("useUser must be used within a UserProvider"); } return context; }; export const useB = () => { if (!c) throw new Error("useB was called outside of the BProvider"); };',
+  });
+  assert.deepEqual(pageRules(path.join(root, 'form')).get('/new')!.map((r) => [r.when, r.says]), [['!form.name', 'Name is required'], ['form.points < 1', 'Points must be above zero'], ['a !== b', "Passwords don't match"]]);
+});
+
 test('real projects: index files that pass services on, CommonJS and ES modules, paths kept in constants', () => {
   write({
     'cjs/routes/index.js': 'const express = require("express"); const userRoute = require("./user.route"); const router = express.Router(); router.use("/users", userRoute); module.exports = router;',

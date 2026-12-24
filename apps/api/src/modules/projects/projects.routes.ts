@@ -6,6 +6,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { auth } from "../../middleware/auth.js";
 import { PERMISSIONS } from "@qa/shared";
+import { zSetup } from "../setup/wizard.routes.js";
 import { badRequest, handle, notFound, validate, zName } from "../../lib/http.js";
 import { audit, deps, loadProject, scoped } from "../../lib/context.js";
 import { projectQuota } from "../../lib/billing.js";
@@ -22,6 +23,7 @@ const zProjectBody = z.object({
 });
 
 const PROJECT_COLUMNS = `p.id, p.name, p.client_id as "clientId", c.name as "clientName", p.repo_url as "repoUrl", p.stack, p.github_repo as "githubRepo", p.github_pr_url as "githubPrUrl", p.created_at as "createdAt", p.updated_at as "updatedAt",
+  (p.setup is not null and not exists (select 1 from runs r where r.project_id = p.id and r.suite <> 'pr')) as "settingUp",
   p.counted_from as "countedFrom", p.counted_from_note as "countedFromNote", (select u.name from users u where u.id = p.counted_from_by) as "countedFromBy",
   (select json_build_object('id', r.id, 'status', r.status, 'suite', r.suite, 'createdAt', r.created_at) from runs r where r.project_id = p.id and r.created_at >= coalesce(p.counted_from, '-infinity') order by r.created_at desc limit 1) as "lastRun",
   (select coalesce(json_agg(json_build_object('id', x.id, 'status', x.status, 'suite', x.suite, 'blocking', x.blocking, 'createdAt', x.created_at) order by x.created_at), '[]'::json)
@@ -52,13 +54,13 @@ ProjectsRouter.get(
 ProjectsRouter.post(
   "/",
   auth("owner", "admin", "developer"),
-  validate({ body: zProjectBody }),
+  validate({ body: zProjectBody.extend({ setup: zSetup.optional() }) }),
   handle(async (req, res) => {
     const b = req.body;
     const project = await scoped(req, async (q) => {
       await checkClient(q, b.clientId, req.member!.clientIds);
       await projectQuota(q, deps(req).config);
-      const [p] = await q("insert into projects (org_id, client_id, name, repo_url, stack) values (app_org(), $1, $2, $3, coalesce($4, 'node-express')) returning id", [b.clientId ?? null, b.name, b.repoUrl ?? null, b.stack ?? null]);
+      const [p] = await q("insert into projects (org_id, client_id, name, repo_url, stack, setup) values (app_org(), $1, $2, $3, coalesce($4, 'node-express'), $5) returning id", [b.clientId ?? null, b.name, b.repoUrl ?? null, b.stack ?? null, b.setup ? JSON.stringify(b.setup) : null]);
       await audit(q, req, "project.created", "project", p.id, { name: b.name });
       const [full] = await q(`select ${PROJECT_COLUMNS} from projects p left join clients c on c.id = p.client_id where p.id = $1`, [p.id]);
       return full;

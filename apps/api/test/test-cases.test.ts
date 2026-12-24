@@ -23,8 +23,8 @@ const setState = (id: string, state: string, revision = 1, token = o.token, note
 const get = async (id: string) => (await call("GET", `/test-cases/${id}`)).body;
 
 /** A run from CI with results of cases */
-async function run(results: Array<{ id: string; number: number; title: string; status: "passed" | "failed" | "skipped"; revision?: number }>) {
-  const body = sampleRun([]) as any;
+async function run(results: Array<{ id: string; number: number; title: string; status: "passed" | "failed" | "skipped"; revision?: number }>, environmentId?: string) {
+  const body = { ...sampleRun([]), ...(environmentId ? { environmentId } : {}) } as any;
   const failed = results.filter((r) => r.status === "failed");
   body.results.push({ plugin: "test-cases", status: failed.length ? "failed" : results.every((r) => r.status === "skipped") ? "skipped" : "passed", durationMs: 50,
     cases: results.map((r) => ({ name: r.title, status: r.status, ms: 5, testCase: { id: r.id, revision: r.revision ?? 1 }, ...(r.status === "passed" ? {} : { reason: `because ${r.status}` }) })),
@@ -106,6 +106,18 @@ test("a case's issue closes only when that case passes, not when it was skipped 
   await run([{ ...b, status: "passed" }]);
   assert.equal((await issueOf(a.number)).status, "open");
   await run([{ ...a, status: "passed" }, { ...b, status: "passed" }]);
+  assert.equal((await issueOf(a.number)).status, "fixed");
+});
+
+test("a case that failed in two environments closes once it passed in both", async () => {
+  const [a, b] = await add(spec("Voucher"), spec("Coupon"));
+  const envs: string[] = [];
+  for (const name of ["admin", "business"]) envs.push((await call("POST", "/environments", { name, apiBaseUrl: `https://${name}.cases.test` })).body.environment.id);
+  for (const e of envs) await run([{ ...a, status: "failed" }], e);
+  await run([{ ...b, status: "passed" }], envs[0]); // the case itself didn't run here
+  await run([{ ...a, status: "passed" }], envs[1]);
+  assert.equal((await issueOf(a.number)).status, "open");
+  await run([{ ...a, status: "passed" }], envs[0]);
   assert.equal((await issueOf(a.number)).status, "fixed");
 });
 

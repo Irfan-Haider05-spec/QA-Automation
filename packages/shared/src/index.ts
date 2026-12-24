@@ -10,6 +10,7 @@ export * from "./checks.js";
 export * from "./cloudflare.js";
 export * from "./readiness.js";
 export * from "./detect.js";
+export * from "./setup.js";
 export * from "./review.js";
 export * from "./app-map.js";
 export * from "./json-assertion.js";

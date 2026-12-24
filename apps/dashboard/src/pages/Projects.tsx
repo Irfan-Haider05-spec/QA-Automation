@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { keys, useAction, useClients, useProjects } from "../api/queries";
 import type { Project } from "../api/types";
 import { useCurrentOrg } from "../lib/org";
+import { useNewProject } from "../lib/newProject";
 import { Button, Empty, ErrorAlert, Field, Input, Loading, Modal, Ribbon, useToast, When } from "../components/ui";
 
 export const STACKS: Array<[string, string]> = [
@@ -63,13 +64,14 @@ export function ProjectsPage() {
   const q = useProjects(orgId);
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState("");
+  const nav = useNavigate(), newProject = useNewProject();
   const showNew = params.get("new") === "1";
   const projects = (q.data ?? []).filter((p) => !filter || `${p.name} ${p.clientName ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <div className="page">
       <div className="page-head">
         <div><h1>Projects</h1><p className="sub">Codebases under test, and the result of their latest runs.</p></div>
-        {can("projects.create") && <Button variant="primary" onClick={() => setParams({ new: "1" })}>New project</Button>}
+        {can("projects.create") && <Button variant="primary" onClick={() => nav(newProject)}>New project</Button>}
       </div>
       {showNew && <NewProjectModal onClose={() => setParams({})} />}
       <ErrorAlert error={q.error} />

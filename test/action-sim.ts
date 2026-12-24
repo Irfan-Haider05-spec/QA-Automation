@@ -361,7 +361,13 @@ try {
   check(w1.code === 0 && w1.out.includes("Deployed: Workers Builds: shop-staging") && w1.ms >= 14_000, `deploy checks passed: the step waits one confirming poll, never on its own job (exit ${w1.code}, ${Math.round(w1.ms / 1000)}s)`);
   checkRuns["bad1234def"] = [own("b"), { id: 3, name: "Workers Builds: shop-staging", status: "completed", conclusion: "failure", details_url: "https://dash.cloudflare.com/b/3" }];
   const w2 = await runWait({ "wait-for-checks": "Workers Builds: *staging*" }, "bad1234def");
-  check(w2.code === 3 && w2.out.includes('::error title=VeriQ: deploy not ready::Deploy check "Workers Builds: shop-staging" ended with failure') && w2.ms < 10_000, "a failed deploy stops the job at once with an error that names the check");
+  check(w2.code === 3 && w2.out.includes('::error title=VeriQ: deploy not ready::Deploy check "Workers Builds: shop-staging" ended with failure') && w2.ms >= 55_000 && w2.ms < 90_000, `a failed Cloudflare build waits a minute for another build of the commit, then stops the job with an error that names the check (${Math.round(w2.ms / 1000)}s)`);
+  checkRuns["bad2234def"] = [own("b"), { id: 5, name: "Vercel: shop-staging", status: "completed", conclusion: "failure", details_url: "https://vercel.com/b/5" }];
+  const w2b = await runWait({ "wait-for-checks": "*staging*" }, "bad2234def");
+  check(w2b.code === 3 && w2b.out.includes('Deploy check "Vercel: shop-staging" ended with failure') && w2b.ms < 10_000, "a failed deploy on another host stops the job at once");
+  checkRuns["bad3234def"] = [own("b"), { id: 6, name: "Workers Builds: shop-staging", status: "completed", conclusion: "success", details_url: "https://dash.cloudflare.com/b/6" }, { id: 7, name: "Workers Builds: shop-staging", status: "completed", conclusion: "failure", details_url: "https://dash.cloudflare.com/b/7" }];
+  const w2c = await runWait({ "wait-for-checks": "*staging*" }, "bad3234def");
+  check(w2c.code === 0 && w2c.out.includes("https://dash.cloudflare.com/b/7") && w2c.out.includes("Deployed: Workers Builds: shop-staging"), `a commit that one Cloudflare build deployed is tested although another build of it failed (exit ${w2c.code})`);
   checkRuns["0001234def"] = [{ id: 4, name: "Workers Builds: client-admin-frontend", status: "completed", conclusion: "failure", details_url: "https://dash.cloudflare.com/b/4" }];
   const w3 = await runWait({ "wait-for-checks": "Vercel", "wait-timeout": "1" }, "0001234def");
   check(w3.code === 3 && w3.out.includes('waiting for deploy checks matching "Vercel" on 0001234. Checks on this commit: Workers Builds: client-admin-frontend.'), "no matching deploy check: the timeout lists the checks that did appear");

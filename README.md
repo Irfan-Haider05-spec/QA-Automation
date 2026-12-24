@@ -201,7 +201,8 @@ the new build, reports the deployment and links the run to it. A frontend has no
 endpoint that restarts, so its staging job waits for the deploy checks its host posts on the
 commit instead (`wait-for-checks: "Workers Builds: *staging*"`, comma-separated, `*` wildcards;
 Cloudflare Workers Builds, Vercel, Netlify…): it never waits on its own jobs, stops at once
-when the deploy failed or was skipped, and needs `checks: read`. With `platform-environment`
+when the deploy failed or was skipped, and needs `checks: read`. Cloudflare reports all builds of a
+Worker under one name: a commit that one of them deployed is tested, also when another one failed. With `platform-environment`
 each environment's job waits only for its own deploy: a check whose name has a word only
 another environment of the project has (its name, dashboard names or host names, e.g.
 "business" in "Workers Builds: shop-staging-business") and none of this environment's own is
@@ -213,6 +214,13 @@ VeriQ's own files (the workflow, `qa.config.ts`, `qa-known-issues.json`), such a
 the setup pull request, does not wait for a new deploy: it tests what is deployed now, so the
 first run covers the code that is already live (a backend still waits for a healthy server). With `platform-accounts: true`
 the test-account logins come from the platform's vault instead of CI secrets.
+
+**Setting up a project:** with the GitHub App on the server, *New project* goes from the repository to the
+first run on one page: it suggests the staging branch, apps, login pages and roles, checks each address,
+takes the test accounts and opens the setup pull request. An unfinished setup can be continued.
+
+An issue is marked fixed by a full run that no longer finds it, and only by one of the same environment
+(live checks) or the same repository (code checks). Found in several, it needs a clean run of each.
 
 **Frontend projects** (stack *Frontend / web app*): the generated `qa.config.ts` has
 `backend: false` and lists the staging dashboards of the picked environments (one environment

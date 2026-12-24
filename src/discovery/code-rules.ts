@@ -182,8 +182,16 @@ function refusal(branch: ts.Statement, page: boolean): { says?: string; status?:
     const e = ts.isThrowStatement(st) || ts.isReturnStatement(st) || ts.isExpressionStatement(st) ? st.expression : undefined;
     if (!e) continue;
     const code = oneLine(e.getText()), call = ts.isAwaitExpression(e) ? e.expression : e;
+    // "useUser must be used within a UserProvider" is for whoever writes the app, not for who uses it
+    if (page && ts.isThrowStatement(st) && /\bmust be (?:used|called|wrapped|rendered|inside|within)\b|\b(?:within|inside|outside)(?: of)? (?:an? |the )?<?\w*Provider\b/i.test(textIn(call) ?? "")) return undefined;
     if (ts.isThrowStatement(st) || /^next\(\s*(?:new|create|http)/i.test(code)) return { says: textIn(call), status: statusIn(code) };
     if (/\.(?:status|sendStatus|code)\(/.test(code) && statusIn(code)) return { says: textIn(call), status: statusIn(code) };
+    // errors.name = "Name is required", setErrors({ name: "Name is required" })
+    if (page && ts.isBinaryExpression(call) && call.operatorToken.kind === ts.SyntaxKind.EqualsToken && /err/i.test(call.left.getText())) { const says = textIn(call.right); if (says) return { says }; }
+    if (page && ts.isCallExpression(call) && /(?:^|\.)setErr\w*$/.test(call.expression.getText()) && call.arguments[0] && ts.isObjectLiteralExpression(call.arguments[0])) {
+      const says = call.arguments[0].properties.filter(ts.isPropertyAssignment).map((p) => textIn(p.initializer)).find(Boolean);
+      if (says) return { says };
+    }
     if (page && ts.isCallExpression(call) && /(?:^|\.)(?:toast|message|notification|swal|alert|notify|enqueueSnackbar|setError|setErr\w*|error|warning|warn|fire)$/i.test(call.expression.getText()) && !/^console\./.test(code)) {
       const says = textIn(call);
       if (says) return { says };

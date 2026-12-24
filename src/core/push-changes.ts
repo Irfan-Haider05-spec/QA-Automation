@@ -58,7 +58,8 @@ export async function pushChanges(o: PushChangesOptions): Promise<PushChanges> {
   const files = [...new Set(list.flatMap((f) => [f.filename, f.previous_filename]).filter((f): f is string => typeof f === "string"))];
   if (!files.length) return { appChanged: true, reason: "GitHub listed no changed files", files };
   const own = new Set(o.ownFiles);
-  const app = files.filter((f) => !own.has(f));
+  // The domain's proof, wherever the app serves its static files from, changes nothing in the app
+  const app = files.filter((f) => !own.has(f) && !/(^|\/)\.well-known\/qa-verification\.txt$/.test(f));
   return app.length
     ? { appChanged: true, reason: `${app.length} app file${app.length > 1 ? "s" : ""} changed`, files }
     : { appChanged: false, reason: `only VeriQ's files changed (${files.join(", ")})`, files };

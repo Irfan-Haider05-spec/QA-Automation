@@ -6,7 +6,7 @@ import { NotFoundPage } from "../NotFound";
 import { ApiError } from "../../api/client";
 
 export function ProjectLayout() {
-  const { orgId, can } = useCurrentOrg();
+  const { orgId, can, role } = useCurrentOrg();
   const { projectId = "" } = useParams();
   const q = useProject(orgId, projectId);
   if (q.isLoading) return <Loading />;
@@ -26,6 +26,7 @@ export function ProjectLayout() {
           <Ribbon runs={p.recentRuns} size="lg" linkTo={(r) => `${base}/runs/${r.id}`} />
         </div>
       </div>
+      {p.settingUp && (role === "owner" || role === "admin") && <div className="alert">This project is still being set up. <Link to={`${base}/setup`}>Continue setup</Link></div>}
       <nav className="tabs" aria-label="Project sections">
         <NavLink to={`${base}/runs`}>Runs</NavLink>
         <NavLink to={`${base}/trends`}>Trends</NavLink>

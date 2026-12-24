@@ -9,7 +9,7 @@
  */
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { APP_DATABASES, APP_LANGUAGES, appProblem, configTs, detectApps, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppInGitHub, type Role } from "@qa/shared";
+import { APP_DATABASES, APP_LANGUAGES, appProblem, configTs, detectApps, detectRoles, publicDirOf, suggestBranch, suggestDeployChecks, VERIFICATION_FILE, DEPLOY_CHECKS_RE, isLoopbackUrl, RUNNER_LABELS_RE, isFrontend, workflowYaml, type AppInGitHub, type ProjectSetup, type Role } from "@qa/shared";
 import { auth } from "../../middleware/auth.js";
 import { ApiError, badRequest, forbidden, handle, notFound, validate } from "../../lib/http.js";
 import { audit, deps, loadEnvironment, loadProject, scoped } from "../../lib/context.js";
@@ -85,6 +85,33 @@ GitHubOrgRouter.get(
     await scoped(req, (q) => orgInstallation(q, installationId));
     try {
       res.json({ repos: await github.repositories(installationId) });
+    } catch (e) { throw fromGitHub(e); }
+  }),
+);
+
+/**
+ * What a repository holds, before a project exists for it (the setup wizard): its branches and
+ * the one that looks like staging, and the apps in that branch with their roles and folders.
+ * Read-only, and no file content is returned.
+ */
+GitHubOrgRouter.post(
+  "/detect",
+  auth("owner", "admin"),
+  validate({ body: z.object({ installationId: zInstallation, repo: z.string().trim().regex(REPO_RE, "must look like owner/name"), ref: zRef.optional() }).strict() }),
+  handle(async (req, res) => {
+    const github = app(req), { installationId, repo, ref } = req.body as { installationId: number; repo: string; ref?: string };
+    await scoped(req, (q) => orgInstallation(q, installationId));
+    try {
+      const [{ defaultBranch }, branches] = await Promise.all([github.repository(installationId, repo), github.branches(installationId, repo)]);
+      const files = await github.files(installationId, repo, ref ?? suggestBranch(branches, defaultBranch));
+      const found = await detectApps(files);
+      const apps = [];
+      for (const [i, a] of found.apps.entries()) apps.push({ ...a, publicDir: publicDirOf(files.paths, a), roles: i < 5 ? await detectRoles(files, a.dir) : [] });
+      res.json({
+        repo, ref: files.ref, defaultBranch, branches, apps,
+        deployChecks: suggestDeployChecks(files.paths, apps.filter((a) => a.kind === "frontend").map((a) => a.dir)) ?? null,
+        notes: files.truncated ? [`${repo} is very large: only part of its file list was read.`, ...found.notes] : found.notes,
+      });
     } catch (e) { throw fromGitHub(e); }
   }),
 );
@@ -172,6 +199,8 @@ const zConnect = z.object({
   runnerLabels: z.string().trim().regex(RUNNER_LABELS_RE, "up to 5 labels, comma-separated: letters, digits, _ . or -").optional(),
   /** Update VeriQ's workflow and qa.config.ts when the repository already has older versions (in the pull request) */
   replaceExisting: z.boolean().default(true),
+  /** Setup wizard: put each unverified web app's domain proof into its public folder, in the same pull request */
+  verificationFiles: z.boolean().default(false),
   /** The app isn't hosted yet: every run starts it in GitHub and tests it there */
   app: z.object({
     language: z.enum(APP_LANGUAGES).optional(),
@@ -244,7 +273,7 @@ GitHubProjectRouter.post(
       for (const id of ids) envs.push(await loadEnvironment(q, req, req.params.projectId, id));
       const accounts = envs.length ? await q<{ name: string; role: string; environmentId: string }>(
         `select name, role, environment_id as "environmentId" from credentials where environment_id = any($1::uuid[]) order by array_position($1::uuid[], environment_id), created_at`, [envs.map((e) => e.id)]) : [];
-      return { project: project as typeof project & { stack: string }, envs, accounts };
+      return { project: project as typeof project & { stack: string; setup: ProjectSetup | null }, envs, accounts };
     });
     const frontend = isFrontend(project.stack);
     if (!frontend && envs.length > 1) throw badRequest("Only a frontend project tests several environments; pick one");
@@ -276,8 +305,13 @@ GitHubProjectRouter.post(
     const platformUrl = config.PUBLIC_API_URL ?? `${req.protocol}://${req.get("host")}`;
     const files = [
       { path: ".github/workflows/qa.yml", content: workflowYaml({ platformUrl, environmentId: env?.id ?? null, environmentIds: frontend ? envs.map((e) => e.id) : undefined, stagingBranch: body.stagingBranch, platformAccounts: true, frontend, deployChecks: body.deployChecks, runnerLabels: body.runnerLabels, app: appRun }) },
-      { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts, webApps: frontend ? envs.flatMap((e) => (e.web_apps ?? []).map((w: any) => ({ ...w, environmentId: e.id }))) : undefined, appInGitHub: !!appRun }) },
+      { path: "qa.config.ts", content: configTs({ projectName: project.name, stack: project.stack, accounts, webApps: frontend ? envs.flatMap((e) => (e.web_apps ?? []).map((w: any) => ({ ...w, environmentId: e.id }))) : undefined, appInGitHub: !!appRun, backendDir: body.repo === project.setup?.repo ? project.setup.apps[0].dir : undefined }) },
     ];
+    const proofs = !body.verificationFiles || body.repo !== project.setup?.repo ? [] : project.setup.apps.flatMap((a) => {
+      const e = envs.find((x) => x.id === a.environmentId);
+      return e && a.publicDir && !e.verified_at ? [{ path: `${a.publicDir}/${VERIFICATION_FILE}`, content: e.verification_token as string, domain: e.domain as string }] : [];
+    });
+    files.push(...proofs.map(({ path, content }) => ({ path, content })));
     const dashboard = config.APP_URL ? `${config.APP_URL}/o/${req.member!.orgId}/projects/${project.id}` : null;
     let result;
     try {
@@ -306,6 +340,7 @@ GitHubProjectRouter.post(
           ] : frontend ? [
             `- \`.github/workflows/qa.yml\`: scans every pull request for committed secrets${env ? `; after each push to \`${body.stagingBranch}\` it waits until your host's deploy checks (\`${body.deployChecks || "*staging*"}\`) have passed, then opens the dashboards of ${envs.map((e) => e.name).join(" and ")} logged in (JavaScript errors, failed API calls, blank or slow pages, accessibility); nightly it adds Lighthouse` : ""}.`,
             `- \`qa.config.ts\`: the staging dashboards and the test account each one logs in with.`,
+            ...proofs.map((p) => `- \`${p.path}\`: a public code that proves ${p.domain} is yours, so VeriQ may also start runs itself (Run now, schedules). You can delete it once the domain is verified.`),
           ] : [
             `- \`.github/workflows/qa.yml\`: checks every pull request${env ? `, tests each deploy of \`${body.stagingBranch}\` and runs a nightly suite against ${env.name}` : ""}.`,
             `- \`qa.config.ts\`: VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in.`,

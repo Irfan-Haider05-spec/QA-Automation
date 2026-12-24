@@ -26,7 +26,7 @@ const server = http.createServer((req, res) => {
   const pathname = new URL(req.url!, 'http://x').pathname;
   if (pathname === '/up') { res.end('ok'); return; }
   if (pathname === '/down') { res.writeHead(503); res.end(); return; }
-  if (pathname === '/slow') { setTimeout(() => res.end('ok'), 150); return; }
+  if (pathname === '/slow') { setTimeout(() => res.end('ok'), 1500); return; }
   res.writeHead(404); res.end();
 });
 before(async () => {
@@ -54,7 +54,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 function seed(file: string, records: UptimeRecord[]) { fs.writeFileSync(path.join(dir, file), records.map(r => JSON.stringify(r)).join('\n') + '\n'); }
 
 test('Observations persist across separate runs with outcomes, redacted targets and a summary export', async () => {
-  const settings = { requests: [{ path: '/up?token=fixture-secret' }, { path: '/down' }, { path: '/slow' }], maxMs: 50, store: store('history/a.jsonl') };
+  const settings = { requests: [{ path: '/up?token=fixture-secret' }, { path: '/down' }, { path: '/slow' }], maxMs: 500, store: store('history/a.jsonl') };
   const first = await run(settings);
   assert.equal(first.status, 'failed', first.reason);
   const second = await run(settings); // a fresh context, as after a restart

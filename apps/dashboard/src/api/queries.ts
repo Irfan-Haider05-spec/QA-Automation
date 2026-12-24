@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { api } from "./client";
-import type { CheckAccuracy, UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, SetupCheck, User, Verification } from "./types";
+import type { CheckAccuracy, UptimeEnvironment, Readiness, GitHubConnection, GitHubRepo, GitHubStatus, UatCriterion, UatRelease, UatScenario, ApiKey, AuditEvent, Channel, Delivery, Deployment, HostedStatus, Job, Report, ReportShare, Schedule, Client, Credential, Environment, Invite, Issue, IssueDetail, Member, Org, OrgSummary, Project, Run, RunDetail, ProjectSetupState, SetupCheck, User, Verification } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -17,6 +17,7 @@ export const keys = {
   creds: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "creds"] as const,
   testCases: (o: string, p: string) => ["org", o, "project", p, "test-cases"] as const,
   testDesigner: (o: string, p: string) => ["org", o, "project", p, "test-designer"] as const,
+  wizard: (o: string, p: string) => ["org", o, "project", p, "wizard"] as const,
   setup: (o: string, p: string, e: string) => ["org", o, "project", p, "envs", e, "setup"] as const,
   apiKeys: (o: string, p: string) => ["org", o, "project", p, "apiKeys"] as const,
   runs: (o: string, p: string) => ["org", o, "project", p, "runs"] as const,
@@ -59,6 +60,16 @@ export const useEnvironments = (o: string, p: string) =>
 export const useVerification = (o: string, p: string, e: string, enabled: boolean) =>
   useQuery({ queryKey: keys.verification(o, p, e), queryFn: () => api<Verification>("GET", `/orgs/${o}/projects/${p}/environments/${e}/verification`), enabled });
 /** Check setup's last result; polled while its login check waits for the runner or runs */
+/** The setup wizard's state; asked again while the pull request or a first run is awaited */
+export const useSetup = (o: string, p: string) =>
+  useQuery({
+    queryKey: keys.wizard(o, p),
+    queryFn: () => api<ProjectSetupState>("GET", `/orgs/${o}/projects/${p}/setup`),
+    refetchInterval: (q) => {
+      const s = q.state.data;
+      return s?.connection && s.setup.apps.some((a) => !s.runs.some((r) => r.environmentId === a.environmentId)) ? 15_000 : false;
+    },
+  });
 export const useSetupCheck = (o: string, p: string, e: string) =>
   useQuery({
     queryKey: keys.setup(o, p, e),
@@ -137,7 +148,7 @@ export const useReadiness = (o: string, p: string, env: string) =>
 export const useUatScenarios = (o: string, p: string) =>
   useQuery({ queryKey: keys.uatScenarios(o, p), queryFn: () => api<{ scenarios: UatScenario[] }>("GET", `/orgs/${o}/projects/${p}/uat/scenarios`).then((r) => r.scenarios) });
 
-export const useGitHub = (o: string) => useQuery({ queryKey: keys.github(o), queryFn: () => api<GitHubStatus>("GET", `/orgs/${o}/github`), staleTime: 30_000 });
+export const useGitHub = (o: string, enabled = true) => useQuery({ queryKey: keys.github(o), queryFn: () => api<GitHubStatus>("GET", `/orgs/${o}/github`), staleTime: 30_000, enabled });
 export const useGitHubRepos = (o: string, installationId: number | null) =>
   useQuery({ queryKey: keys.githubRepos(o, installationId ?? 0), queryFn: () => api<{ repos: GitHubRepo[] }>("GET", `/orgs/${o}/github/installations/${installationId}/repos`).then((r) => r.repos), enabled: !!installationId });
 export const useGitHubConnection = (o: string, p: string, enabled = true) =>

@@ -57,9 +57,13 @@ export interface GitHubApp {
   /** The repository, if the installation can reach it (else GitHubError 404) */
   repository(installationId: number, repo: string): Promise<GitHubRepo>;
   setUp(req: SetupRequest): Promise<SetupResult>;
+  branches(installationId: number, repo: string): Promise<string[]>;
+  pullRequest(installationId: number, repo: string, number: number): Promise<PullRequestState>;
   /** The files of a branch (the default branch when none is given), for reading the app's setup */
   files(installationId: number, repo: string, ref?: string): Promise<RepoFiles>;
 }
+
+export type PullRequestState = "open" | "merged" | "closed";
 
 /** A failed GitHub call. `message` is safe to show: no tokens, keys or request bodies. */
 export class GitHubError extends Error {
@@ -188,6 +192,25 @@ export function githubApp(config: Config, fetchImpl: typeof fetch = fetch): GitH
     },
 
     repository,
+
+    async branches(installationId, repo) {
+      if (!REPO_RE.test(repo)) throw new GitHubError(400, "Repository must look like owner/name");
+      const t = await installationToken(installationId);
+      const out: string[] = [];
+      for (let page = 1; page <= 3; page++) {
+        const { data } = await call("GET", `${api}/repos/${segments(repo)}/branches?per_page=${PAGE}&page=${page}`, t);
+        const list: any[] = Array.isArray(data) ? data : [];
+        out.push(...list.map((b) => b?.name).filter((n): n is string => typeof n === "string"));
+        if (list.length < PAGE) break;
+      }
+      return out;
+    },
+
+    async pullRequest(installationId, repo, number) {
+      if (!REPO_RE.test(repo)) throw new GitHubError(400, "Repository must look like owner/name");
+      const { data } = await call("GET", `${api}/repos/${segments(repo)}/pulls/${number}`, await installationToken(installationId));
+      return data?.merged ? "merged" : data?.state === "closed" ? "closed" : "open";
+    },
 
     async files(installationId, repo, ref) {
       const r = await repository(installationId, repo);

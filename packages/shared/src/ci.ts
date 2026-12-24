@@ -438,7 +438,7 @@ const NEST_LAYOUT = { routesIndex: "src/app.module.ts", appFile: "src/main.ts", 
 export interface ConfigWebApp { name: string; baseUrl: string; loginPath?: string; account?: string | null; /** The VeriQ environment the app belongs to (frontend projects that test several) */ environmentId?: string }
 
 /** appInGitHub: the app runs in GitHub's runner, so pull requests test it live too */
-export function configTs(o: { projectName: string; stack: string; accounts: Array<{ name: string; role: string; environmentId?: string }>; webApps?: ConfigWebApp[]; appInGitHub?: boolean }): string {
+export function configTs(o: { projectName: string; stack: string; accounts: Array<{ name: string; role: string; environmentId?: string }>; webApps?: ConfigWebApp[]; appInGitHub?: boolean; /** The backend's folder in the repository */ backendDir?: string }): string {
   const env = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
   // Account names may contain "-" (staging-admin): such a key has to be quoted
   const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
@@ -457,7 +457,7 @@ export function configTs(o: { projectName: string; stack: string; accounts: Arra
 export default {
   project: ${JSON.stringify(o.projectName)},
 ${layout ? `  backend: {
-    dir: ".",
+    dir: ${JSON.stringify(o.backendDir ?? ".")},
     routesIndex: ${JSON.stringify(layout.routesIndex)}, // file that mounts your routers
     appFile: ${JSON.stringify(layout.appFile)},
     apiPrefix: ${JSON.stringify(layout.apiPrefix)},
@@ -466,7 +466,7 @@ ${layout ? `  backend: {
     modulesDir: ${JSON.stringify(layout.modulesDir)},
   },
   login: { path: "${layout.apiPrefix}/auth/login", tokenPath: "data.accessToken" },` : `  backend: {
-    dir: ".",
+    dir: ${JSON.stringify(o.backendDir ?? ".")},
     // Read from your code on every run: routes index, app file, API prefix, health path,
     // the login route and routes that are public by nature. Set any of them here to override.
     auto: true,

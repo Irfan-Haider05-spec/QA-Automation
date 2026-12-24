@@ -9,12 +9,14 @@
  * - An open issue is marked fixed only by a run with full route coverage in which
  *   its plugin actually ran and did not report it. Partial (diff-selected) PR runs
  *   and skipped/errored plugins never close issues.
+ * - A run speaks only for what it tested. An issue of a live check stays open while it was found in
+ *   another environment that no later run cleared; one of a source check, in another repository.
  * - A test case's issue closes only when that case itself ran and passed: a skipped case
  *   (no test account, data it may not change) says nothing.
  * - Setup problems (category "env": a test account that couldn't log in, a request that got
  *   no answer) are kept on the run but open no issue: they say nothing about the code.
  */
-import { isReadinessId, type RunUpload } from "@qa/shared";
+import { checkInfo, isReadinessId, type RunUpload } from "@qa/shared";
 import type { Query } from "../../db/index.js";
 import { recordRunUsage, type BillingConfig } from "../../lib/billing.js";
 
@@ -152,12 +154,24 @@ export async function ingestRun(q: Query, projectId: string, apiKeyId: string | 
   let fixedIssues = 0;
   const ranPlugins = run.results.filter((p) => p.status === "passed" || p.status === "failed").map((p) => p.plugin);
   if (fullCoverage && !run.gate.envError && ranPlugins.length) {
+    // Where a run looked: source checks read a repository, live checks test an environment. Null (a run
+    // without either, a deleted environment) is no place of its own, so anything clears it.
+    const source = ranPlugins.filter((p) => checkInfo(p).kind === "source");
+    const place = (r: string) => `(case when i.plugin = any($5::text[]) then lower(${r}.git->>'repo') else ${r}.environment_id::text end)`;
     const fixed = await q(
-      `update issues set status = 'fixed', status_reason = 'Not found in a full run', updated_at = now(), fixed_at = now()
-       where project_id = $1 and status = 'open' and plugin = any($2::text[]) and not (fingerprint = any($3::text[]))
-         and (plugin <> 'test-cases' or target in (select 'TC-' || t.number from run_cases rc join test_cases t on t.id = rc.case_id where rc.run_id = $4 and rc.status = 'passed'))
-       returning id`,
-      [projectId, ranPlugins, [...seen], runId],
+      `with this as (select id, environment_id, git from runs where id = $4)
+       update issues i set status = 'fixed', status_reason = 'Not found in a full run', updated_at = now(), fixed_at = now()
+       where i.project_id = $1 and i.status = 'open' and i.plugin = any($2::text[]) and not (i.fingerprint = any($3::text[]))
+         and (i.plugin <> 'test-cases' or i.target in (select 'TC-' || t.number from run_cases rc join test_cases t on t.id = rc.case_id where rc.run_id = $4 and rc.status = 'passed'))
+         and not exists (
+           select 1 from findings f join runs r on r.id = f.run_id, this
+           where f.issue_id = i.id and ${place("r")} is distinct from ${place("this")} and ${place("r")} is not null
+             and not exists (
+               select 1 from runs later join plugin_results p on p.run_id = later.id and p.plugin = i.plugin and p.status in ('passed', 'failed')
+               where later.project_id = $1 and later.created_at > r.created_at and ${place("later")} = ${place("r")} and later.full_coverage and later.env_error is null
+                 and (i.plugin <> 'test-cases' or exists (select 1 from run_cases rc join test_cases t on t.id = rc.case_id where rc.run_id = later.id and rc.status = 'passed' and i.target = 'TC-' || t.number))))
+       returning i.id`,
+      [projectId, ranPlugins, [...seen], runId, source],
     );
     fixedIssues = fixed.length;
   }

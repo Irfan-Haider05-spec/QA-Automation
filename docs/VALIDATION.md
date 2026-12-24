@@ -1,5 +1,81 @@
 # VeriQ validation and fixes
 
+## Setup on one page, and issues closed by the wrong run — 24 December 2026
+
+**Issues closed by the wrong run.** A project's two dashboards share one list of issues. A clean run of
+business marked admin's open problems "Fixed", and admin's next run called them regressions. The same
+happened with code checks when two repositories report to one project.
+
+**Fixed** (`apps/api/src/modules/runner/ingest.ts`): a problem of a live check closes only when every
+environment it was found in has been tested clean since; one of a code check, every repository. A run
+that names no environment can't close a problem that has one. Deleted environments hold nothing open.
+What a run finds, the gate and CI are unchanged. Issues that were closed wrongly before stay "Fixed"
+until a run finds them again.
+
+**The setup wizard** (New project, when the server has the GitHub App and you are an owner or admin):
+- Repository: VeriQ suggests the staging branch, the apps, login pages, roles, names and the deploy
+  checks to wait for. A repository that another project uses already is pointed out.
+- Address: each one is opened once (a GET without any login). It is saved as one environment per host.
+- Test accounts: named after their role; the first one is set as each dashboard's account.
+- Pull request: also puts the domain's proof into a web app's public folder, if the repository has one.
+  This file doesn't count as an app change, so the first run still doesn't wait for a deploy.
+- Then the page follows the merge, the first run of each environment and the domain.
+- A backend in a folder of its own gets that folder in `qa.config.ts`.
+
+An unfinished setup is kept on the project (`projects.setup`, migration 033). The project uses the same
+environments, accounts and connection as one made by hand, and those projects are unchanged.
+
+**Tests:** engine 381 passed, 2 failed (Firefox and WebKit aren't installed here), 8 skipped; API 248/248 on
+PostgreSQL 16, 247 and 1 skipped on PGlite; runner, self-test and Action test pass; dashboard 106 browser
+tests passed, 1 skipped, the wizard on desktop and phone sizes with accessibility checks. 21 of 22 mutation
+checks caught, 1 of them after a test was added. The one missed removes the lock against a double press;
+without the lock and with a short pause added, the same test does fail.
+
+**Not covered:**
+- No real GitHub: the API tests use a local stand-in, the browser tests answer for it. On Rewaldo's
+  frontend code, read from disk, VeriQ found both dashboards, both login pages and the merchant roles;
+  some of the admin's role suggestions were display texts.
+- VeriQ logs in only to a verified domain. Before that the login is first tried by the first run.
+- Roles come from Node.js, Python, PHP and Prisma code that lists them. An API's login isn't tried here.
+- Only Cloudflare's deploy check is recognised; other hosts start with `*staging*`.
+
+## A failed Cloudflare build that hid a good deploy — 24 December 2026
+
+**Seen:** Rewaldo's business dashboard was "Couldn't test: your deploy failed", while its live site already
+served the pushed code. Cloudflare reports every build of a Worker under one check name, and VeriQ took
+the newest one; GitHub's default answer even leaves the older ones out.
+
+**Fixed** (`src/core/deploy-checks.ts`), for checks named "Workers Builds: …" only:
+- All builds of the commit are read. If one deployed it, it is tested, and the log links the failed one.
+- A preview (told by its link or its summary) never stands in for a deploy: one that passed doesn't hide
+  a deploy that failed. It counts after 2 minutes when there is nothing else.
+- A failure waits 1 minute for another build of the same commit.
+- When every build failed, the message says how many there were.
+
+**Tests:** engine 380 passed, 2 failed (Firefox and WebKit aren't installed here), 8 skipped, the database
+tests in a run of their own; Action test passes; 10 of 10 mutation checks caught, 1 of them after a test
+was added. The API and the dashboard didn't change; their tests weren't run again.
+
+**Not covered:** the check runs of that commit couldn't be read (private repository), so it isn't known
+whether the good deploy reported one. If it didn't, VeriQ still says "Couldn't test". The preview link is
+as others have observed it; Cloudflare doesn't document it.
+
+The uptime history test could fail on a busy machine: its limit for "slow" was 50 ms. Limit and slow
+answer are now ten times longer.
+
+## The first rules from Rewaldo's code — 23 December 2026
+
+**Seen:** labels and rules arrived from CI. The only rule shown was "useUser must be used within a
+UserProvider", and "Admin Dashboard" was a heading of every page.
+
+**Fixed:** messages for developers are no rules. Messages kept in an errors object (`errors.name = "…"`,
+`setErrors({ … })`) are. What stands on more than 80% of a dashboard's pages (3 or more) isn't offered to
+the model.
+
+**Tests:** engine 375 passed, 2 failed (Firefox and WebKit aren't installed here), 8 skipped; API 234/234
+on PostgreSQL 16; 7 of 7 mutation checks caught. The dashboard didn't change; its tests weren't run again.
+
+
 ## The AI finds the rules itself — 23 December 2026
 
 **Asked:** the AI should read the code and endpoints of what is chosen, state the best rules and write the

@@ -614,6 +614,11 @@ steps and mongo-indexes live mode against the real server.
 - Connecting GitHub again updates VeriQ's own two files (the workflow and qa.config.ts) when the
   repository has older versions, through the pull request. It can be unticked, and no other
   file is touched.
+- New project is a setup on one page: pick the repository, give the address, the test accounts and open
+  the pull request, then it follows the merge to the first run. VeriQ suggests the branch, apps, login
+  pages and roles. It needs the GitHub App; by hand still works. Not yet run against real GitHub.
+- An issue closes only by a clean run of the environment (live checks) or repository (code checks) it
+  was found in.
 - The in-app guide, the tour, the getting-started checklist, the setup pull request and the
   docs describe the current behaviour. `test/docs-drift.test.ts` fails when they name a screen,
   button or field the app no longer has.
