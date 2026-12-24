@@ -560,7 +560,7 @@ try {
       check(!/cloudflare/i.test(y), "generated workflow (frontend): nothing about Cloudflare to edit (the token is set in VeriQ)");
     } else if (name === "frontend-own-runner") {
       check(JSON.stringify(doc.jobs.staging["runs-on"]) === JSON.stringify(["self-hosted", "veriq"]) && doc.jobs.pr["runs-on"] === "ubuntu-latest" && y.includes("sudo npx playwright install-deps chromium"),
-        "generated workflow (own runner): staging and nightly on the given labels, pull requests on GitHub's runners, with the one-time setup noted");
+        "generated workflow (own runner): staging on the given labels, pull requests on GitHub's runners, with the one-time setup noted");
     } else check(!doc.jobs.staging && !doc.permissions.checks, "generated workflow (frontend-pr-only): pull-request checks only");
     const actionlint = process.env.ACTIONLINT;
     if (actionlint && fs.existsSync(actionlint)) {

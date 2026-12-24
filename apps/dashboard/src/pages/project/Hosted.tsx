@@ -13,7 +13,7 @@ import { Button, Confirm, ErrorAlert, Field, Loading, Modal, useToast, When } fr
 
 export const SUITE_INFO: Record<HostedSuite, { label: string; detail: string }> = {
   staging: { label: "Staging checks", detail: "API auth, roles, tenant isolation, smoke and CORS; a crawl of each dashboard" },
-  nightly: { label: "Nightly checks", detail: "Everything in staging plus accessibility of each dashboard" },
+  nightly: { label: "Full checks", detail: "Everything in staging plus accessibility of each dashboard" },
 };
 
 /** What a run on this environment will check, or why it can't run */

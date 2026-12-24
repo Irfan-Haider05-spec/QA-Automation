@@ -7,7 +7,7 @@
 #                  sets a "QA gate" status
 #   push staging   waits for the new deploy, reports it to the platform, runs the
 #                  staging suite against it
-#   nightly        full nightly suite against staging
+#   Run workflow   by hand, from the Actions tab: every check against staging
 #
 # Repository settings (Settings → Secrets and variables → Actions):
 #   Secret    QA_PLATFORM_API_KEY  project API key from the platform. Tick "can read
@@ -22,8 +22,6 @@ on:
   pull_request:
   push:
     branches: [staging] # the branch that deploys to staging
-  schedule:
-    - cron: "41 21 * * *"
   workflow_dispatch:
 
 permissions:
@@ -87,7 +85,7 @@ jobs:
 
       - uses: ./.veriq-action
         with:
-          suite: ${{ github.event_name == 'schedule' && 'nightly' || 'staging' }}
+          suite: ${{ github.event_name == 'workflow_dispatch' && 'full' || 'staging' }}
           base-url: ${{ vars.QA_STAGING_URL }}
           wait-for-deploy: ${{ github.event_name == 'push' }}
           after-deploy: ${{ github.event_name == 'push' }}

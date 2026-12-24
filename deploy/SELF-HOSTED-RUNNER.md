@@ -10,7 +10,7 @@ run. VeriQ then can't open the dashboards and every staging run says "Cloudflare
 stopped the browser". Bot Fight Mode can't be skipped with a WAF rule on the Free plan, so it
 would have to stay off, including for production.
 
-The fix is to keep Bot Fight Mode on and run the staging and nightly jobs on one machine with a
+The fix is to keep Bot Fight Mode on and run the staging jobs on one machine with a
 fixed IP, then allow only that IP in Cloudflare. An IP Access rule set to *Allow* excludes that
 IP from Cloudflare's security checks, Bot Fight Mode included. Pull request checks stay on
 GitHub's runners: they read the code and never visit the site.
@@ -89,8 +89,8 @@ server's IP through.
 
 ## 5. Point the staging job at the runner
 
-In VeriQ, go to **CI setup** and enter `self-hosted, veriq` under **Runner for staging and
-nightly**. Then open the setup pull request, or copy the workflow.
+In VeriQ, go to **CI setup** and enter `self-hosted, veriq` under **Runner for
+staging**. Then open the setup pull request, or copy the workflow.
 
 Alternatively, edit `.github/workflows/qa.yml` in the repository. In the `staging` job only,
 change:

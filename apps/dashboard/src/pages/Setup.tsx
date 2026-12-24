@@ -10,7 +10,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, ApiError } from "../api/client";
 import { keys, useAction, useClients, useCredentials, useEnvironments, useGitHub, useGitHubRepos, useProject, useProjects, useSetup } from "../api/queries";
 import type { Environment, GitHubConnectResult, Project, ProjectSetupState, SetupRow } from "../api/types";
-import { accountName, appName, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isFrontend, type DetectedApp, type SetupApp } from "../lib/ci";
+import { accountName, appName, tenantPair, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, isFrontend, type DetectedApp, type SetupApp } from "../lib/ci";
 import { plural } from "../lib/format";
 import { useCurrentOrg } from "../lib/org";
 import { Button, ErrorAlert, Field, Input, Loading, RunStatusLabel, useToast } from "../components/ui";
@@ -226,45 +226,112 @@ function AddressStep({ project, apps }: { project: Project; apps: SetupApp[] }) 
 
 // ─── 3. Test accounts ────────────────────────────────────────────────────────
 
-function Accounts({ project, env, roles, onCount }: { project: Project; env: Environment; roles: string[]; onCount: (env: string, n: number) => void }) {
+interface AccountRow { id: number; identifier: string; secret: string; role: string; device: string }
+let rowId = 0;
+const newRow = (): AccountRow => ({ id: ++rowId, identifier: "", secret: "", role: "", device: "" });
+const filled = (r: AccountRow) => !!(r.identifier || r.secret || r.role || r.device);
+/** What each account of an API is for; the order they are asked in */
+const API_ACCOUNTS = ["a customer, e.g. a merchant", "same role, but another customer", "an admin"];
+
+function Accounts({ project, env, roles, onChange }: { project: Project; env: Environment; roles: string[]; onChange: (env: string, v: { saved: number; unsaved: boolean }) => void }) {
   const { orgId } = useCurrentOrg();
   const nav = useNavigate();
   const base = `/orgs/${orgId}/projects/${project.id}/environments/${env.id}`;
   const q = useCredentials(orgId, project.id, env.id);
-  const have = q.data ?? [];
-  useEffect(() => { onCount(env.id, have.length); }, [env.id, have.length]);
-  const blank = { identifier: "", secret: "", role: "" };
-  const [f, setF] = useState(blank);
-  const [more, setMore] = useState(false);
-  const add = useAction(async () => {
-    const name = accountName(f.role, have.map((c) => c.name));
-    await api("POST", `${base}/credentials`, { name, role: f.role.trim(), identifier: f.identifier.trim(), secret: f.secret });
-    // The first account is the one its dashboards log in with
-    if (!have.length && env.webApps.length) await api("PATCH", base, { webApps: env.webApps.map((a) => ({ ...a, account: name })) });
-    // Proven domain: try the login now, once. Its result shows below
-    if (!have.length && env.webApps.length && env.verifiedAt) await api("POST", `${base}/setup-check`).catch(() => {});
-  }, [keys.creds(orgId, project.id, env.id), keys.envs(orgId, project.id), keys.setup(orgId, project.id, env.id)]);
-  const remove = useAction((id: string) => api("DELETE", `${base}/credentials/${id}`), [keys.creds(orgId, project.id, env.id)]);
+  const have = q.data ?? [], apiOnly = !env.webApps.length;
+  // An API starts with two: comparing two customers is its most telling check
+  const [starter, setStarter] = useState(() => apiOnly ? [newRow(), newRow()] : [newRow()]);
+  const [added, setAdded] = useState<AccountRow[]>([]);
+  const [rows, setRows] = have.length ? [added, setAdded] : [starter, setStarter];
+  const unsaved = rows.some(filled);
+  useEffect(() => { onChange(env.id, { saved: have.length, unsaved }); }, [env.id, have.length, unsaved]);
+
+  const refresh = [keys.creds(orgId, project.id, env.id), keys.envs(orgId, project.id), keys.setup(orgId, project.id, env.id)];
+  const loginAs = useAction((v: { app?: string; account: string }) => api("PATCH", base, { webApps: env.webApps.map((a) => (!v.app || a.name === v.app ? { ...a, account: v.account } : a)) }), refresh);
+  const save = useAction(async () => {
+    const names = have.map((c) => c.name);
+    let error: unknown;
+    const left: AccountRow[] = [];
+    for (const r of rows.filter(filled)) {
+      if (error) { left.push(r); continue; }
+      const name = accountName(r.role, names);
+      try {
+        await api("POST", `${base}/credentials`, { name, role: r.role.trim(), identifier: r.identifier.trim(), secret: r.secret, device: r.device.trim() || null });
+        names.push(name);
+      } catch (e) { error = e; left.push(r); }
+    }
+    if (!have.length && names.length && !apiOnly) {
+      // The first account is the one the dashboards log in with, until another is picked
+      await api("PATCH", base, { webApps: env.webApps.map((a) => ({ ...a, account: names[0] })) });
+      // Proven domain: try the login now, once. Its result shows below
+      if (env.verifiedAt) await api("POST", `${base}/setup-check`).catch(() => {});
+    }
+    // What was saved is in the list now; a row that was refused stays to be corrected
+    setStarter(left.length ? left : apiOnly ? [newRow(), newRow()] : [newRow()]); setAdded(left);
+    return { error };
+  }, refresh);
+  const remove = useAction(async (c: { id: string; name: string }) => {
+    await api("DELETE", `${base}/credentials/${c.id}`);
+    const other = have.find((x) => x.id !== c.id);
+    if (other && env.webApps.some((a) => a.account === c.name)) await api("PATCH", base, { webApps: env.webApps.map((a) => (a.account === c.name ? { ...a, account: other.name } : a)) });
+  }, refresh);
+  const set = (id: number, v: Partial<AccountRow>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...v } : r)));
   const listId = `roles-${env.id}`;
+  const row = (r: AccountRow, i: number) => {
+    const n = have.length + i, needed = filled(r) || (!unsaved && i === 0);
+    return (
+      <fieldset key={r.id} className="wizard-account">
+        <legend>Account {n + 1}{apiOnly && API_ACCOUNTS[n] && <span className="muted">: {API_ACCOUNTS[n]}</span>}</legend>
+        <div className="form-grid">
+          <Field label="Login email or phone">{(id) => <Input id={id} required={needed} maxLength={254} autoComplete="off" value={r.identifier} onChange={(e) => set(r.id, { identifier: e.target.value })} />}</Field>
+          <Field label="Password">{(id) => <Input id={id} type="password" required={needed} autoComplete="new-password" value={r.secret} onChange={(e) => set(r.id, { secret: e.target.value })} />}</Field>
+          <Field label="Role in your app">{(id) => <Input id={id} required={needed} maxLength={60} list={listId} value={r.role} onChange={(e) => set(r.id, { role: e.target.value })} />}</Field>
+          {apiOnly && <Field label="Device (optional)">{(id) => <Input id={id} maxLength={40} value={r.device} onChange={(e) => set(r.id, { device: e.target.value })} />}</Field>}
+        </div>
+        {(have.length > 0 || rows.length > 1) && <button type="button" className="linklike" aria-label={`Remove account ${n + 1}`} onClick={() => setRows(rows.filter((x) => x.id !== r.id))}>Remove</button>}
+      </fieldset>
+    );
+  };
   return (
     <section className="wizard-accounts" id={`accounts-${env.id}`} aria-label={`Accounts for ${env.name}`}>
       <h3>{env.webApps.map((a) => a.name).join(", ") || "API"} <span className="muted small">{env.domain}</span></h3>
-      {have.map((c, i) => <p key={c.id} className="small"><span className="status passed">Saved</span> {c.identifier} <span className="muted">{c.role}{i === 0 && env.webApps.length ? ", logs in to the dashboard" : ""}</span> <button type="button" className="linklike" disabled={remove.isPending} aria-label={`Remove ${c.identifier}`} onClick={() => remove.mutate(c.id)}>Remove</button></p>)}
-      {q.isLoading ? <Loading /> : !have.length || more ? (
-        <form className="form" autoComplete="off" onSubmit={async (e) => { e.preventDefault(); if (await add.mutateAsync(undefined).then(() => true).catch(() => false)) { setF(blank); setMore(false); } }}>
-          <div className="form-grid">
-            <Field label="Login email or phone">{(id) => <Input id={id} required maxLength={254} autoComplete="off" value={f.identifier} onChange={(e) => setF({ ...f, identifier: e.target.value })} />}</Field>
-            <Field label="Password">{(id) => <Input id={id} type="password" required autoComplete="new-password" value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} />}</Field>
-            <Field label="Role in your app" hint={roles.length ? `In your code: ${roles.join(", ")}` : "e.g. ADMIN"}>
-              {(id) => <><Input id={id} required maxLength={60} list={listId} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} /><datalist id={listId}>{roles.map((r) => <option key={r} value={r} />)}</datalist></>}
-            </Field>
+      {apiOnly && (
+        <>
+          <p>VeriQ logs in to the API itself, without a browser, and calls its routes with each account: does a role reach only what it may, and can one customer read another's data?</p>
+          <p className="small muted">Accounts saved for your frontend's project aren't used here. Give this one accounts of its own: if your app allows one login at a time, two projects sharing an account sign each other out.</p>
+        </>
+      )}
+      {(roles.length > 0 || apiOnly) && (
+        <ul className="wizard-hints small muted">
+          {roles.length > 0 && <li>Roles in your code: {roles.join(", ")}</li>}
+          {apiOnly && <li>Device: only if your login request sends one, e.g. <code>admin</code> or <code>merchant</code></li>}
+        </ul>
+      )}
+      {have.map((c) => (
+        <p key={c.id} className="small">
+          <span className="status passed">Saved</span> {c.identifier} <span className="muted">{c.role}{c.device ? `, device ${c.device}` : ""}</span>{" "}
+          <button type="button" className="linklike" disabled={remove.isPending} aria-label={`Remove ${c.identifier}`} onClick={() => remove.mutate(c)}>Remove</button>
+        </p>
+      ))}
+      {have.length > 1 && env.webApps.map((a) => (
+        <Field key={a.name} label={`${a.name} logs in as`}>
+          {(id) => <select id={id} className="input" value={a.account ?? ""} disabled={loginAs.isPending} onChange={(e) => loginAs.mutate({ app: a.name, account: e.target.value })}>{have.map((c) => <option key={c.id} value={c.name}>{c.identifier} ({c.role})</option>)}</select>}
+        </Field>
+      ))}
+      {apiOnly && have.length > 0 && !tenantPair(have) && <div className="alert warn">Two accounts with the same role, from two different customers, let VeriQ check that one can't read the other's data. Add the second one.</div>}
+      {q.isLoading ? <Loading /> : (
+        <form className="form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
+          <datalist id={listId}>{roles.map((r) => <option key={r} value={r} />)}</datalist>
+          {rows.map(row)}
+          <ErrorAlert error={save.error ?? save.data?.error} />
+          <div className="btn-row">
+            {rows.length > 0 && <Button type="submit" variant="primary" busy={save.isPending}>{rows.length > 1 ? "Save accounts" : "Save account"}</Button>}
+            <Button type="button" onClick={() => setRows([...rows, newRow()])}>Add another account</Button>
           </div>
-          <ErrorAlert error={add.error} />
-          <div className="btn-row"><Button type="submit" variant="primary" busy={add.isPending}>Save account</Button>{more && <Button type="button" variant="ghost" onClick={() => setMore(false)}>Cancel</Button>}</div>
         </form>
-      ) : <div><Button size="sm" onClick={() => setMore(true)}>Add another account</Button></div>}
-      <ErrorAlert error={q.error ?? remove.error} />
-      {have.length > 0 && env.webApps.length > 0 && (env.verifiedAt
+      )}
+      <ErrorAlert error={q.error ?? remove.error ?? loginAs.error} />
+      {have.length > 0 && !apiOnly && (env.verifiedAt
         ? <SetupCheckPanel env={env} onEdit={() => nav(`/o/${orgId}/projects/${project.id}/environments`)} />
         : <details><summary>Try the login now</summary><p className="small muted">VeriQ logs in only to a site you have proven is yours. Otherwise the first run after the merge logs in, and says so if it can't.</p><VerifyPanel env={env} /></details>)}
     </section>
@@ -387,7 +454,7 @@ function ProjectSetupPage({ projectId }: { projectId: string }) {
   const { orgId } = useCurrentOrg();
   const project = useProject(orgId, projectId), setup = useSetup(orgId, projectId), envs = useEnvironments(orgId, projectId);
   const [accountsDone, setAccountsDone] = useState(false);
-  const [accounts, setAccounts] = useState<Record<string, number>>({});
+  const [accounts, setAccounts] = useState<Record<string, { saved: number; unsaved: boolean }>>({});
   const error = project.error ?? setup.error ?? envs.error;
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage what="setup" />;
   if (error) return <div className="page"><ErrorAlert error={error} /></div>;
@@ -403,11 +470,13 @@ function ProjectSetupPage({ projectId }: { projectId: string }) {
         <Step n={1} at={at} done={<><span className="mono">{s.setup.repo}</span>, branch <span className="mono">{s.setup.branch}</span></>}>{null}</Step>
         <Step n={2} at={at} done={mine.map((e) => e.domain).join(", ")}><AddressStep key={missing.map((a) => a.dir).join()} project={p} apps={missing} /></Step>
         <Step n={3} at={at} done={at < 5 && <button type="button" className="linklike" onClick={() => setAccountsDone(false)}>Change</button>}>
-          <p>Accounts on staging that VeriQ may log in with. Passwords are encrypted and never shown again.</p>
-          {mine.map((e) => <Accounts key={e.id} project={p} env={e} roles={[...new Set(apps.filter((a) => a.environmentId === e.id).flatMap((a) => a.roles))]} onCount={(id, n) => setAccounts((x) => ({ ...x, [id]: n }))} />)}
-          <div className="btn-row">{mine.every((e) => accounts[e.id])
+          <p>Accounts on staging that VeriQ may log in with, as many as you like. Passwords are encrypted and never shown again.</p>
+          {mine.map((e) => <Accounts key={e.id} project={p} env={e} roles={[...new Set(apps.filter((a) => a.environmentId === e.id).flatMap((a) => a.roles))]} onChange={(id, v) => setAccounts((x) => ({ ...x, [id]: v }))} />)}
+          <div className="btn-row">{mine.some((e) => accounts[e.id]?.unsaved)
+            ? <><Button disabled>Continue</Button><span className="small muted">Save the accounts you typed first, or clear them.</span></>
+            : mine.every((e) => accounts[e.id]?.saved)
             ? <Button variant="primary" onClick={() => setAccountsDone(true)}>Continue</Button>
-            : <><Button onClick={() => setAccountsDone(true)}>Continue without {mine.some((e) => accounts[e.id]) ? "the others" : "an account"}</Button><span className="small muted">VeriQ then sees only what a visitor sees.</span></>}</div>
+            : <><Button onClick={() => setAccountsDone(true)}>Continue without {mine.some((e) => accounts[e.id]?.saved) ? "the others" : "an account"}</Button><span className="small muted">VeriQ then sees only what a visitor sees.</span></>}</div>
         </Step>
         <Step n={4} at={at} done={s.connection?.pullRequestUrl ? <a href={s.connection.pullRequestUrl} target="_blank" rel="noreferrer">Open it on GitHub</a> : "The repository was already up to date"}><PullRequestStep project={p} state={s} envs={mine} /></Step>
       </ol>

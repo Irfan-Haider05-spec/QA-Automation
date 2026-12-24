@@ -14,7 +14,7 @@ export default {
     local: ["api-smoke", "data-exposure", "validation-coverage", "uptime"],
     pr: ["validation-coverage", "api-contract", "test-results", "sast", "bundle-budget"],
     staging: ["api-smoke", "authz-matrix", "data-exposure", "uptime"],
-    nightly: ["api-smoke", "data-exposure", "uptime", "web-client-security", "cross-browser", "privacy-consent"],
+    full: ["api-smoke", "data-exposure", "uptime", "web-client-security", "cross-browser", "privacy-consent"],
   },
   pluginSettings: {
     uptime: { requests: [{ path: "/health" }], maxMs: 2000 },

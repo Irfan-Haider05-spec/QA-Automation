@@ -195,7 +195,7 @@ const zConnect = z.object({
   stagingBranch: zRef.default("staging"),
   /** Frontend projects: the deploy checks the host posts on each commit (Cloudflare, Vercel, Netlify…) */
   deployChecks: z.string().trim().regex(DEPLOY_CHECKS_RE, "may use letters, digits, spaces and : * ? . , / ( ) @ + # - only").optional(),
-  /** The staging/nightly jobs' own runner (a fixed IP the site's bot protection allows) */
+  /** The staging jobs' own runner (a fixed IP the site's bot protection allows) */
   runnerLabels: z.string().trim().regex(RUNNER_LABELS_RE, "up to 5 labels, comma-separated: letters, digits, _ . or -").optional(),
   /** Update VeriQ's workflow and qa.config.ts when the repository already has older versions (in the pull request) */
   replaceExisting: z.boolean().default(true),
@@ -333,23 +333,23 @@ GitHubProjectRouter.post(
           ...(base.updated.length ? [``, `It replaces your current ${base.updated.map((f) => `\`${f}\``).join(" and ")} with VeriQ's up-to-date version${base.updated.length > 1 ? "s" : ""}. Review the changes in this pull request; if you had edited ${base.updated.length > 1 ? "them" : "it"} (for example login selectors in \`qa.config.ts\`), keep your edits before merging.`] : []),
           ``,
           ...(appRun ? [
-            `- \`.github/workflows/qa.yml\`: your app isn't hosted yet, so every run starts it inside GitHub (\`${appRun.start}\` on port ${appRun.port}${appRun.databases?.length ? `, with a fresh ${appRun.databases.map((d) => APP_DATABASES[d].label).join(" and ")}` : ""}${appRun.migrate ? `, its schema from \`${appRun.migrate}\`` : ""}${appRun.seed ? `, filled by \`${appRun.seed}\`` : ""}) and tests it there${frontend ? " in a real browser" : ""}: each pull request's code, each push to \`${body.stagingBranch}\`, and a nightly run. No server, domain or verification is needed.`,
+            `- \`.github/workflows/qa.yml\`: your app isn't hosted yet, so every run starts it inside GitHub (\`${appRun.start}\` on port ${appRun.port}${appRun.databases?.length ? `, with a fresh ${appRun.databases.map((d) => APP_DATABASES[d].label).join(" and ")}` : ""}${appRun.migrate ? `, its schema from \`${appRun.migrate}\`` : ""}${appRun.seed ? `, filled by \`${appRun.seed}\`` : ""}) and tests it there${frontend ? " in a real browser" : ""}: each pull request's code and each push to \`${body.stagingBranch}\`. No server, domain or verification is needed.`,
             `- \`qa.config.ts\`: ${frontend ? "the dashboards and the test account each one logs in with" : "VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in"}.`,
             ...(appRun.secrets?.length ? [``, `Add these repository secrets before merging (Settings → Secrets and variables → Actions); the app gets them as environment variables: ${appRun.secrets.map((n) => `\`${n}\``).join(", ")}.`] : []),
             ...(env ? [``, `The test accounts in ${env.name} must exist in the app's fresh database: create them in your seed command.`] : []),
           ] : frontend ? [
-            `- \`.github/workflows/qa.yml\`: scans every pull request for committed secrets${env ? `; after each push to \`${body.stagingBranch}\` it waits until your host's deploy checks (\`${body.deployChecks || "*staging*"}\`) have passed, then opens the dashboards of ${envs.map((e) => e.name).join(" and ")} logged in (JavaScript errors, failed API calls, blank or slow pages, accessibility); nightly it adds Lighthouse` : ""}.`,
+            `- \`.github/workflows/qa.yml\`: scans every pull request for committed secrets${env ? `; after each push to \`${body.stagingBranch}\` it waits until your host's deploy checks (\`${body.deployChecks || "*staging*"}\`) have passed, then opens the dashboards of ${envs.map((e) => e.name).join(" and ")} logged in (JavaScript errors, failed API calls, blank or slow pages, accessibility)` : ""}.`,
             `- \`qa.config.ts\`: the staging dashboards and the test account each one logs in with.`,
             ...proofs.map((p) => `- \`${p.path}\`: a public code that proves ${p.domain} is yours, so VeriQ may also start runs itself (Run now, schedules). You can delete it once the domain is verified.`),
           ] : [
-            `- \`.github/workflows/qa.yml\`: checks every pull request${env ? `, tests each deploy of \`${body.stagingBranch}\` and runs a nightly suite against ${env.name}` : ""}.`,
+            `- \`.github/workflows/qa.yml\`: checks every pull request${env ? `, tests each deploy of \`${body.stagingBranch}\` against ${env.name}` : ""}.`,
             `- \`qa.config.ts\`: VeriQ reads your routes, login route and public routes from the code, so there is nothing to fill in.`,
           ]),
           ``,
           `Already done by VeriQ: the repository secret \`QA_PLATFORM_API_KEY\`${env?.api_base_url && !frontend && !appRun ? " and the variable `QA_STAGING_URL`" : ""}. Test-account passwords stay in VeriQ's vault.${env ? ` Each run reads the ${appRun ? "" : "staging "}URLs, login pages and test accounts from VeriQ, so you change them there, not in this repository.` : ""}`,
           ...(env && !appRun ? [``, `If Cloudflare's Bot Fight Mode protects your site, add a Cloudflare token in VeriQ (project → CI setup → Cloudflare bot protection): each run then lets its own runner through and removes it afterwards.`] : []),
           ``,
-          `Merge this pull request to turn the checks on.${appRun ? " The merge runs the first check right away." : env && base.branch === body.stagingBranch ? ` The merge runs the first check right away on what is deployed now (it changes only VeriQ's files, so there is no new deploy to wait for); after that, each push to \`${body.stagingBranch}\` is tested once it is deployed.` : ""}${(env || appRun) && base.branch !== base.defaultBranch ? ` The nightly suite starts once the workflow also reaches \`${base.defaultBranch}\`: GitHub runs scheduled workflows only from the default branch.` : ""}${dashboard ? ` Results: ${dashboard}` : ""}`,
+          `Merge this pull request to turn the checks on.${appRun ? " The merge runs the first check right away." : env && base.branch === body.stagingBranch ? ` The merge runs the first check right away on what is deployed now (it changes only VeriQ's files, so there is no new deploy to wait for); after that, each push to \`${body.stagingBranch}\` is tested once it is deployed.` : ""}${(env || appRun) && base.branch !== base.defaultBranch ? ` To start every check by hand (Actions → QA → Run workflow), the workflow must also reach \`${base.defaultBranch}\`: GitHub shows that button only then.` : ""}${dashboard ? ` Results: ${dashboard}` : ""}`,
         ].join("\n"),
       });
     } catch (e) {

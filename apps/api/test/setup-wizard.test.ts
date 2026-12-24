@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import sodium from "libsodium-wrappers";
-import { accountName, appName, detectRoles, publicDirOf, suggestBranch, suggestDeployChecks } from "@qa/shared";
+import { accountName, appName, configTs, detectRoles, publicDirOf, suggestBranch, suggestDeployChecks } from "@qa/shared";
 import { addMember, sampleRun, signup, startApi, type TestApi } from "./helpers.js";
 import { APP_ID, CLIENT_ID, CLIENT_SECRET, fakeGitHub, pem } from "./fake-github.js";
 
@@ -186,6 +186,14 @@ test("suggestions: branch, names, public folder and deploy checks", () => {
   assert.equal(suggestDeployChecks(["a/wrangler.toml"], ["a", "b"]), undefined, "only when every app has it");
 });
 
+test("tenant isolation compares two accounts of the same role, whatever order they were added in", () => {
+  const config = (...roles: string[]) => /tenantIsolation: \{ (owner: "\w+", attacker: "\w+")/.exec(configTs({ projectName: "x", stack: "node-express", accounts: roles.map((role, i) => ({ name: `a${i}`, role })) }))![1];
+  assert.equal(config("ADMIN", "MERCHANT", "merchant "), 'owner: "a1", attacker: "a2"');
+  assert.equal(config("MERCHANT", "MERCHANT", "ADMIN"), 'owner: "a0", attacker: "a1"');
+  assert.equal(config("ADMIN", "MERCHANT"), 'owner: "a0", attacker: "a1"', "no such pair: the first two, as before");
+  assert.equal(config("ADMIN"), 'owner: "userA", attacker: "userB"');
+});
+
 test("roles: read from the usual ways code names them, never from words that aren't roles", async () => {
   const roles = (file: string, text: string) => detectRoles({ paths: [file], read: async () => text });
   assert.deepEqual(await roles("prisma/schema.prisma", "enum Role {\n  ADMIN // boss\n  USER @map(\"user\")\n}"), ["ADMIN", "USER"]);
@@ -193,6 +201,7 @@ test("roles: read from the usual ways code names them, never from words that are
   assert.deepEqual(await roles("src/user.schema.ts", 'role: z.enum(["OWNER", "CLERK"])'), ["OWNER", "CLERK"]);
   assert.deepEqual(await roles("src/roles.ts", "export enum UserRole { Admin = 'admin', Shop = 'shop owner' }"), ["admin", "shop owner"]);
   assert.deepEqual(await roles("app/roles.py", "class UserRole(str, Enum):\n    ADMIN = \"admin\"\n    USER = \"user\"\n\nX = \"other\"\n"), ["admin", "user"]);
+  assert.deepEqual(await roles("src/roles.ts", 'export const ROLE_EVENTS = { a: "ROLE_CREATED", b: "ROLE_DELETED" }; export const ROLES = ["VIEW_ADMIN"];'), ["VIEW_ADMIN"]);
   assert.deepEqual(await roles("src/constants.ts", 'const role = ["button", "dialog"]; const colors = ["red"];'), []);
   assert.deepEqual(await roles("src/__tests__/roles.ts", 'const ROLES = ["ADMIN"]'), []);
 });

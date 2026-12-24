@@ -243,13 +243,13 @@ test("a frontend project: one staging job per dashboard host, waiting for the ho
   await page.getByLabel("Deploy checks to wait for").fill("Workers Builds: orders-*");
   // Staging on the team's own runner (bot protection allows its IP); pull requests stay on GitHub's
   await expect(wf).toContainText("runs-on: ubuntu-latest");
-  await page.getByLabel("Runner for staging and nightly").fill("self-hosted, veriq");
+  await page.getByLabel("Runner for staging").fill("self-hosted, veriq");
   await expect(wf).toContainText("runs-on: [self-hosted, veriq]");
   await expect(wf).toContainText("sudo npx playwright install-deps chromium");
-  await page.getByLabel("Runner for staging and nightly").fill("self-hosted, ${{ x }}");
+  await page.getByLabel("Runner for staging").fill("self-hosted, ${{ x }}");
   await expect(page.getByRole("alert").filter({ hasText: "Up to 5 labels" })).toBeVisible();
   await expect(wf).not.toContainText("self-hosted");
-  await page.getByLabel("Runner for staging and nightly").fill("");
+  await page.getByLabel("Runner for staging").fill("");
 
   const cfg = page.getByTestId("file-qa.config.ts");
   await expect(cfg).toContainText("backend: false");

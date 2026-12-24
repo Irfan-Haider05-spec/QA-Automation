@@ -504,7 +504,7 @@ steps and mongo-indexes live mode against the real server.
   picked environments' dashboards; pull requests get the secret scan, staging pushes run one
   job per environment (dashboard host) that waits for the host's deploy checks
   (`wait-for-checks`, new action input and `qa wait-checks`) and then crawls the dashboards
-  logged in; nightly adds Lighthouse.
+  logged in; a run started by hand adds Lighthouse.
 - The secret scan runs on any git checkout, so `backend: false` repositories get it too.
 - A staging push that changes only VeriQ's own files (the setup merge) tests what is deployed
   now instead of waiting for a new deploy, so connecting gives a first run on the live code.
@@ -529,7 +529,7 @@ steps and mongo-indexes live mode against the real server.
   docs/APP-MAP.md.
 - Test cases (simplification S5): one format for API, browser, database and manual tests, written on
   the platform (Test cases tab) and reviewed: draft → advisory → blocking (after 3 passes in a row).
-  Approved cases run with hosted runs and CI's staging and nightly suites. A case that couldn't run
+  Approved cases run with hosted runs and CI's staging and full suites. A case that couldn't run
   is told apart from a failure. Format: docs/TEST-CASES.md.
 - AI controls (simplification S8) and VeriQ's own AI: the server names the model (Ollama or a hosted
   one) and users need no key. Off by default per organization, with a new yes when the provider
@@ -547,11 +547,11 @@ steps and mongo-indexes live mode against the real server.
   runs that tested the code, and migration 018 brings earlier runs in line.
 - Issues and reports say how each issue was found (a plain description per check), where it
   is (accessibility: pages, element selector and markup) and how to fix it.
-- The staging and nightly jobs can run on the team's own runner (labels from CI setup), so
+- The staging jobs can run on the team's own runner (labels from CI setup), so
   Cloudflare's Bot Fight Mode can stay on, with an IP Access rule for that runner. Chromium
   installs without sudo there. Setup guide: deploy/SELF-HOSTED-RUNNER.md.
 - Cloudflare bot protection without a runner of your own: a Cloudflare token set once in CI
-  setup lets each staging or nightly run allow its own GitHub runner's IP for the run and
+  setup lets each staging run allow its own GitHub runner's IP for the run and
   remove it afterwards. No workflow change is needed and VeriQ's servers do no extra work.
 - Production readiness: every project shows a 103-item checklist with how each item is known.
   - An item VeriQ checks counts only when a recent run actually tested it.
@@ -589,13 +589,13 @@ steps and mongo-indexes live mode against the real server.
   on a throwaway database. Proven here on PostgreSQL, PGlite, SQLite and MariaDB; SQL Server,
   Oracle and MongoDB get their first run in the self-test's databases job. Not yet run against
   a real customer database.
-- Pagination and time formats of the API's lists are read on every staging and nightly run.
+- Pagination and time formats of the API's lists are read on every staging and full run.
   Safe repeats (double submit), duplicate and late webhooks, SSRF on named URL fields and the AI
   feature (prompt injection, prompt leaks, long inputs, streaming, retrieval isolation) are
   tested once configured, writes only on disposable environments. SSRF needs no configuration
   when the API runs in GitHub. Not yet run against a real customer API.
 - Cold starts, API error answers, caching and CDN, search-box debouncing and error states are
-  checked in real runs (in the generated nightly suites and VeriQ's hosted runs). Uptime is
+  checked in real runs (in the generated full suites and VeriQ's hosted runs). Uptime is
   monitored by VeriQ's server every minute for verified environments, with incidents,
   notifications, a Uptime tab and an uptime section in client reports. New service images and
   real customer sites are not yet proven for these checks.

@@ -46,7 +46,7 @@ export default defineConfig({
     local: ["route-auth", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation", "load-smoke", "zap-baseline", "authz-matrix", "auth-session", "uptime"],
     pr: ["route-auth", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation"],
     staging: ["health-cors", "api-auth", "api-smoke", "tenant-isolation"],
-    nightly: ["route-auth", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation"],
+    full: ["route-auth", "secrets", "health-cors", "api-auth", "api-smoke", "tenant-isolation"],
   },
   // Throwaway in-memory database: write probes with tokens are fine
   allowMutations: true,

@@ -93,8 +93,8 @@ const ROLE_LISTS: Array<[RegExp, (s: string) => string[]]> = [
   [/\brole\w*\s*:\s*(?:z\.)?enum\(\s*\[([^\]]{1,400})\]/gi, quoted],
   [/\bclass\s+\w*Role\w*\([^)]*(?:Enum|Choices)[^)]*\):\s*\n((?:[ \t]+[^\n]*\n?){1,20})/g, (s) => [...s.matchAll(/^\s+\w+\s*=\s*["']([^"'\n]{2,40})["']/gm)].map((m) => m[1])],
 ];
-/** Quoted words near "role" that name something else: ARIA roles, HTTP words, field names */
-const NOT_A_ROLE = /^(button|dialog|alert|status|list|listbox|option|menu|menuitem|tab|tabpanel|img|link|row|cell|grid|group|search|switch|checkbox|radio|none|presentation|navigation|main|form|string|number|object|array|value|label|name|id|key|title|type|role|roles|all|any|true|false|null|undefined|read|write|system|assistant)$/i;
+/** Quoted words near "role" that name something else: ARIA roles, HTTP words, field names, events (ROLE_CREATED) */
+const NOT_A_ROLE = /^(button|dialog|alert|status|list|listbox|option|menu|menuitem|tab|tabpanel|img|link|row|cell|grid|group|search|switch|checkbox|radio|none|presentation|navigation|main|form|string|number|object|array|value|label|name|id|key|title|type|role|roles|all|any|true|false|null|undefined|read|write|system|assistant)$|_(created|updated|deleted|removed|changed|assigned)$/i;
 
 /** The roles the code names, in the order found; empty when it names none VeriQ recognises */
 export async function detectRoles(src: FileSource, dir = "."): Promise<string[]> {

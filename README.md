@@ -147,7 +147,7 @@ Useful flags:
 
 | Flag | Meaning |
 |---|---|
-| `--suite pr\|staging\|nightly\|local` | Which plugin list from `qa.config.ts` to run |
+| `--suite pr\|staging\|full\|local` | Which plugin list from `qa.config.ts` to run |
 | `--only api-auth,tenant-isolation` | Run specific plugins |
 | `--changed-from origin/main` | Test only routes in modules the diff touches (global files select everything) |
 | `--base-url`, `--backend-dir` | Override `QA_BASE_URL` / `QA_BACKEND_DIR` |
@@ -226,24 +226,24 @@ An issue is marked fixed by a full run that no longer finds it, and only by one 
 `backend: false` and lists the staging dashboards of the picked environments (one environment
 per dashboard host, since a verification covers one host). Pull requests get the secret scan;
 each push to the staging branch runs one job per environment that waits for the deploy checks,
-then logs in and crawls the dashboards (`web-crawl`, `web-a11y`); nightly adds Lighthouse.
+then logs in and crawls the dashboards (`web-crawl`, `web-a11y`). A run started by hand adds Lighthouse.
 A run tied to a platform environment (`platform-environment`) takes the dashboards' URL, login
 page and account from that environment each time (log line "Dashboards from the platform: …"),
 so a URL changed in VeriQ needs no edit to the repository; the file's list is used for runs
 without the platform, and its per-dashboard extras (`selectors`, `sourceDir`, `excludePaths`)
 apply by name. `QA_PLATFORM_WEB=false` keeps the file's list.
 If Cloudflare's Bot Fight Mode blocks GitHub's runners, add a Cloudflare API token once in
-CI setup → *Cloudflare bot protection*. Each staging or nightly run then allows its own
+CI setup → *Cloudflare bot protection*. Each staging run then allows its own
 runner's IP on the site's zone (an IP Access rule set to Allow) for the run and removes it
 afterwards; rules left by a killed run are removed by a later run after an hour. The token is
 checked with Cloudflare when saved and encrypted in the vault like test-account passwords, and
 only the project's CI key reads it. For bot protection other than Cloudflare's, run those jobs
-on your own runner with a fixed IP instead: CI setup → *Runner for staging and nightly* (see
+on your own runner with a fixed IP instead: CI setup → *Runner for staging* (see
 [deploy/SELF-HOSTED-RUNNER.md](deploy/SELF-HOSTED-RUNNER.md)).
 
 **Apps that aren't hosted yet** (CI setup → *Not hosted yet: start it in GitHub for each test*).
 The workflow has one job, run on every pull request, every push to the chosen branch and
-nightly. It starts the app inside the runner and tests it at `http://127.0.0.1:<port>`.
+when started by hand. It starts the app inside the runner and tests it at `http://127.0.0.1:<port>`.
 - **Fill in from your repository** (with the GitHub App, owners and admins): VeriQ reads the
   repository's code through the API, without changing anything or keeping any file, and suggests
   the settings: Node.js (Express, NestJS, Fastify, Koa, hapi, AdonisJS; Next.js, Nuxt, Remix,
@@ -415,7 +415,7 @@ The first run on the current backend reports many existing issues. To start
 gating new problems straight away without blocking every PR on old ones:
 
 ```bash
-npm run -s qa -- run --suite nightly --baseline
+npm run -s qa -- run --suite full --baseline
 git add known-issues.json && git commit -m "QA baseline"
 ```
 

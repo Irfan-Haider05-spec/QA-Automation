@@ -220,7 +220,7 @@ export type ProjectProfile = z.infer<typeof ProjectProfileSchema>;
 export const NOTIFY_EVENTS = ["run.failed", "run.recovered", "run.env_error", "issue.regression", "job.error", "uptime.down", "uptime.up"] as const;
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number];
 
-/** Which checks a hosted run can do, by suite */
+/** Which checks a hosted run can do, by suite. "nightly" is the stored name of the full checks */
 export const HOSTED_SUITES = ["staging", "nightly"] as const;
 export type HostedSuite = (typeof HOSTED_SUITES)[number];
 /** Check setup's login check: a job of this suite logs in to each dashboard once and stores no run */

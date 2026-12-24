@@ -12,8 +12,8 @@ someone merges that pull request. If the branch already has VeriQ's two files in
 version, the pull request updates them (the change shows in the pull request). Untick **Update
 VeriQ's files if the repository already has them** to keep your own versions. No other file is
 ever touched.
-GitHub runs the nightly schedule only from the default branch, so that part starts once the
-workflow reaches it.
+GitHub shows **Run workflow** (every check, started by hand) once the workflow is also on the
+default branch.
 
 For a frontend project (stack *Frontend / web app*) pick every environment whose dashboards
 it deploys (one per host) and name the deploy checks your host posts on each commit
@@ -36,7 +36,7 @@ pull request lists the secrets to add before merging.
 If Cloudflare's Bot Fight Mode blocks GitHub's runners, add a token under **Cloudflare bot
 protection** on the same tab. This works before or after the pull request, with no change to the
 workflow: each run lets its own runner through for the run and removes it afterwards. For
-other bot protection, fill in **Runner for staging and nightly** (e.g. `self-hosted, veriq`)
+other bot protection, fill in **Runner for staging** (e.g. `self-hosted, veriq`)
 and see [SELF-HOSTED-RUNNER.md](SELF-HOSTED-RUNNER.md).
 
 Merging the setup pull request runs the first check at once on what is deployed: that push

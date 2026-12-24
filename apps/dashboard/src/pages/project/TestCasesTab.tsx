@@ -108,7 +108,7 @@ function Actions({ c, passes, onEdit }: { c: TestCase; passes: number; onEdit: (
           <Button variant="ghost" onClick={() => setRetiring(true)}>Retire</Button>
         </>}
       </div>
-      {c.state === "draft" && auto && <p className="small muted">Approved, it runs with every staging and nightly run. A failure opens an issue, but doesn't fail the gate.</p>}
+      {c.state === "draft" && auto && <p className="small muted">Approved, it runs with every staging and full run. A failure opens an issue, but doesn't fail the gate.</p>}
       {c.state === "advisory" && auto && c.passedInRow < passes && <p className="small muted">It can block after it passed {passes} runs in a row; so far {c.passedInRow}.</p>}
       <ErrorAlert error={move.error} />
       {retiring && <Confirm title={`Retire ${ref}?`} body="It stops running and its open issue is archived. Its results are kept, and you can bring it back as a draft." action="Retire" onClose={() => setRetiring(false)}
@@ -157,7 +157,7 @@ function CasePanel({ caseId, passes }: { caseId: string; passes: number }) {
           {c.kind !== "manual" && (
             <div data-testid="case-results">
               <h3>Results</h3>
-              {!q.data!.results.length ? <p className="small muted">{c.state === "draft" ? "None: a draft doesn't run." : "None yet: it runs with the next staging or nightly run."}</p> : (
+              {!q.data!.results.length ? <p className="small muted">{c.state === "draft" ? "None: a draft doesn't run." : "None yet: it runs with the next staging or full run."}</p> : (
                 <ul className="case-results small">
                   {q.data!.results.map((r) => (
                     <li key={r.runId}>

@@ -87,7 +87,7 @@ export function buildConfig(p: ClaimPayload, dir: string) {
     privilegedPrefixes: prof?.privilegedPrefixes ?? [],
     tenantIsolation: { sharedResources: [], pairs: [], maxIdsPerRoute: 3, ...(ti ?? {}), owner, attacker },
     ...(prof ? { cors: prof.cors } : {}),
-    suites: { pr: [], local: [], staging: plugins, nightly: plugins },
+    suites: { pr: [], local: [], staging: plugins, full: plugins, nightly: plugins },
     // Checks the team made blocking or advisory on the dashboard; the rest follow their tier
     gate: { failOn: prof?.gateFailOn ?? "high", ...gateLists(p.decisions) },
     // Write requests only where the customer marked the database as disposable

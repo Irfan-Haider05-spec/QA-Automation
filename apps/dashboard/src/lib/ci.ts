@@ -33,5 +33,5 @@ export function gitLinks(git: GitInfo | null | undefined) {
 
 // The workflow and qa.config.ts generators live in @qa/shared (the API opens the same files as a pull request)
 export { APP_DATABASES, APP_LANGUAGES, APP_ENV_RE, appProblem, isLoopbackUrl, type AppDatabase, type AppInGitHub, type AppLanguage, type DetectedApp } from "@qa/shared";
-export { accountName, appName, type ProjectSetup, type SetupApp } from "@qa/shared";
+export { accountName, appName, tenantPair, type ProjectSetup, type SetupApp } from "@qa/shared";
 export { configTs, DEFAULT_DEPLOY_CHECKS, DEPLOY_CHECKS_RE, RUNNER_LABELS_RE, CLOUDFLARE_TOKEN_URL, isFrontend, workflowYaml, type WorkflowOptions } from "@qa/shared";

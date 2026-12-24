@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { configTs } from '../packages/shared/src/ci.js';
+import { configTs, workflowYaml } from '../packages/shared/src/ci.js';
+import { loadConfig } from '../src/core/config.js';
 
 const NAMES = ['staging-admin', 'user_2', 'Owner-1', 'merchantA'];
 const env = (n: string) => n.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase();
@@ -75,4 +76,31 @@ test('a run tied to an environment uses its dashboards from the platform, not th
   assert.ok(cfg.web.every((a) => Array.isArray(a.seedRoutes) && a.maxPages > 0 && a.excludePaths.length > 0), 'defaults are filled in');
   // An empty list from the platform (no dashboards yet) keeps the file's
   assert.equal(load(source, { platformWebApps: [] }, { QA_PLATFORM_ENV: 'e1' }).webFromPlatform, false);
+});
+
+test('no generated workflow runs on a schedule; a run started by hand does every check', () => {
+  const base = { platformUrl: 'https://api.veriq.test', stagingBranch: 'staging', platformAccounts: true, environmentId: 'env-1' };
+  const app = { language: 'node' as const, start: 'npm start', port: 3000 };
+  for (const o of [base, { ...base, frontend: true, environmentIds: ['env-1'] }, { ...base, app }]) {
+    const yaml = workflowYaml(o);
+    assert.doesNotMatch(yaml, /schedule|cron|nightly/i);
+    assert.match(yaml, /workflow_dispatch' && 'full'/);
+  }
+  for (const stack of ['node-express', 'web-frontend']) {
+    const config = configTs({ projectName: 'x', stack, accounts: [] });
+    assert.match(config, /full: \["cold-start"/);
+    assert.doesNotMatch(config, /nightly/i);
+  }
+});
+
+test('configs and workflows made before keep working: nightly and full are the same list', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veriq-suites-'));
+  try {
+    for (const name of ['nightly', 'full']) {
+      const file = path.join(dir, `${name}.config.ts`);
+      fs.writeFileSync(file, `export default { project: 'x', suites: { ${name}: ['secrets'] } };`);
+      const { config } = await loadConfig(file, {});
+      assert.deepEqual([config.suites.full, config.suites.nightly, config.suites.staging], [['secrets'], ['secrets'], []]);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

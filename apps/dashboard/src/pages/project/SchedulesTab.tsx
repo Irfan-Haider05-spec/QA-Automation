@@ -116,7 +116,7 @@ export function SchedulesTab() {
       {editing && <ScheduleModal schedule={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
       {deleting && <Confirm title="Delete this schedule?" body={`${describe(deleting.cron)} on ${deleting.environmentName}. Past runs stay.`} action="Delete schedule" onConfirm={async () => { await del.mutateAsync(deleting); toast("Schedule deleted"); }} onClose={() => setDeleting(null)} />}
       {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} /> : !q.data!.length ? (
-        <div className="panel"><Empty title="No schedules">A nightly run catches what slipped past pull requests, such as config changes on staging.</Empty></div>
+        <div className="panel"><Empty title="No schedules">Nothing runs on a schedule unless you add one. It catches what changes without a push, such as staging's settings.</Empty></div>
       ) : (
         <div className="panel table-wrap">
           <table className="table">

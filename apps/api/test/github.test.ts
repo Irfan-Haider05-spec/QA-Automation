@@ -132,7 +132,7 @@ test("connect sets the secret and variable, opens one setup pull request, and th
   assert.equal(repo.main.size, 0); assert.equal(staging.size, 0);
   assert.deepEqual({ head: repo.pulls[0].head, base: repo.pulls[0].base, from: repo.from.get("veriq/setup") }, { head: "veriq/setup", base: "release/staging", from: shaOf("release/staging") });
   assert.ok(repo.pulls[0].body.includes(`https://veriq.example.test/o/${u.orgId}/projects/${u.projectId}`));
-  assert.ok(repo.pulls[0].body.includes("It goes into `release/staging`, not `main`") && repo.pulls[0].body.includes("nightly suite starts once the workflow also reaches `main`"));
+  assert.ok(repo.pulls[0].body.includes("It goes into `release/staging`, not `main`") && repo.pulls[0].body.includes("the workflow must also reach `main`"));
   assert.ok(repo.pulls[0].body.includes("The merge runs the first check right away on what is deployed now"), "the first run is announced");
   // Tokens never reach logs or responses: only the fake saw them
   assert.ok(!JSON.stringify(res.body).includes("ghs_") && !JSON.stringify(res.body).includes(key));
@@ -216,7 +216,7 @@ test("connect fails cleanly: unlinked installation, unreachable or archived repo
   assert.equal(await activeKeys(), 1);
   // Without a staging branch the pull request goes into the default branch and says nothing about staging
   assert.deepEqual({ base: ok.body.baseBranch, pr: repo.pulls[0].base, from: repo.from.get("veriq/setup") }, { base: "main", pr: "main", from: shaOf("main") });
-  assert.ok(repo.pulls[0].body.includes("It goes into `main`.") && !repo.pulls[0].body.includes("nightly") && !repo.pulls[0].body.includes("first check right away"), "no staging job, no first-run promise");
+  assert.ok(repo.pulls[0].body.includes("It goes into `main`.") && !repo.pulls[0].body.includes("Run workflow") && !repo.pulls[0].body.includes("first check right away"), "no staging job, no first-run promise");
   // A repository that has a staging branch gets the pull request there, even for pull-request checks only
   const withStaging = gh.repo("acct-3003/with-staging", 3003);
   withStaging.branches.set("staging", new Map());
@@ -286,7 +286,7 @@ test("a frontend project: dashboards in the config, staging waits for the host's
   // One staging job per environment: runs are recorded under it, and each uses its own accounts
   assert.ok(workflow.includes(`environment: [${adminEnv}, ${bizEnv}]`) && workflow.includes("QA_PLATFORM_ENV: ${{ matrix.environment }}") && workflow.includes("group: qa-staging-${{ matrix.environment }}"), workflow);
   assert.ok(!workflow.includes(`QA_PLATFORM_ENV: ${adminEnv}`), "no single environment for the whole workflow");
-  // Staging and nightly on the team's own runner (a fixed IP its bot protection allows); pull requests on GitHub's
+  // Staging on the team's own runner (a fixed IP its bot protection allows); pull requests on GitHub's
   assert.deepEqual(workflow.match(/^ {4}runs-on: .*$/gm), ["    runs-on: ubuntu-latest", "    runs-on: [self-hosted, veriq]"], workflow);
   assert.ok(!workflow.includes("wait-for-deploy") && !workflow.includes("base-url") && !workflow.includes("QA_STAGING_URL"), "no backend health wait, no API URL");
   assert.ok(config.includes("backend: false") && config.includes('staging: ["web-crawl", "web-a11y", "web-caching"]') && config.includes('pr: ["secrets"]'));

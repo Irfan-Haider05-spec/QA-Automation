@@ -14,7 +14,7 @@ import { useCurrentOrg } from "../../lib/org";
 import { Button, Confirm, ErrorAlert, Field, When, useToast } from "../../components/ui";
 
 /** environments, deployChecks: frontend projects only (one environment per dashboard host; deployChecks null while invalid) */
-/** runnerLabels: the staging/nightly jobs' own runner ("" = GitHub's runners, null while invalid) */
+/** runnerLabels: the staging jobs' own runner ("" = GitHub's runners, null while invalid) */
 /** app: the app isn't hosted and runs in GitHub (undefined = hosted; null while its settings are invalid) */
 export function ConnectGitHub({ project, env, environments, branch, deployChecks, runnerLabels = "", app }: { project: Project; env: Environment | null; environments?: Environment[]; branch: string; deployChecks?: string | null; runnerLabels?: string | null; app?: AppInGitHub | null }) {
   const { orgId, role } = useCurrentOrg();

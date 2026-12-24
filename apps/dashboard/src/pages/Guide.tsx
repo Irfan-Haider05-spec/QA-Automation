@@ -71,7 +71,7 @@ export function GuidePage() {
               <ol className="steps">
                 <li><Ui>Repository</Ui>: pick it. VeriQ reads the <Ui>Branch that deploys to staging</Ui>, the apps, their login pages and the roles in the code; change what isn't right.</li>
                 <li><Ui>Address</Ui>: give staging's URL. <Ui>Check and continue</Ui> opens it at once and says what is wrong when it doesn't answer.</li>
-                <li><Ui>Test accounts</Ui>: a login, its password and its role. <Ui>Try the login now</Ui> needs the domain verified; otherwise the first run logs in.</li>
+                <li><Ui>Test accounts</Ui>: a login, its password and its role; <Ui>Add another account</Ui> for each further one. An API needs its own: two customers with the same role, so VeriQ can check that one can't read the other's data, and an admin. <Ui>Try the login now</Ui> needs the domain verified; otherwise the first run logs in.</li>
                 <li><Ui>Pull request</Ui>: <Ui>Open setup pull request</Ui>. For a frontend it can also prove the domain is yours. Merge it, and the page follows it to the first run.</li>
               </ol>
               <p>Leave whenever you like: the project shows <Ui>Continue setup</Ui> until its first run. A frontend and its backend are two projects of the same client. The same setup, step by step on the project's own tabs:</p>
@@ -197,7 +197,7 @@ export function GuidePage() {
           <ol className="bullets">
             <li><Ui>Add test cases</Ui>: start from an example or open a file. The dialog says in plain words what each case does, and what is wrong with it.</li>
             <li>It is a <Ui>Draft</Ui>: nothing runs until someone reads it and presses <Ui>Approve</Ui>.</li>
-            <li>Approved, it is <Ui>Advisory</Ui>: it runs with every staging and nightly run, from VeriQ and from CI. A failure opens an issue, but doesn't fail the gate.</li>
+            <li>Approved, it is <Ui>Advisory</Ui>: it runs with every staging and full run, from VeriQ and from CI. A failure opens an issue, but doesn't fail the gate.</li>
             <li>After three passes in a row an owner or admin can press <Ui>Make blocking</Ui>. Changing a case makes it a draft again.</li>
           </ol>
           <p>A case that changes data runs only on an environment marked disposable. A case that couldn't run shows why: a missing test account, or two buttons with the same name. That is never counted as a failure of your app.</p>

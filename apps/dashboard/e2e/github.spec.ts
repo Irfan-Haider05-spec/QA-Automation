@@ -244,7 +244,7 @@ test("an app that isn't hosted yet: the CI tab starts it in GitHub, with its dat
   await expect(wf).toContainText(`QA_PLATFORM_ENV: ${local}`);
   await expect(wf).not.toContainText("wait-for-deploy");
   await expect(page.getByRole("region", { name: "Cloudflare bot protection" })).toHaveCount(0);
-  await expect(page.getByLabel("Runner for staging and nightly")).toHaveCount(0);
+  await expect(page.getByLabel("Runner for staging")).toHaveCount(0);
   await expect(page.locator(".steps")).not.toContainText("QA_STAGING_URL");
 
   await page.getByLabel(/PostgreSQL/).check();

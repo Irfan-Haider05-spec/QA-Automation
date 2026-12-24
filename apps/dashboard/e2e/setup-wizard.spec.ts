@@ -47,6 +47,14 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { site.close(); });
 
+async function account(page: Page, n: number, login: string, role: string, device?: string) {
+  const row = page.getByRole("group", { name: new RegExp(`^Account ${n}\\b`) });
+  await row.getByLabel("Login email or phone").fill(login);
+  await row.getByLabel("Password").fill("a-password");
+  await row.getByLabel("Role in your app").fill(role);
+  if (device) await row.getByLabel("Device (optional)").fill(device);
+}
+
 for (const [label, size] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
   test(`${label}: from the repository to the first run on one page, left and continued on the way`, async ({ page, request }) => {
     const errors = watchErrors(page);
@@ -90,13 +98,16 @@ for (const [label, size] of [["desktop", { width: 1280, height: 900 }], ["phone"
     await page.getByRole("link", { name: "Continue setup" }).click();
 
     // 3. The account: the role comes from the code, the name from the role
-    await expect(page.getByText("In your code: SUPER_ADMIN, MERCHANT, VIEWER")).toBeVisible();
-    await page.getByLabel("Login email or phone").fill("boss@shop.test");
-    await page.getByLabel("Password").fill("a-password");
-    await page.getByLabel("Role in your app").fill("SUPER_ADMIN");
+    await expect(page.getByText("Roles in your code: SUPER_ADMIN, MERCHANT, VIEWER")).toBeVisible();
+    await expect(page.getByLabel(/^Device/)).toHaveCount(0); // a browser login needs none
+    await page.getByRole("button", { name: "Add another account" }).click();
+    await account(page, 1, "boss@shop.test", "SUPER_ADMIN");
+    await account(page, 2, "shop@shop.test", "MERCHANT");
+    await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled(); // typed, not saved
     await axe(page);
-    await page.getByRole("button", { name: "Save account" }).click();
-    await expect(page.getByText("boss@shop.test")).toBeVisible();
+    await page.getByRole("button", { name: "Save accounts" }).click();
+    await expect(page.getByLabel("admin logs in as")).toContainText("boss@shop.test");
+    await page.getByLabel("business logs in as").selectOption({ label: "shop@shop.test (MERCHANT)" });
     await page.getByText("Try the login now").click();
     await expect(page.getByText("Domain not verified")).toBeVisible();
     await page.screenshot({ path: `e2e-results/wizard-${label}-3.png`, fullPage: true });
@@ -113,7 +124,7 @@ for (const [label, size] of [["desktop", { width: 1280, height: 900 }], ["phone"
     const auth = { authorization: `Bearer ${(await (await request.post(`${API}/auth/login`, { data: { email, password: PASSWORD } })).json()).tokens.accessToken}` };
     const [env, ...more] = (await (await request.get(`${API}/orgs/${orgId}/projects/${projectId}/environments`, { headers: auth })).json()).environments;
     expect(more).toEqual([]); // one host, one environment
-    expect(env.webApps.map((a: any) => [a.name, a.account])).toEqual([["admin", "super-admin"], ["business", "super-admin"]]);
+    expect(env.webApps.map((a: any) => [a.name, a.account])).toEqual([["admin", "super-admin"], ["business", "merchant"]]);
     expect(gh.connect).toEqual({ installationId: 77, repo: REPO, stagingBranch: "staging", environmentId: env.id, environmentIds: [env.id], deployChecks: "Workers Builds*", verificationFiles: true });
 
     // Merged and deployed: the domain verifies by itself, then the first run arrives
@@ -162,6 +173,54 @@ test("GitHub first; an unknown app by hand; a pull request closed without mergin
   await axe(page);
   expect(errors).toEqual([]);
 });
+
+for (const [label, size] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test(`${label}: an API asks for its own accounts, says why, and takes several at once`, async ({ page, request }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize(size);
+    await github(page);
+    const email = `wizard-api-${label}-${Date.now()}@acme.test`;
+    await signupUi(page, "Api", email, "Api Org");
+    await expect(page).toHaveURL(/\/o\//);
+    const orgId = orgIdFromUrl(page);
+    await page.goto(`/o/${orgId}/projects/new`);
+    await page.getByLabel("Repository", { exact: true }).selectOption("acme/empty");
+    await page.getByRole("button", { name: "Create project and continue" }).click();
+    await page.getByLabel("API address").fill(url);
+    await page.getByRole("button", { name: "Check and continue" }).click();
+
+    await expect(page.getByText("Accounts saved for your frontend's project aren't used here")).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Account \d/ })).toHaveCount(2);
+    await account(page, 1, "a@shop.test", "MERCHANT", "merchant");
+    await page.getByRole("button", { name: "Save accounts" }).click(); // the second is left empty
+    await expect(page.getByText("Add the second one")).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Account \d/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Add another account" }).click();
+    await page.getByRole("button", { name: "Add another account" }).click();
+    await account(page, 2, "b@shop.test", "MERCHANT", "merchant");
+    await account(page, 3, "boss@shop.test", "ADMIN", "admin");
+    await axe(page);
+    await page.screenshot({ path: `e2e-results/wizard-api-${label}.png`, fullPage: true });
+
+    // The last one is refused: the others are saved, this one stays to be tried again
+    await page.route("**/credentials", (r) => r.request().method() === "POST" && r.request().postDataJSON().role === "ADMIN" ? json(r, { error: { code: "bad_request", message: "Try that one again" } }, 400) : r.continue());
+    await page.getByRole("button", { name: "Save accounts" }).click();
+    await expect(page.getByText("Try that one again")).toBeVisible();
+    await expect(page.getByText("Add the second one")).toHaveCount(0);
+    await expect(page.getByLabel("Login email or phone")).toHaveValue("boss@shop.test");
+    await page.unroute("**/credentials");
+    await page.getByRole("button", { name: "Save account" }).click();
+    await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
+
+    const projectId = /projects\/([0-9a-f-]{36})/.exec(page.url())![1];
+    const auth = { authorization: `Bearer ${(await (await request.post(`${API}/auth/login`, { data: { email, password: PASSWORD } })).json()).tokens.accessToken}` };
+    const base = `${API}/orgs/${orgId}/projects/${projectId}/environments`;
+    const [env] = (await (await request.get(base, { headers: auth })).json()).environments;
+    const saved = (await (await request.get(`${base}/${env.id}/credentials`, { headers: auth })).json()).credentials;
+    expect(saved.map((c: any) => [c.name, c.identifier, c.role, c.device])).toEqual([["admin", "boss@shop.test", "ADMIN", "admin"], ["merchant", "a@shop.test", "MERCHANT", "merchant"], ["merchant-2", "b@shop.test", "MERCHANT", "merchant"]]);
+    expect(errors.filter((e) => !e.includes("400"))).toEqual([]);
+  });
+}
 
 test("without GitHub on the server, New project is the form as before", async ({ page }) => {
   await signupUi(page, "Hand", `wizard-hand-${Date.now()}@acme.test`, "Hand Org");

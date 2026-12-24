@@ -278,7 +278,7 @@ export function CiTab() {
               </Field>
             )}
             {!inGitHub && <Field
-              label="Runner for staging and nightly"
+              label="Runner for staging"
               hint="Empty: GitHub's runners (the usual choice; with Cloudflare, use Cloudflare bot protection below). For other bot protection, run these jobs on your own runner with a fixed IP that you allow: give its labels, e.g. self-hosted, veriq. Pull request checks stay on GitHub's runners."
               error={runnerValid ? undefined : "Up to 5 labels, comma-separated: letters, digits, _ . or -"}
             >

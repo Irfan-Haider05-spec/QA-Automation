@@ -7,7 +7,7 @@ branding:
 
 inputs:
   suite:
-    description: Suite from your config to run (pr, staging, nightly, local)
+    description: Suite from your config to run (pr, staging, full, local)
     default: pr
   config:
     description: Path to your QA config, relative to the repository root

@@ -78,16 +78,16 @@ test("Run now → waiting → running → the result appears by itself", async (
   await runs();
   await expect(page.locator("table tbody tr").filter({ hasText: "CI" })).toHaveCount(1);
   await page.getByRole("button", { name: "Run now" }).click();
-  await dialog(page).getByLabel(/Nightly checks/).check();
+  await dialog(page).getByLabel(/Full checks/).check();
   await dialog(page).getByRole("button", { name: "Start run" }).click();
-  await toast(page, "Nightly checks queued for staging");
+  await toast(page, "Full checks queued for staging");
   const job = page.getByTestId("job-row");
   await expect(job).toContainText("Waiting for a runner");
   await expect(job).toContainText("Hana");
 
   // Starting the same run twice is refused
   await page.getByRole("button", { name: "Run now" }).click();
-  await dialog(page).getByLabel(/Nightly checks/).check();
+  await dialog(page).getByLabel(/Full checks/).check();
   await dialog(page).getByRole("button", { name: "Start run" }).click();
   await expect(dialog(page).getByRole("alert")).toContainText("already queued or running");
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
@@ -151,7 +151,7 @@ test("schedules: create in plain words, pause, edit, delete", async () => {
   await d.getByLabel("How often").selectOption("weekdays");
   await d.getByLabel("Time", { exact: true }).fill("09:15");
   await d.getByLabel("Time zone").selectOption("Asia/Karachi");
-  await expect(d.getByTestId("schedule-summary")).toContainText("Weekdays at 09:15 (Asia/Karachi) · nightly checks on staging");
+  await expect(d.getByTestId("schedule-summary")).toContainText("Weekdays at 09:15 (Asia/Karachi) · full checks on staging");
   await d.getByRole("button", { name: "Create schedule" }).click();
   await toast(page, "Schedule created");
   const row = page.getByTestId("schedule-row");

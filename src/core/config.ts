@@ -147,7 +147,7 @@ export interface QaConfig {
    * line, so VeriQ's AI can write test cases for them. false: no code text leaves the CI job.
    */
   codeRules: boolean;
-  suites: Record<Suite, string[]>;
+  suites: Partial<Record<Suite, string[]>>;
   /**
    * failOn: the lowest severity that fails the gate. blocking / advisory: checks whose findings
    * do or don't count, whatever their tier or the dashboard says (beta checks are advisory by default).
@@ -271,7 +271,7 @@ const DEFAULTS: QaConfig = {
   envDrift: { ignoreKeys: [] },
   fuzz: { maxExamples: 25, account: "merchantA" },
   codeRules: true,
-  suites: { pr: [], staging: [], nightly: [], local: [] },
+  suites: { pr: [], staging: [], full: [], nightly: [], local: [] },
   gate: { failOn: "high" },
   allowMutations: false,
   knownIssuesFile: "known-issues.json",
@@ -362,7 +362,7 @@ export async function loadConfig(
     cors: { ...DEFAULTS.cors, ...user.cors },
     fuzz: { ...DEFAULTS.fuzz, ...user.fuzz },
     gate: { ...DEFAULTS.gate, ...user.gate },
-    suites: { ...DEFAULTS.suites, ...(user.suites ?? {}) },
+    suites: { ...DEFAULTS.suites, full: user.suites?.nightly ?? [], nightly: user.suites?.full ?? [], ...(user.suites ?? {}) },
     secrets: { ...DEFAULTS.secrets, ...(user.secrets ?? {}) },
     envDrift: { ...DEFAULTS.envDrift, ...(user.envDrift ?? {}) },
     web: {

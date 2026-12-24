@@ -17,6 +17,6 @@ export default defineConfig({
     slowMs: 3000,
     apps: [{ name: "dashboard", baseUrl: env("QA_WEB_URL"), loginPath: "/login", account: "owner", seedRoutes: ["/"], maxPages: 80 }],
   },
-  suites: { local: ["web-crawl", "web-a11y", "lighthouse", "zap-baseline"], pr: ["web-crawl", "web-a11y"], staging: ["web-crawl", "web-a11y"], nightly: ["web-crawl", "web-a11y"] },
+  suites: { local: ["web-crawl", "web-a11y", "lighthouse", "zap-baseline"], pr: ["web-crawl", "web-a11y"], staging: ["web-crawl", "web-a11y"], full: ["web-crawl", "web-a11y"] },
   knownIssuesFile: "qa-known-issues.json",
 });

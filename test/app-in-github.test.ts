@@ -36,7 +36,7 @@ test('the workflow for an API that is not hosted: one job, fresh databases, its 
   const y = workflowYaml({ ...base, app: APP });
   const doc = parse(y);
   assert.deepEqual(Object.keys(doc.jobs), ['app'], 'one job tests pull requests, pushes and nights (no second PR comment or gate status)');
-  assert.deepEqual(Object.keys(doc.on).sort(), ['pull_request', 'push', 'schedule', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(doc.on).sort(), ['pull_request', 'push', 'workflow_dispatch']);
   assert.deepEqual(doc.on.push.branches, ['main']);
   assert.equal(doc.permissions.checks, undefined, 'no deploy checks to read');
   const job = doc.jobs.app;
@@ -47,7 +47,7 @@ test('the workflow for an API that is not hosted: one job, fresh databases, its 
     JWT_SECRET: '${{ secrets.JWT_SECRET }}', STRIPE_TEST_KEY: '${{ secrets.STRIPE_TEST_KEY }}',
   });
   const w = job.steps.find((s: any) => s.uses === './.veriq-action').with;
-  assert.equal(w.suite, "${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'schedule' && 'nightly' || 'staging' }}");
+  assert.equal(w.suite, "${{ github.event_name == 'pull_request' && 'pr' || github.event_name == 'workflow_dispatch' && 'full' || 'staging' }}");
   assert.equal(w['app-start'], 'npm start');
   assert.equal(w['app-seed'], 'npm run seed');
   assert.equal(w['app-url'], 'http://127.0.0.1:3000/');

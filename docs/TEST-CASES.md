@@ -15,7 +15,7 @@ review, and nothing runs before a person approved it.
 | State | Runs | A failure |
 |---|---|---|
 | Draft | No | – |
-| Advisory (a manual case: Approved) | With every staging and nightly run | Opens an issue; doesn't fail the gate |
+| Advisory (a manual case: Approved) | With every staging and full run | Opens an issue; doesn't fail the gate |
 | Blocking | The same | Opens an issue and fails the gate, from the gate's severity up |
 | Retired | No; its results are kept | – |
 
@@ -73,7 +73,7 @@ changing the case archives it.
 ## How they run
 
 - **Hosted runs** get the approved cases with the job.
-- **CI runs** read them from the platform on the `staging` and `nightly` suites, with no change to
+- **CI runs** read them from the platform on the `staging` and `full` suites, with no change to
   `qa.config.ts`. `QA_PLATFORM_CASES=false` leaves them out. For other suites, list `test-cases`.
 - **Database cases** run only where the database is set (CI):
   `pluginSettings: { 'test-cases': { database: { type: 'postgres', urlEnv: 'QA_DB_URL' } } }`.

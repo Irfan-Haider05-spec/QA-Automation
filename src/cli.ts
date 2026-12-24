@@ -127,12 +127,12 @@ async function platformDecisions(): Promise<Decisions | undefined> {
 
 /**
  * The approved test cases to run: from a file (hosted runs), or from the platform on staging and
- * nightly runs. QA_PLATFORM_CASES=false leaves them out. Without them the run still works.
+ * full runs. QA_PLATFORM_CASES=false leaves them out. Without them the run still works.
  */
 async function approvedCases(suite: Suite, wanted: boolean): Promise<ApprovedCase[]> {
   if (opt["cases-file"]) return ApprovedCasesSchema.parse(JSON.parse(fs.readFileSync(opt["cases-file"], "utf8")));
   const p = platform();
-  if (!p || process.env.QA_PLATFORM_CASES === "false" || !(wanted || (!opt.only && ["staging", "nightly"].includes(suite)))) return [];
+  if (!p || process.env.QA_PLATFORM_CASES === "false" || !(wanted || (!opt.only && ["staging", "full", "nightly"].includes(suite)))) return [];
   try {
     const cases = await fetchTestCases(p);
     if (cases.length) log.info(`Test cases from VeriQ: ${cases.length} approved`);
@@ -625,7 +625,7 @@ async function ask1(q: string, def: string): Promise<string> {
 
 const USAGE = `qa: plugin-first QA agent.
 
-  qa run --suite pr|staging|nightly|local [options]   run a suite and write reports
+  qa run --suite pr|staging|full|local [options]   run a suite and write reports
   qa discover                                          write routes.json + openapi.json
   qa wait-for --url <base> [--fresh]                   wait until a deploy is live
   qa wait-checks --checks "Workers Builds: *staging*"  in GitHub Actions: wait until the host's deploy checks

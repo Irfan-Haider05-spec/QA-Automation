@@ -1,5 +1,40 @@
 # VeriQ validation and fixes
 
+## No nightly run any more — 25 December 2026
+
+The workflow VeriQ writes no longer runs on a schedule: it tests pull requests and pushes. The checks only
+the nightly run did (for example Lighthouse, load, ZAP, cold start) are the **full** suite now, which runs
+when someone starts it: GitHub → Actions → QA → *Run workflow*, or *Full checks* under *Run now*.
+
+- **Less is tested by itself.** Those checks no longer run unless started, and an issue only they find stays
+  open until a full run or a person closes it.
+- A repository that is already connected keeps its schedule until its `qa.yml` changes: delete the
+  `schedule:` and `- cron:` lines, or connect it again in CI setup.
+- `nightly` in an older `qa.config.ts` or workflow still works; it is the same list as `full`.
+- Schedules on the project's *Schedules* tab are unchanged; there is none unless someone adds one.
+
+**Tests:** engine 383 passed, 2 failed (Firefox and WebKit aren't installed here), 8 skipped; API 249/249 on
+PostgreSQL, 248 and 1 skipped on PGlite; runner, self-test and Action test pass; dashboard 108 passed, 1 skipped.
+
+## Several test accounts in the setup, and what an API needs them for — 24 December 2026
+
+The setup's *Test accounts* step showed one account and offered more only after saving it; it had no
+*Device* field, which some login requests need, and didn't say why an API needs accounts at all.
+
+**Changed** (`apps/dashboard/src/pages/Setup.tsx`):
+- *Add another account* is always there, and all rows are saved together. A row that is refused stays to be
+  corrected; the others are saved. *Continue* waits while something typed isn't saved.
+- An API starts with two rows, each saying what it is for (two customers with the same role, then an admin),
+  explains why the frontend's accounts aren't used, and has *Device*.
+- With several accounts, each dashboard's login account can be picked there. Before, the list could name the
+  wrong one, and removing the account in use left the dashboard without one.
+- `qa.config.ts` compares two accounts of the same role for tenant isolation, whatever order they were
+  added in (`tenantPair`). Without such a pair it is the first two, as before. Existing files don't change.
+- Events such as ROLE_CREATED are no longer suggested as roles. A setup already started keeps its old list.
+
+**Tests:** API 249/249 on PostgreSQL; dashboard 108 passed, 1 skipped, the API's accounts step on desktop and phone sizes with accessibility
+checks. An API login is still first tried by the first run.
+
 ## Every site given by name was "No connection (ERR_INVALID_IP_ADDRESS)" — 24 December 2026
 
 VeriQ checks a site's addresses, then connects only to those. Node 20 and later asks for them as a list;

@@ -9,7 +9,8 @@ export type Severity = "critical" | "high" | "medium" | "low" | "info";
 export const SEVERITY_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
 export const severityRank = (s: Severity) => SEVERITY_ORDER.indexOf(s); // 0 = worst
 
-export type Suite = "pr" | "staging" | "nightly" | "local";
+/** full: every check, started by hand. nightly: its name in configs made before 25 December 2026 */
+export type Suite = "pr" | "staging" | "full" | "nightly" | "local";
 export type Layer = "static" | "api" | "web" | "security" | "perf";
 
 /** One HTTP route found in the backend source. */

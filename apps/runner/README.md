@@ -22,7 +22,7 @@ environment and reports the run back. It never has the customer's source code.
    regressions are tracked the same way.
 
 Checks per suite: **staging** = health/CORS, API auth and roles, smoke, tenant
-isolation, dashboard crawl · **nightly** = staging + dashboard accessibility. API
+isolation, dashboard crawl · **full** (stored as `nightly`) = staging + dashboard accessibility. API
 checks need a profile and an API URL; dashboard checks need dashboards on the
 environment.
 

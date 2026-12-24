@@ -12,7 +12,7 @@ They are `outbound-calls`, `cron-monitoring`, `error-tracking`, `structured-logs
 `db-schema` (`BETA_CHECKS` in packages/shared/src/review.ts, with the reason for each).
 `gate.blocking` / `gate.advisory` in qa.config.ts or the platform's Checks tab change that.
 
-The root nightly suite includes all 53. Active checks require explicit settings;
+The root full suite includes all 53. Active checks require explicit settings;
 they are not guessed from a production application's route names.
 
 ## Start on a real project
@@ -1412,7 +1412,7 @@ hide every difference (blind without a time delay).
 
 ## Cold starts, error answers, caching, search boxes and error states
 
-These checks need no settings. They are in the generated nightly suites (caching and API error
+These checks need no settings. They are in the generated full suites (caching and API error
 answers in staging too) and in VeriQ's hosted runs.
 
 - **`cold-start`** runs before every other check of the run. Optional settings:
