@@ -6,6 +6,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { addMember, signup, startApi, type TestApi } from "./helpers.js";
 import { withContext } from "../src/db/index.js";
@@ -60,6 +61,13 @@ test("a check: 2xx is up, over the limit is slow, 5xx or no answer is down, 4xx 
   const priv = await probe(`${siteUrl}/health`, { ...o, allowPrivate: false });
   assert.deepEqual([priv.outcome, priv.reason, priv.status], ["error", "127.0.0.1 points to a private or local address", null]);
   assert.equal((await probe("http://veriq-no-such-host.invalid/", o)).outcome, "down");
+  // By name, as every real site is: an address in the URL skips the lookup
+  const named = siteUrl.replace("127.0.0.1", "localhost");
+  assert.notEqual(named, siteUrl);
+  assert.equal((await probe(`${named}/nope`, o)).status, 404);
+  assert.match((await probe(`${named}/nope`, { ...o, allowPrivate: false })).reason!, /private or local/);
+  net.setDefaultAutoSelectFamily(false);
+  try { assert.equal((await probe(`${named}/nope`, o)).status, 404, "with address-family selection off"); } finally { net.setDefaultAutoSelectFamily(true); }
 });
 
 test("turning a monitor on needs a verified, reachable environment and the right role", async () => {

@@ -1,5 +1,16 @@
 # VeriQ validation and fixes
 
+## Every site given by name was "No connection (ERR_INVALID_IP_ADDRESS)" — 24 December 2026
+
+VeriQ checks a site's addresses, then connects only to those. Node 20 and later asks for them as a list;
+VeriQ gave one. So each check of a real hostname failed before connecting: the setup wizard's address
+check, *Check setup* and the uptime monitor, which could open an incident for a site that was up. The
+tests used `127.0.0.1`, which skips that step.
+
+**Fixed** (`apps/api/src/lib/uptime.ts`): the whole checked list is given, so a server without IPv6 also
+falls back to IPv4. Private addresses are still refused. **Tests:** the check by hostname, with Node's
+address selection on and off; it fails on the old code. API 248/248 on PostgreSQL. Incidents already recorded stay in the history.
+
 ## Setup on one page, and issues closed by the wrong run — 24 December 2026
 
 **Issues closed by the wrong run.** A project's two dashboards share one list of issues. A clean run of

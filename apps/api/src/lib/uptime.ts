@@ -37,12 +37,11 @@ export const probe: Probe = async (raw, o) => {
   try { u = new URL(raw); } catch { return { outcome: "error", status: null, ms: null, reason: "Not a valid URL" }; }
   if (!["http:", "https:"].includes(u.protocol)) return { outcome: "error", status: null, ms: null, reason: "Only http and https URLs are monitored" };
   const host = u.hostname.replace(/^\[|\]$/g, "");
-  let address: string, family: number;
+  let addresses: Array<{ address: string; family: number }>;
   try {
-    const found = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await dns.lookup(host, { all: true });
-    if (!found.length) throw new Error("no address");
-    if (!o.allowPrivate && found.some((a) => isPrivateAddress(a.address))) return { outcome: "error", status: null, ms: null, reason: `${host} points to a private or local address` };
-    ({ address, family } = found[0]);
+    addresses = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await dns.lookup(host, { all: true });
+    if (!addresses.length) throw new Error("no address");
+    if (!o.allowPrivate && addresses.some((a) => isPrivateAddress(a.address))) return { outcome: "error", status: null, ms: null, reason: `${host} points to a private or local address` };
   } catch {
     // The name doesn't resolve: for users the site is down
     return { outcome: "down", status: null, ms: null, reason: `${host} doesn't resolve (DNS)` };
@@ -55,8 +54,10 @@ export const probe: Probe = async (raw, o) => {
     const req = lib.request(u, {
       method: "GET", agent: false, timeout: o.timeoutMs,
       headers: { "user-agent": "VeriQ uptime monitor (+https://veriq.app)", accept: "*/*" },
-      // Connect to the address that was checked above
-      lookup: (_h: string, _opts: unknown, cb: (e: Error | null, a: string, f: number) => void) => cb(null, address, family),
+      // Connect only to the addresses that were checked above. Node asks for all of them (and tries
+      // each until one connects) unless its address-family selection is off; then it wants one
+      lookup: (_h: string, opts: { all?: boolean }, cb: (e: Error | null, a: unknown, f?: number) => void) =>
+        opts.all ? cb(null, addresses) : cb(null, addresses[0].address, addresses[0].family),
     } as http.RequestOptions, (res) => {
       const ms = Math.round(performance.now() - t0), status = res.statusCode ?? 0;
       const challenge = String(res.headers["cf-mitigated"] ?? "").toLowerCase() === "challenge";
